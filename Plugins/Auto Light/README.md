@@ -41,7 +41,6 @@ Both versions work in Amulet and are intended to behave the same. Python ignores
 
 Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
 
-
 ## Basic Use
 
 1. Create a backup of the world before making any changes in case you change your mind.
@@ -102,7 +101,7 @@ Disable it to use the current supported in-world state of those sources instead.
 **Light Spacing** controls the minimum gap between lights placed during the current operation.
 
 * In row / grid mode, the value means the number of blocks skipped before the next placement. A value of 5 skips five blocks and places on the sixth.
-* In spread mode, it controls the older spread-distance behavior.
+* In spread mode, it controls the spread-distance rule.
 
 Additional controls appear when relevant:
 
@@ -125,7 +124,7 @@ Settings are saved automatically to:
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Auto Light.config
 ```
 
-**Manage Plugin Files...** can save, reset, repair, import, export, delete, or open the folder for the config file. Unknown settings entries are preserved where possible so future options are not discarded unnecessarily.
+**Manage Plugin Files...** can save, reset, repair, import, export, delete, or open the folder for the config file. Unknown settings entries are preserved where possible for compatibility.
 
 The built-in console reports:
 
@@ -149,7 +148,7 @@ Use **Save Report** to save the latest report as a UTF-8 text file.
 
 ## Screenshots
 
-Screenshots and preview media are available in [`Media/Auto-Light`](Media/Auto-Light).
+Screenshots and preview media are available in [`Media/Auto-Light`](../../Media/Auto-Light).
 
 ## Support and Contact
 

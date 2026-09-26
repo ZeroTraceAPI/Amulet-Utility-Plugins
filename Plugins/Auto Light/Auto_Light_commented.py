@@ -50,8 +50,8 @@ from amulet_nbt import TAG_String, TAG_Byte
 # =========================
 # LIGHT SOURCE REFERENCE
 # =========================
-# This section is intentionally data-heavy. Keeping light values in one place
-# makes it easier to update for newer Minecraft Bedrock versions.
+# This section is intentionally data-heavy. Centralizing light values keeps
+# Bedrock version differences in one place for easier review.
 # Strength values are used for nearby-light detection and match Bedrock
 # Edition block-light output. Variable sources are refined from their saved
 # block states below. Only blocks that can emit light should be listed here.
@@ -366,7 +366,7 @@ FIREFLY_SUPPORT_KEYWORDS = (
 # Blocks that should not be treated as valid support for floor / wall / ceiling placement.
 NON_SOLID_KEYWORDS = (
     # Generic plant and attachment families not fully represented by the exact
-    # replacement set. Exact approved targets are rejected separately below.
+    # replacement set. Exact allowed targets are rejected separately below.
     "reeds", "leaves", "sapling", "flower",
     "ladder", "vine", "rail", "powered_rail", "detector_rail", "activator_rail",
     "carpet", "button", "lever", "pressure_plate",
@@ -394,8 +394,8 @@ NON_SOLID_KEYWORDS = (
 # Blocks that the replace-plants option may safely overwrite. The set includes
 # current Bedrock names plus a few older Amulet-translated aliases that may
 # still appear in existing worlds. Productive chain plants not already handled
-# by Auto Light remain outside this list unless their replacement behavior has
-# been explicitly reviewed.
+# by Auto Light remain outside this list unless they are explicitly included as
+# safe replacement targets.
 REPLACEABLE_TARGET_BLOCKS = {
     # Grass, ferns and dry vegetation
     "short_grass", "tall_grass",
@@ -8383,8 +8383,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         if data is not None:
             self._apply_settings_config_data(data)
-            # Add defaults introduced by a newer version while preserving all
-            # unknown keys from the existing file.
+            # Add any supported defaults missing from the saved file while
+            # preserving all unknown keys from the existing file.
             self._write_settings_config(create_if_missing=False)
         else:
             self._update_ui_visibility()

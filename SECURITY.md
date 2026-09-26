@@ -6,7 +6,7 @@ This policy explains how security support and vulnerability reporting are handle
 
 Amulet Utility Plugins and its optional companion tools are maintained from the current public repository and the latest available releases.
 
-Security fixes, when needed, are normally applied to the current code and the latest practical release. Older releases, archived files, previous plugin versions, experimental builds, forks, redistributed copies, and modified copies are not guaranteed to receive security updates unless stated otherwise.
+Security fixes, when needed, are normally applied to the current repository version and the latest practical release. Older releases, archived files, forks, redistributed copies, and modified copies are not guaranteed to receive security updates unless stated otherwise.
 
 Users should download plugins and companion tools from the official repository or the repository's Releases page when possible.
 

@@ -79,7 +79,7 @@ Command format:
 
 ## Batch Mode
 
-Batch mode processes a 4 × 4 chunk area per cycle and moves 64 blocks at a time.
+Batch mode processes a 4 x 4 chunk area per cycle and moves 64 blocks at a time.
 
 It is usually the fastest mode and is best suited to large pre-generation jobs. Because it works in 64-block groups, it rounds the requested size up to the next multiple of 64.
 
@@ -98,7 +98,7 @@ Command format:
 /function batch_SIZE
 ```
 
-For example, `batch_1000` pre-generates a `1024 × 1024` block area.
+For example, `batch_1000` pre-generates a `1024 x 1024` block area.
 
 ## Available Sizes
 
@@ -136,9 +136,9 @@ For example:
 /function load_250
 ```
 
-pre-generates an area approximately `250 × 250` blocks in size, centered on the position where the command was started.
+pre-generates an area approximately `250 x 250` blocks in size, centered on the position where the command was started.
 
-The number is not a radius. A `250 × 250` area extends approximately 125 blocks in each direction from the starting position: north, south, east, and west.
+The number is not a radius. A `250 x 250` area extends approximately 125 blocks in each direction from the starting position: north, south, east, and west.
 
 Reliable and Fast modes stay close to the requested size. Batch mode rounds upward to the next 64-block group. Minecraft may also generate and save surrounding chunks because it normally loads an area around the player.
 
@@ -166,7 +166,7 @@ It removes temporary World Chunk Pre-Generator data and attempts to return the a
 /function remove_legacy_data
 ```
 
-This removes objectives, tags, markers, structures, and ticking-area names left by older World Generator and pre-rewrite World Chunk Loader versions.
+This removes objectives, tags, markers, structures, and ticking-area names left by older World Generator and World Chunk Loader versions.
 
 Run it once when upgrading a world that used one of those older versions.
 

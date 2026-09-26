@@ -10676,8 +10676,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             clear_positions.update(candidate.clear_positions)
             originals.update(candidate.originals)
 
-        # Reserve fruit spaces by clearing only already-approved decorative
-        # plants. Replace mode leaves their supporting grass / dirt untouched.
+        # Reserve fruit spaces by clearing only allowed decorative plants.
+        # Replace mode leaves their supporting grass / dirt untouched.
         for fruit_pos in reserved_fruit_positions:
             candidate = candidates.get(fruit_pos)
             if candidate is None:

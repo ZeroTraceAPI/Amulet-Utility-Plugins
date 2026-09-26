@@ -23,7 +23,7 @@ Examples:
 * Blocks to Storage
 * Dark Mode UI
 * New plugin idea
-* General repo / documentation
+* General repository / documentation
 * Other / Not sure
 
 ---

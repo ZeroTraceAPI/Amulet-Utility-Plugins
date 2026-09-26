@@ -6359,9 +6359,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     MAX_AMULET_CONVERSION_AUDIT_OMITTED_IDENTITIES = 5000
     MAX_FOUND_ENTRY_SCAN_IDENTITY_DETAILS = 20
 
-    # The plugin remains the final conversion authority. Only explicitly
-    # reviewed and verified Amulet-assisted fallbacks may affect unresolved
-    # generic identities. New candidates remain report-only until approved.
+    # The plugin remains the final conversion authority. Only the verified
+    # Amulet-assisted fallbacks listed here may affect unresolved generic
+    # identities. Recorded candidates remain report-only and never become active
+    # rules automatically.
     REVIEWED_AMULET_NORMALIZATIONS = {
         "minecraft:plant": "minecraft:short_grass",
     }
@@ -10238,7 +10239,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             bold=True,
         )
         alias_tip = (
-            "Internal item alias omitted by the diagnostic simulation, for example "
+            "Item alias omitted by the diagnostic simulation, for example "
             "oak_log. Only one alias is supported."
         )
         self.simulated_missing_alias = ModernTextField(
@@ -16008,8 +16009,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not source_key or not target_key or source_key == target_key:
             return
 
-        # Candidate recording is intended to improve export conversion.
-        # Intentionally excluded, protected, or unsafe targets are omitted so
+        # Candidate recording collects export-conversion observations for
+        # unresolved mappings. Intentionally excluded, protected, or unsafe
+        # targets are omitted so
         # the file does not suggest rules that normal exports must not use.
         if (
             target_key == "minecraft:bedrock"
@@ -16878,8 +16880,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not reviewed_enabled:
             return None
 
-        # Reviewed Amulet assistance is only allowed to fill an unresolved
-        # generic identity. It may never replace a result already chosen by
+        # The Amulet fallback is allowed only for an unresolved generic
+        # identity. It may never replace a result already chosen by
         # built-in state-aware logic, a verified override or a safe identity.
         if source_key not in self.GENERIC_UNSAFE_ITEM_BLOCKS:
             self._reviewed_amulet_normalization_failures[
@@ -18497,7 +18499,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         # Several older Minecraft Bedrock Edition families, especially wooden
         # and stone slabs,
         # are stored in en_US.lang under grouped keys such as
-        # ``tile.wooden_slab.oak.name``. Add only reviewed aliases for the
+        # ``tile.wooden_slab.oak.name``. Use only the aliases listed for the
         # matching item so a missing direct alias can still resolve safely.
         item_alias = self._normalize_display_name_for_audit(item_name)
         actual_alias = self._normalize_display_name_for_audit(actual_name)
@@ -19547,8 +19549,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     if recovered_item_key is not None:
                         # External state-specific recoveries remain inactive
                         # candidate observations when recording is enabled.
-                        # Built-in integrated identities are already reviewed,
-                        # so they are deliberately excluded from that file.
+                        # Built-in integrated identities already have authoritative
+                        # handling, so they are deliberately excluded from that file.
                         if recovery_source in (
                             self.FOUND_ENTRIES_FILENAME,
                             self.INSTALLED_LANGUAGE_SOURCE_LABEL,

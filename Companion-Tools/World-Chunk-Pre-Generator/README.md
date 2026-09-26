@@ -28,7 +28,7 @@ World Chunk Pre-Generator includes:
 
 * A reliable mode with the most movement overlap.
 * A faster mode that stays close to the requested area size.
-* A batch mode that processes 4 × 4 chunk areas for much faster large runs.
+* A batch mode that processes 4 x 4 chunk areas for much faster large runs.
 * Five shared speed presets ranging from 5 ticks to 1 tick per cycle.
 * Commands for safely stopping a run.
 * Cleanup commands for interrupted runs.
@@ -77,7 +77,7 @@ Their project:
 
 [BSavage81 / bedrock-world-generator](https://github.com/bsavage81/bedrock-world-generator)
 
-The current implementation uses a rewritten function structure, new temporary data, serpentine movement, new area-coverage logic, new cleanup and return systems, and new messages.
+The linked project inspired the original concept. World Chunk Pre-Generator has its own commands and behavior while retaining credit for the project that inspired it.
 
 Credit is retained for the original project concept and its role as the foundation and inspiration for this tool.
 

@@ -334,7 +334,7 @@ def _deactivate_replaced_controller(controller) -> None:
 
 
 def _get_controller(top: wx.Window):
-    """Return the persistent controller attached to one Amulet window."""
+    """Return the theme controller attached to one Amulet window."""
     existing = None
     try:
         existing = getattr(top, CONTROLLER_ATTR_NAME, None)
@@ -500,7 +500,7 @@ class DarkModeController:
         self._log_callbacks = live
 
     def configure(self, *, scope_mode: str, skip_canvas: bool, try_flatnotebook: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int) -> None:
-        """Apply bounded user settings to this persistent controller."""
+        """Apply bounded user settings to this theme controller."""
         self.scope_mode = scope_mode
         self.skip_canvas = skip_canvas
         self.try_flatnotebook = try_flatnotebook
@@ -1680,7 +1680,7 @@ class DarkModeController:
         return {"restored": restored, "failed": failed}
 
     def status_lines(self) -> List[str]:
-        """Return human-readable controller status lines for the interface and reports."""
+        """Return human-readable theme status lines for the interface and reports."""
         owner = self.owner_ref()
         roots = self.get_targets()
         controls, truncated = self.walk_windows(roots, include_hidden=False)
@@ -6864,16 +6864,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         limits_card, limits_sizer = self._create_card(
             self.settings_content_panel,
             "Traversal Limits",
-            "Bounded limits prevent unexpectedly deep or oversized UI scans.",
+            "Limits how much of the interface Dark Mode UI checks at one time.",
         )
         _, self.max_depth = self._build_labeled_number(
             limits_card,
             limits_sizer,
             "Maximum depth",
             int(self._loaded_config.get("max_depth", 18)),
-            "Maximum number of parent / child UI levels inspected from each "
-            "target window during theming and diagnostics. Lower values reduce "
-            "work but may leave unusually deep controls untouched. Allowed "
+            "Maximum number of parent / child UI levels checked from each "
+            "selected window. Lower values reduce work but may leave unusually "
+            "deep controls unchanged. Allowed "
             "range: 1 through 40.",
         )
         _, self.max_controls = self._build_labeled_number(
@@ -6881,8 +6881,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             limits_sizer,
             "Maximum controls",
             int(self._loaded_config.get("max_controls", 1500)),
-            "Maximum total controls inspected during one theme, status, or scan "
-            "pass. The pass stops and reports truncation when this limit is "
+            "Maximum total controls checked during one theme, status, or scan "
+            "action. The action stops and reports truncation when this limit is "
             "reached. Allowed range: 100 through 5000.",
             width=130,
         )
@@ -6896,7 +6896,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         tools_card, tools_sizer = self._create_card(
             self.settings_content_panel,
             "Tools and Diagnostics",
-            "Save settings, inspect the controller, scan Amulet's current UI, "
+            "Save settings, review theme status, inspect supported UI coverage, "
             "or manage the plugin and its local config file.",
         )
         tools_grid = wx.GridSizer(rows=0, cols=2, vgap=8, hgap=8)
@@ -6913,7 +6913,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         self.status_button = ModernButton(
             tools_card,
-            "Controller Status",
+            "Theme Status",
             compact=True,
         )
         self.scan_button = ModernButton(
@@ -8092,14 +8092,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             (
                 self.apply_on_editor_load,
-                "Automatically applies dark mode when Amulet loads the editor "
-                "/ plugin system. This is not true app-start theming in the "
-                "installed PyInstaller build.",
+                "Automatically applies dark mode after Amulet's editor and plugin "
+                "interface are available. Some controls may briefly appear in their "
+                "normal colors during startup.",
             ),
             (
                 self.watch_new_controls,
-                "Uses event-based incremental passes for newly created or "
-                "shown controls. It does not use a constant polling timer.",
+                "Automatically themes supported controls that appear after the "
+                "initial theme application without constantly rescanning the full "
+                "interface.",
             ),
             (
                 self.skip_canvas,
@@ -8130,12 +8131,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             (
                 self.status_button,
-                "Prints persistent-controller status and watcher information.",
+                "Adds current dark-mode status and automatic-theming information "
+                "to the log.",
             ),
             (
                 self.scan_button,
-                "Prints the current target control tree for diagnosing "
-                "compatibility with Amulet UI changes.",
+                "Adds information about the current target controls to the log for "
+                "troubleshooting Amulet UI compatibility.",
             ),
             (
                 self.manage_plugin_files_button,
@@ -8152,8 +8154,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             (
                 self.restore_button,
-                "Restores colors saved before the current controller applied "
-                "dark mode and disables automatic editor-load application.",
+                "Restores colors saved before dark mode was applied and disables "
+                "automatic editor-load application.",
             ),
             (
                 self.save_report_button,
@@ -8273,7 +8275,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._log(f"Restored saved colors: {result['restored']}")
         self._log(f"Restore failures: {result['failed']}")
         self._log(
-            "Persistent controller disabled until dark mode is applied again."
+            "Automatic theming disabled until dark mode is applied again."
         )
         self._log("=== END RESTORE SAVED COLORS ===")
         self._set_status(
@@ -8296,7 +8298,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._log("")
         for line in self.controller.status_lines():
             self._log(line)
-        self._set_status("Controller status added to log")
+        self._set_status("Theme status added to log")
 
     def _on_scan_controls(self, _event) -> None:
         """Scan the current window tree and report theme coverage."""

@@ -35,7 +35,7 @@ Check all that apply:
 - [ ] Blocks to Storage
 - [ ] Dark Mode UI
 - [ ] Documentation
-- [ ] GitHub templates / repository setup
+- [ ] Repository templates / configuration
 - [ ] Other
 
 ---

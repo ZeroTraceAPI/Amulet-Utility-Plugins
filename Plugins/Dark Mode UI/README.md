@@ -5,7 +5,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a reversible 
 ## Main Features
 
 * Applies a dark palette to supported Amulet windows and controls.
-* Keeps a persistent controller attached to the main Amulet window so the theme can remain active when switching operations.
+* Keeps the theme active when switching operations when the saved settings allow it.
 * Can theme newly created or newly shown controls and secondary windows.
 * Supports either the current Amulet window or all top-level wxPython windows.
 * Can preserve Amulet selection value colors and optionally color coordinate labels.
@@ -13,7 +13,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a reversible 
 * Includes button-hover and notebook / tab compatibility options.
 * Preserves the intended black background and green text of supported plugin consoles.
 * Uses a resizable matte-black floating window with a compact launcher in Amulet's Operations panel.
-* Remembers the main-window size, Manage Plugin Files window size, and diagnostic-console visibility.
+* Remembers the main-window size, Manage Plugin Files window size, and log-console visibility.
 * Includes status, UI scanning, logging, and config-file tools for troubleshooting.
 
 ## Installation
@@ -39,7 +39,6 @@ Both versions work in Amulet and are intended to behave the same. Python ignores
 
 Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
 
-
 ## Basic Use
 
 1. Open **Dark Mode UI** from the Operations tab. Its floating window opens automatically, and the compact launcher remains available for focusing or reopening it.
@@ -48,7 +47,7 @@ Install only one version at a time. Installing both can create duplicate operati
 4. Use **Save Settings** to keep the current configuration.
 5. Select **Restore Saved Colors** when the dark theme should be removed.
 
-The persistent controller can continue applying the theme after leaving the Dark Mode UI operation panel, depending on the saved settings.
+Depending on the saved settings, the theme can remain active after leaving the Dark Mode UI operation panel.
 
 ## Settings
 
@@ -57,7 +56,7 @@ The persistent controller can continue applying the theme after leaving the Dark
 * **This Amulet window** themes the main Amulet window and related dialogs owned by it.
 * **All top-level wx windows** also targets separate wxPython windows such as World Select.
 
-The broader option can improve consistency across secondary windows but affects more interface roots.
+The broader option can improve consistency across secondary windows but affects more windows.
 
 ### Apply Dark Mode When Editor Loads
 
@@ -67,9 +66,9 @@ This is not true earliest-startup theming. Some interface elements may appear in
 
 ### Watch Newly Shown Panels
 
-Themes newly created or newly shown controls through bounded event-based passes. This is intended for operation panels and dialogs that are created after the first theme application.
+Automatically themes supported controls that appear after the first theme application, including newly shown operation panels and dialogs.
 
-The watcher does not use a constant repaint timer and does not repeatedly rescan every control during ordinary focus or resize activity.
+This option avoids constant full-interface rescanning during ordinary focus or resize activity.
 
 ### Skip OpenGL / Canvas-Like Controls
 
@@ -93,15 +92,15 @@ Attempts additional dark styling for supported notebook and tab controls. Some n
 
 ### Max Depth and Max Controls
 
-These limits bound how much of the interface tree is scanned during a theme pass. Increase them only when controls are being missed in unusually deep or large interfaces.
+These limits control how much of the interface is checked while applying the theme. Increase them only when controls are being missed in unusually deep or large interfaces.
 
 ## Controls and Diagnostics
 
-* **Apply Dark Mode** applies the current settings and activates the persistent controller.
-* **Restore Saved Colors** restores colors captured before theming and disables the persistent controller until dark mode is applied again.
+* **Apply Dark Mode** applies the current settings and keeps automatic theming active for supported interface changes.
+* **Restore Saved Colors** restores colors captured before theming and stops automatic theming until dark mode is applied again.
 * **Save Settings** writes the current configuration.
-* **Status** reports controller state, watched windows, and incremental theme activity.
-* **Scan UI** records the current target control tree for troubleshooting future Amulet or wxPython changes.
+* **Status** reports theme state, target windows, and automatic theme activity.
+* **Scan UI** records information about the current target controls to help troubleshoot Amulet or wxPython compatibility problems.
 * **Save Log** saves the current log.
 * **Manage Plugin Files** opens the plugin and settings folders and provides reset, repair, import, export, and config-deletion actions.
 * **Clear Log** clears the visible diagnostic log.
@@ -128,15 +127,15 @@ The legacy console name is also recognized for compatibility.
 
 * Dark Mode UI is currently tested and supported on Windows.
 * Some native Windows or wxPython controls may remain partly light because their appearance is controlled by the operating system or the native widget implementation.
-* Amulet or wxPython interface changes can require future theme adjustments.
-* Newly created interfaces may need a short bounded follow-up pass before every control is themed.
-* Restoring colors depends on the colors captured before or during the active controller session.
+* Amulet or wxPython interface changes can require theme adjustments.
+* Newly created interfaces may need a brief follow-up before every supported control is themed.
+* Restoring colors depends on the colors captured before or during the current dark-mode session.
 * Applying the theme to all top-level wx windows can affect secondary wxPython windows outside the main editor surface.
 * The plugin changes UI colors only and does not edit the world.
 
 ## Screenshots
 
-Screenshots and preview media are available in [`Media/Dark-Mode-UI`](Media/Dark-Mode-UI).
+Screenshots and preview media are available in [`Media/Dark-Mode-UI`](../../Media/Dark-Mode-UI).
 
 ## Support and Contact
 

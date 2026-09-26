@@ -41,7 +41,6 @@ Both versions work in Amulet and are intended to behave the same. Python ignores
 
 Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
 
-
 ## Basic Use
 
 1. Create a backup of the world before making any changes in case you change your mind.
@@ -186,7 +185,7 @@ Use **Save Report** to save the latest report as a UTF-8 text file.
 
 ## Screenshots
 
-Screenshots and preview media are available in [`Media/Auto-Farmland`](Media/Auto-Farmland).
+Screenshots and preview media are available in [`Media/Auto-Farmland`](../../Media/Auto-Farmland).
 
 ## Support and Contact
 

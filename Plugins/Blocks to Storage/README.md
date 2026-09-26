@@ -43,7 +43,6 @@ Both versions work in Amulet and are intended to behave the same. Python ignores
 
 Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
 
-
 ## Before You Run It
 
 Blocks to Storage intentionally removes blocks from the selection and replaces part of the cleared area with storage. Create a backup of the world before making any changes in case you change your mind, and inspect the selection carefully before starting.
@@ -79,7 +78,7 @@ When enabled, the visual selectors use Amulet's cached Minecraft textures and fa
 
 ### ABC Item Order
 
-When enabled, groups are sorted using verified Minecraft Bedrock Edition display names where available. Tested overrides and internal-name fallbacks are used for unresolved names.
+When enabled, groups are sorted using verified Minecraft Bedrock Edition display names where available. Verified overrides and identifier-name fallbacks are used for unresolved names.
 
 When disabled, groups keep first-seen scan order.
 
@@ -135,7 +134,7 @@ The normal conversion order favors:
 1. Built-in state-aware and integrated handling.
 2. Verified item-name and data overrides.
 3. User-approved `Conversion Entries.BTSP` rules, when enabled.
-4. Plugin-reviewed Amulet fallback handling, when enabled.
+4. Supported Amulet fallback handling, when enabled.
 5. A safe skip when no verified result is available.
 
 The plugin includes handling for many families such as slabs, stairs, walls, doors, signs, logs, leaves, plants, beds, banners, candles, coral, colored blocks, copper variants, sulfur, cinnabar, and imported or legacy identities.
@@ -162,7 +161,7 @@ Contains user-approved local block-to-item rules. The plugin reads this file whe
 
 ### `Conversion Candidates.BTSP`
 
-Stores inactive observations for testing and future review. Candidate entries never change exports or become active conversion rules automatically.
+Stores inactive observations for troubleshooting and review. Candidate entries do not affect exports or become active conversion rules automatically.
 
 ### Minecraft `en_US.lang`
 
@@ -196,9 +195,9 @@ The built-in console reports:
 
 Use **Save Report** to save the latest report as a text file.
 
-Normal users can leave **Debug and Diagnostics** and **Advanced Diagnostics** collapsed and disabled. Those options are intended for conversion development, item-frame audits, translator probes, comparison reports, and controlled testing of unresolved writes.
+Normal users can leave **Debug and Diagnostics** and **Advanced Diagnostics** collapsed and disabled. Those options are intended for difficult conversion troubleshooting, item-frame audits, translator checks, comparison reports, and investigation of unresolved writes.
 
-**Attempt unresolved item writes** is a testing option and should remain disabled for normal exports.
+**Attempt unresolved item writes** is an advanced troubleshooting option and should remain disabled for normal exports.
 
 ## Settings Location
 
@@ -222,7 +221,7 @@ Config and supported plugin-managed data writes use temporary files and atomic r
 
 ## Screenshots
 
-Screenshots and preview media are available in [`Media/Blocks-to-Storage`](Media/Blocks-to-Storage).
+Screenshots and preview media are available in [`Media/Blocks-to-Storage`](../../Media/Blocks-to-Storage).
 
 ## Support and Contact
 
