@@ -36,7 +36,7 @@ ReadResult = Tuple[Block, object, bool]
 
 AIR_NAMES = {"air", "cave_air", "void_air"}
 WATER_NAMES = {"water", "flowing_water"}
-GRASS_BLOCK_NAMES = {"grass_block"}
+GRASS_BLOCK_NAMES = {"grass", "grass_block"}
 FARMLAND_NAMES = {"farmland"}
 
 SLAB_BLOCK_NAMES = {
@@ -45,8 +45,14 @@ SLAB_BLOCK_NAMES = {
     "Bamboo Mosaic Slab": "bamboo_mosaic_slab",
     "Bamboo Slab": "bamboo_slab",
     "Birch Slab": "birch_slab",
+    "Black Concrete Slab": "black_concrete_slab",
+    "Black Wool Slab": "black_wool_slab",
     "Blackstone Slab": "blackstone_slab",
+    "Blue Concrete Slab": "blue_concrete_slab",
+    "Blue Wool Slab": "blue_wool_slab",
     "Brick Slab": "brick_slab",
+    "Brown Concrete Slab": "brown_concrete_slab",
+    "Brown Wool Slab": "brown_wool_slab",
     "Cherry Slab": "cherry_slab",
     "Cinnabar Brick Slab": "cinnabar_brick_slab",
     "Cinnabar Slab": "cinnabar_slab",
@@ -56,6 +62,8 @@ SLAB_BLOCK_NAMES = {
     "Cut Copper Slab": "cut_copper_slab",
     "Cut Red Sandstone Slab": "cut_red_sandstone_slab",
     "Cut Sandstone Slab": "cut_sandstone_slab",
+    "Cyan Concrete Slab": "cyan_concrete_slab",
+    "Cyan Wool Slab": "cyan_wool_slab",
     "Dark Oak Slab": "dark_oak_slab",
     "Dark Prismarine Slab": "dark_prismarine_slab",
     "Deepslate Brick Slab": "deepslate_brick_slab",
@@ -64,15 +72,31 @@ SLAB_BLOCK_NAMES = {
     "End Stone Brick Slab": "end_stone_brick_slab",
     "Exposed Cut Copper Slab": "exposed_cut_copper_slab",
     "Granite Slab": "granite_slab",
+    "Gray Concrete Slab": "gray_concrete_slab",
+    "Gray Wool Slab": "gray_wool_slab",
+    "Green Concrete Slab": "green_concrete_slab",
+    "Green Wool Slab": "green_wool_slab",
     "Jungle Slab": "jungle_slab",
+    "Light Blue Concrete Slab": "light_blue_concrete_slab",
+    "Light Blue Wool Slab": "light_blue_wool_slab",
+    "Light Gray Concrete Slab": "light_gray_concrete_slab",
+    "Light Gray Wool Slab": "light_gray_wool_slab",
+    "Lime Concrete Slab": "lime_concrete_slab",
+    "Lime Wool Slab": "lime_wool_slab",
+    "Magenta Concrete Slab": "magenta_concrete_slab",
+    "Magenta Wool Slab": "magenta_wool_slab",
     "Mangrove Slab": "mangrove_slab",
     "Mossy Cobblestone Slab": "mossy_cobblestone_slab",
     "Mossy Stone Brick Slab": "mossy_stone_brick_slab",
     "Mud Brick Slab": "mud_brick_slab",
     "Nether Brick Slab": "nether_brick_slab",
     "Oak Slab": "oak_slab",
+    "Orange Concrete Slab": "orange_concrete_slab",
+    "Orange Wool Slab": "orange_wool_slab",
     "Oxidized Cut Copper Slab": "oxidized_cut_copper_slab",
     "Pale Oak Slab": "pale_oak_slab",
+    "Pink Concrete Slab": "pink_concrete_slab",
+    "Pink Wool Slab": "pink_wool_slab",
     "Polished Andesite Slab": "polished_andesite_slab",
     "Polished Blackstone Brick Slab": "polished_blackstone_brick_slab",
     "Polished Blackstone Slab": "polished_blackstone_slab",
@@ -82,12 +106,17 @@ SLAB_BLOCK_NAMES = {
     "Polished Granite Slab": "polished_granite_slab",
     "Polished Sulfur Slab": "polished_sulfur_slab",
     "Polished Tuff Slab": "polished_tuff_slab",
+    "Poplar Slab": "poplar_slab",
     "Prismarine Brick Slab": "prismarine_brick_slab",
     "Prismarine Slab": "prismarine_slab",
+    "Purple Concrete Slab": "purple_concrete_slab",
+    "Purple Wool Slab": "purple_wool_slab",
     "Purpur Slab": "purpur_slab",
     "Quartz Slab": "quartz_slab",
+    "Red Concrete Slab": "red_concrete_slab",
     "Red Nether Brick Slab": "red_nether_brick_slab",
     "Red Sandstone Slab": "red_sandstone_slab",
+    "Red Wool Slab": "red_wool_slab",
     "Resin Brick Slab": "resin_brick_slab",
     "Sandstone Slab": "sandstone_slab",
     "Smooth Quartz Slab": "smooth_quartz_slab",
@@ -107,6 +136,10 @@ SLAB_BLOCK_NAMES = {
     "Waxed Oxidized Cut Copper Slab": "waxed_oxidized_cut_copper_slab",
     "Waxed Weathered Cut Copper Slab": "waxed_weathered_cut_copper_slab",
     "Weathered Cut Copper Slab": "weathered_cut_copper_slab",
+    "White Concrete Slab": "white_concrete_slab",
+    "White Wool Slab": "white_wool_slab",
+    "Yellow Concrete Slab": "yellow_concrete_slab",
+    "Yellow Wool Slab": "yellow_wool_slab",
 }
 SLAB_CHOICES = tuple(SLAB_BLOCK_NAMES)
 
@@ -161,6 +194,7 @@ GROWTH_DESCRIPTIONS = {
 REPLACEABLE_DECORATIVE_PLANTS = {
 
     "short_grass",
+    "tallgrass",
     "tall_grass",
     "short_dry_grass",
     "tall_dry_grass",
@@ -168,6 +202,8 @@ REPLACEABLE_DECORATIVE_PLANTS = {
     "large_fern",
 
     "dandelion",
+    "yellow_flower",
+    "red_flower",
     "golden_dandelion",
     "poppy",
     "blue_orchid",
@@ -202,6 +238,7 @@ REPLACEABLE_DECORATIVE_PLANTS = {
     "nether_sprouts",
 
     "dead_bush",
+    "deadbush",
     "brown_mushroom",
     "red_mushroom",
 
@@ -234,9 +271,11 @@ DOUBLE_HEIGHT_PLANTS = {
 
 NATURAL_RAISED_SUPPORTS = {
     "grass_block",
+    "grass",
     "dirt",
     "coarse_dirt",
     "rooted_dirt",
+    "dirt_with_roots",
     "podzol",
     "mycelium",
     "mud",
@@ -246,6 +285,7 @@ NATURAL_RAISED_SUPPORTS = {
     "red_sand",
     "gravel",
     "moss_block",
+    "pale_moss_block",
 }
 
 UNSAFE_SUPPORT_KEYWORDS = (
@@ -9069,20 +9109,26 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             {"liquid_depth": TAG_Int(0)},
         )
 
-    def _planned_water_block(self, water_cover: str, slab_type: str) -> Block:
+    def _planned_water_block(self, water_cover: str, slab_type: str, plat, ver) -> Block:
         water = self._source_water_block()
-        if water_cover == "Waterlogged Upper Slab":
-            slab_name = SLAB_BLOCK_NAMES.get(
-                slab_type,
-                SLAB_BLOCK_NAMES["Oak Slab"],
+        if water_cover != "Waterlogged Upper Slab":
+            return water
+        slab_name = SLAB_BLOCK_NAMES[slab_type]
+        material = "stone" if slab_name == "normal_stone_slab" else slab_name[:-5]
+        universal_slab = Block(
+            "universal_minecraft",
+            "slab",
+            {"material": TAG_String(material), "type": TAG_String("top")},
+        )
+        translator = self.world.translation_manager.get_version(plat, ver).block
+        slab, entity, _ = translator.from_universal(universal_slab)
+        restored, restored_entity, _ = translator.to_universal(slab)
+        if entity is not None or restored_entity is not None or restored != universal_slab:
+            raise ValueError(
+                f"{slab_type} is not supported as an upper slab by this world version. "
+                "Choose a supported slab or Open Water. No Auto Farmland writes were started."
             )
-            return Block(
-                "minecraft",
-                slab_name,
-                {"minecraft:vertical_half": TAG_String("top")},
-                extra_blocks=water,
-            )
-        return water
+        return slab + water
 
     def _scan_surface_candidates(
         self,
@@ -10014,6 +10060,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     def _build_write_maps(
         self,
         plan: FarmPlan,
+        plat,
+        ver,
     ) -> Tuple[Dict[Position, Block], Dict[Position, Tuple[Block, object]]]:
         writes: Dict[Position, Block] = {}
         expected: Dict[Position, Tuple[Block, object]] = dict(plan.originals)
@@ -10037,14 +10085,17 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             if candidate is not None:
                 expected.update(candidate.originals)
 
-        water_block = self._planned_water_block(
-            str(plan.settings["water_cover"]),
-            str(plan.settings["slab_type"]),
-        )
-        for water_pos in plan.water_positions:
-            writes[water_pos] = water_block
-            candidate = plan.candidate_by_farmland[water_pos]
-            expected.update(candidate.originals)
+        if plan.water_positions:
+            water_block = self._planned_water_block(
+                str(plan.settings["water_cover"]),
+                str(plan.settings["slab_type"]),
+                plat,
+                ver,
+            )
+            for water_pos in plan.water_positions:
+                writes[water_pos] = water_block
+                candidate = plan.candidate_by_farmland[water_pos]
+                expected.update(candidate.originals)
 
         return writes, expected
 
@@ -10085,7 +10136,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> Tuple[int, int]:
-        writes, expected = self._build_write_maps(plan)
+        writes, expected = self._build_write_maps(plan, plat, ver)
         valid, changed_pos, reason = self._validate_plan_unchanged(
             expected,
             dim,

@@ -10,7 +10,7 @@ Auto Farmland is an Amulet Map Editor operation plugin for converting exposed te
 * Resolves automatic row direction separately for each selection box.
 * Detects existing water before planning new irrigation.
 * Adds open water or waterlogged upper-slab covers when safe positions are available.
-* Includes 67 selectable upper-slab types, including sulfur and cinnabar variants.
+* Includes 100 selectable upper-slab types, including sulfur, cinnabar, poplar, wool and concrete variants. Available materials depend on the world version.
 * Protects block entities, productive plants, unsupported surfaces, and unfamiliar obstructions.
 * Validates the completed plan before writing and applies it as one undoable Amulet operation.
 * Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
@@ -127,7 +127,7 @@ New water can be placed as:
 * **Open Water**
 * **Waterlogged Upper Slab**
 
-Waterlogged covers use upper-half slabs with source water stored as an Amulet extra block layer.
+Waterlogged covers use upper-half slabs with source water stored as an Amulet extra block layer. If a selected slab cannot be represented in the world version, Auto Farmland reports the unsupported material before writing the farm.
 
 Initial farmland moisture can be set to:
 

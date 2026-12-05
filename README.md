@@ -14,7 +14,7 @@ Places selected light sources across Minecraft Bedrock Edition world regions usi
 
 ### [Auto Farmland](Plugins/Auto%20Farmland)
 
-Converts eligible exposed terrain into farmland and can plant single crops, alternating rows, assorted crops, or melon and pumpkin stem layouts. It also supports repeatable growth patterns, existing-hydration detection, safe irrigation, and 67 selectable waterlogged upper-slab covers.
+Converts eligible exposed terrain into farmland and can plant single crops, alternating rows, assorted crops, or melon and pumpkin stem layouts. It also supports repeatable growth patterns, existing-hydration detection, safe irrigation, and 100 selectable waterlogged upper-slab covers.
 
 ### [Blocks to Storage](Plugins/Blocks%20to%20Storage)
 
