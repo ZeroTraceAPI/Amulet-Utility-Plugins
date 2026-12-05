@@ -10,7 +10,7 @@ The collection is designed for map creators, builders, technical players, tester
 
 ### [Auto Light](Plugins/Auto%20Light)
 
-Places selected light sources across Minecraft Bedrock world regions using fixed-radius or optional brightness-aware coverage. It supports configurable spacing, attachment rules, conservative plant replacement, persistent settings, and operation reports.
+Places selected light sources across Minecraft Bedrock Edition world regions using fixed-radius or optional brightness-aware coverage. It supports configurable spacing, attachment rules, conservative plant replacement, persistent settings, and operation reports.
 
 ### [Auto Farmland](Plugins/Auto%20Farmland)
 
@@ -18,7 +18,7 @@ Converts eligible exposed terrain into farmland and can plant single crops, alte
 
 ### [Blocks to Storage](Plugins/Blocks%20to%20Storage)
 
-Collects blocks from selected regions and stores the resulting items instead of discarding them. It supports several container layouts, separated and labeled groups, nested shulker packing, Bedrock-aware item conversion, persistent settings, and detailed export reports.
+Collects blocks from selected regions and stores the resulting items instead of discarding them. It supports several container layouts, separated and labeled groups, nested shulker packing, Minecraft Bedrock Edition item conversion, persistent settings, and detailed export reports.
 
 ### [Dark Mode UI](Plugins/Dark%20Mode%20UI)
 

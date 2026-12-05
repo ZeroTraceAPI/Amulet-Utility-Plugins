@@ -32,7 +32,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a reversible 
 
 Some releases provide two versions of the plugin source:
 
-* **Uncommented:** Recommended for normal use in Amulet. It contains the same plugin logic in a smaller, cleaner file with most explanatory comments and docstrings removed.
+* **Uncommented:** Recommended for normal use in Amulet. It contains the same plugin logic in a smaller, cleaner file with all comments and docstrings removed.
 * **Commented:** Intended for people who want to read, study, review, modify, or navigate the code more easily. It includes explanatory comments and docstrings, so the file is larger.
 
 Both versions work in Amulet and are intended to behave the same. Python ignores comments after reading the source, so the practical loading-speed difference is normally very small. The uncommented version mainly provides a smaller and cleaner normal-use file, while the commented version provides better code documentation.
@@ -99,7 +99,7 @@ These limits control how much of the interface is checked while applying the the
 * **Apply Dark Mode** applies the current settings and keeps automatic theming active for supported interface changes.
 * **Restore Saved Colors** restores colors captured before theming and stops automatic theming until dark mode is applied again.
 * **Save Settings** writes the current configuration.
-* **Status** reports theme state, target windows, and automatic theme activity.
+* **Theme Status** reports theme state, target windows, and automatic theme activity.
 * **Scan UI** records information about the current target controls to help troubleshoot Amulet or wxPython compatibility problems.
 * **Save Log** saves the current log.
 * **Manage Plugin Files** opens the plugin and settings folders and provides reset, repair, import, export, and config-deletion actions.

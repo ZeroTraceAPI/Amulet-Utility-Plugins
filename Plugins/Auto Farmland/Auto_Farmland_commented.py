@@ -9,7 +9,7 @@ Purpose:
 - Present the complete control set in a self-themed floating window.
 
 Navigation:
-1. Bedrock block references, crop mappings and safety rules
+1. Bedrock Edition block references, crop mappings and safety rules
 2. Green custom UI theme and shared helpers
 3. Local crop and slab artwork from Amulet's resource cache
 4. Painted controls, scrolling, selectors and dialogs
@@ -59,7 +59,7 @@ ReadResult = Tuple[Block, object, bool]
 
 
 # -----------------------------------------------------------------------------
-# Bedrock block references
+# Bedrock Edition block references
 # -----------------------------------------------------------------------------
 
 AIR_NAMES = {"air", "cave_air", "void_air"}
@@ -67,7 +67,7 @@ WATER_NAMES = {"water", "flowing_water"}
 GRASS_BLOCK_NAMES = {"grass_block"}
 FARMLAND_NAMES = {"farmland"}
 
-# Creative-accessible Bedrock upper slabs represented by the explicit
+# Creative-accessible Bedrock Edition upper slabs represented by the explicit
 # mapping below. Every entry uses the same vertical-half state, while the
 # display-name mapping avoids guessing block identifiers.
 SLAB_BLOCK_NAMES = {
@@ -141,7 +141,7 @@ SLAB_BLOCK_NAMES = {
 }
 SLAB_CHOICES = tuple(SLAB_BLOCK_NAMES)
 
-# Most Bedrock slab identifiers match the local Java item-model names used by
+# Most Bedrock Edition slab identifiers match the local Java item-model names used by
 # Amulet's resource cache. The normal stone slab is the one required alias.
 SLAB_ICON_ITEM_IDS = {
     display_name: (
@@ -260,7 +260,7 @@ REPLACEABLE_DECORATIVE_PLANTS = {
     "pale_hanging_moss",
     "spore_blossom",
 
-    # Small dripleaf uses a paired upper / lower Bedrock state. The legacy alias
+    # Small dripleaf uses a paired upper / lower Bedrock Edition state. The legacy alias
     # is retained for older translated worlds.
     "small_dripleaf",
     "small_dripleaf_block",
@@ -476,7 +476,7 @@ _CHECKBOX_GROUP_END_SPACERS = {}
 
 
 def _register_checkbox_spacing_sizer(sizer):
-    """Retain one sizer whose checkbox spacing needs responsive maintenance."""
+    """Retains one sizer whose checkbox spacing needs responsive maintenance."""
     try:
         _CHECKBOX_SPACING_SIZERS[id(sizer)] = sizer
     except Exception:
@@ -484,7 +484,7 @@ def _register_checkbox_spacing_sizer(sizer):
 
 
 def _sizer_item_window(item):
-    """Return the window owned by one sizer item, if any."""
+    """Returns the window owned by one sizer item, if any."""
     try:
         return item.GetWindow()
     except Exception:
@@ -492,7 +492,7 @@ def _sizer_item_window(item):
 
 
 def _sizer_item_is_shown(item):
-    """Return whether a sizer item contains any currently visible content."""
+    """Returns whether a sizer item contains any currently visible content."""
     window = _sizer_item_window(item)
     if window is not None:
         try:
@@ -527,7 +527,7 @@ def _sizer_item_is_shown(item):
 
 
 def _read_spacer_size(item):
-    """Return one spacer's width and height as ordinary integers."""
+    """Returns one spacer's width and height as ordinary integers."""
     spacer = item.GetSpacer()
     try:
         return int(spacer.width), int(spacer.height)
@@ -536,7 +536,7 @@ def _read_spacer_size(item):
 
 
 def _capture_checkbox_spacing_baseline(sizer):
-    """Capture the original sizer geometry used to recompute visible gaps."""
+    """Captures the original sizer geometry used to recompute visible gaps."""
     records = []
     item_count = int(sizer.GetItemCount())
 
@@ -569,7 +569,7 @@ def _capture_checkbox_spacing_baseline(sizer):
 
 
 def _restore_checkbox_spacing_baseline(sizer, baseline):
-    """Restore one sizer before applying its current visible checkbox gaps."""
+    """Restores one sizer before applying its current visible checkbox gaps."""
     for index, record in enumerate(baseline["records"]):
         item = sizer.GetItem(index)
         if record["kind"] == "spacer":
@@ -588,7 +588,7 @@ def _restore_checkbox_spacing_baseline(sizer, baseline):
 
 
 def _is_checkbox_marker(items, baseline, index):
-    """Return whether a zero-height spacer marks the next checkbox row."""
+    """Returns whether a zero-height spacer marks the next checkbox row."""
     if index < 0 or index + 1 >= len(items):
         return False
 
@@ -604,7 +604,7 @@ def _is_checkbox_marker(items, baseline, index):
 
 
 def _spacer_belongs_to_hidden_checkbox(items, index):
-    """Return whether a spacer follows a checkbox that is currently hidden."""
+    """Returns whether a spacer follows a checkbox that is currently hidden."""
     if index <= 0:
         return False
 
@@ -619,7 +619,7 @@ def _spacer_belongs_to_hidden_checkbox(items, index):
 
 
 def _refresh_checkbox_spacing(sizer):
-    """Recompute upper checkbox gaps from the currently visible controls.
+    """Recomputes upper checkbox gaps from the currently visible controls.
 
     Each checkbox receives a private zero-height marker spacer during UI
     construction. When optional controls are shown or hidden, this function
@@ -737,7 +737,7 @@ def _refresh_checkbox_spacing(sizer):
                 )
                 if isinstance(previous_window, ModernCheckBox):
                     # The spacer already represents the compact lower gap of the
-                    # previous visible checkbox. Move it to this marker without
+                    # previous visible checkbox. Moving it to this marker avoids
                     # applying the reduction a second time.
                     try:
                         previous_visible = previous_window.IsShown()
@@ -810,7 +810,7 @@ def _refresh_checkbox_spacing(sizer):
 
 
 def _schedule_checkbox_spacing_refresh(sizer=None):
-    """Coalesce checkbox-spacing refreshes on the wx event queue."""
+    """Coalesces checkbox-spacing refreshes on the wx event queue."""
     if sizer is None:
         pending_sizers = list(_CHECKBOX_SPACING_SIZERS.values())
     else:
@@ -852,7 +852,7 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
 
 
 def _tighten_gap_before_checkbox(sizer):
-    """Insert and maintain the upper-gap marker for the next checkbox row."""
+    """Inserts and maintains the upper-gap marker for the next checkbox row."""
     _register_checkbox_spacing_sizer(sizer)
 
     # The marker is inserted immediately before the checkbox by every existing
@@ -867,7 +867,7 @@ def _tighten_gap_before_checkbox(sizer):
 
 
 def _add_checkbox_group_bottom_spacing(sizer):
-    """Add one explicit spacer at a known checkbox-group boundary."""
+    """Adds one explicit spacer at a known checkbox-group boundary."""
     _register_checkbox_spacing_sizer(sizer)
     try:
         item = sizer.AddSpacer(
@@ -884,7 +884,7 @@ def _add_checkbox_group_bottom_spacing(sizer):
 
 
 def _set_checkbox_group_bottom_spacing_visible(item, visible):
-    """Show or hide one explicit group-end spacer with its dynamic group."""
+    """Shows or hides one explicit group-end spacer with its dynamic group."""
     if item is None:
         return
     try:
@@ -894,7 +894,7 @@ def _set_checkbox_group_bottom_spacing_visible(item, visible):
 
 
 def _invalidate_layout_best_size_chain(window):
-    """Invalidate cached best sizes after a dynamic visibility change."""
+    """Invalidates cached best sizes after a dynamic visibility change."""
     current = window
     for _depth in range(12):
         if current is None:
@@ -910,7 +910,7 @@ def _invalidate_layout_best_size_chain(window):
 
 
 def _set_window_sizer_item_visible(window, visible):
-    """Show or hide a window through its complete sizer item.
+    """Shows or hides a window through its complete sizer item.
 
     Calling ``window.Show`` alone can leave the sizer item's border in the
     calculated minimum size. Toggling the item itself collapses both the window
@@ -951,7 +951,7 @@ def _set_window_sizer_item_visible(window, visible):
 
 
 def _set_sizer_item_visible(item, visible):
-    """Collapse or restore one nested sizer item and its border."""
+    """Collapses or restores one nested sizer item and its border."""
     if item is None:
         return
     try:
@@ -1000,9 +1000,9 @@ SLAB_SELECTOR_MIN_WIDTH = 520
 SLAB_SELECTOR_GRID_GAP = 5
 SLAB_SELECTOR_POPUP_RADIUS = CHOICE_POPUP_RADIUS
 
-# The Bedrock visual mapping groups some numeric growth values into
+# The Bedrock Edition visual mapping groups some numeric growth values into
 # the same crop texture. Wheat uses all eight textures; the other standard crops
-# use four visual stages across the eight supported Bedrock growth values.
+# use four visual stages across the eight supported Bedrock Edition growth values.
 CROP_VISUAL_STAGE_MAP = {
     "Wheat": (0, 1, 2, 3, 4, 5, 6, 7),
     "Carrots": (0, 0, 1, 1, 2, 2, 2, 3),
@@ -1024,7 +1024,7 @@ STEM_TEXTURE_NAME = {
 
 
 def _mark_custom_ui_owned(window, semantic_name=None):
-    """Mark a wx window as self-themed so Dark Mode UI skips its subtree."""
+    """Marks a wx window as self-themed so Dark Mode UI skips its subtree."""
     try:
         setattr(window, CUSTOM_UI_THEME_OWNED_ATTR, True)
     except Exception:
@@ -1071,7 +1071,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Return a DPI-scaled integer while supporting older wxPython builds."""
+    """Returns a DPI-scaled integer while supporting older wxPython builds."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -1079,7 +1079,7 @@ def _dip(window, value):
 
 
 def _parent_background(window):
-    """Return a valid parent background for clearing a custom-painted control."""
+    """Returns a valid parent background for clearing a custom-painted control."""
     try:
         parent = window.GetParent()
         color = parent.GetBackgroundColour() if parent is not None else None
@@ -1091,7 +1091,7 @@ def _parent_background(window):
 
 
 def _graphics_text_size(graphics_context, text):
-    """Return width and height from either 2-value or 4-value wx extents."""
+    """Returns width and height from either 2-value or 4-value wx extents."""
     try:
         extent = graphics_context.GetTextExtent(str(text))
         return float(extent[0]), float(extent[1])
@@ -1100,7 +1100,7 @@ def _graphics_text_size(graphics_context, text):
 
 
 def _emit_command_event(window, event_binder):
-    """Emit a standard wx command event from a custom control."""
+    """Emits a standard wx command event from a custom control."""
     try:
         event = wx.CommandEvent(event_binder.typeId, window.GetId())
         event.SetEventObject(window)
@@ -1110,7 +1110,7 @@ def _emit_command_event(window, event_binder):
 
 
 def _make_text(parent, label, point_size=None, bold=False, muted=False):
-    """Create a theme-owned text label with optional size and emphasis."""
+    """Creates a theme-owned text label with optional size and emphasis."""
     control = wx.StaticText(parent, label=label)
     _mark_custom_ui_owned(control)
     try:
@@ -1133,7 +1133,7 @@ def _make_text(parent, label, point_size=None, bold=False, muted=False):
 
 
 def _wrap_static_text_lines(device_context, text, maximum_width):
-    """Wrap plain descriptive text to the measured width of its control."""
+    """Wraps plain descriptive text to the measured width of its control."""
     maximum_width = max(1, int(maximum_width))
     wrapped_lines = []
 
@@ -1163,7 +1163,7 @@ def _wrap_static_text_lines(device_context, text, maximum_width):
 
 
 def _refresh_wrapped_text_layout(control_reference):
-    """Relayout changed content and synchronize its containing viewport.
+    """Relayouts changed content and synchronizes its containing viewport.
 
     Dynamic visibility and spacer changes can leave wxPython's cached best size
     larger than the currently visible controls. Invalidating the complete parent
@@ -1227,7 +1227,7 @@ def _make_wrapped_text(
     bold=False,
     muted=False,
 ):
-    """Create responsive descriptive text with a tightly measured height.
+    """Creates responsive descriptive text with a tightly measured height.
 
     The label reflows only after wx assigns a meaningful width. Height changes
     are applied once per distinct layout, and parent relayout requests are
@@ -1323,7 +1323,7 @@ def _make_wrapped_text(
 
         # EVT_SIZE performs the wrap when the control has not received a
         # usable width.
-        # Do not reschedule here, because repeated CallAfter retries can starve
+        # Avoids rescheduling here, because repeated CallAfter retries can starve
         # the UI thread while a large settings window is being constructed.
         if client_width <= _dip(wrapped_container, 40):
             return
@@ -1429,7 +1429,7 @@ def _make_wrapped_text(
     container.SetMinSize((1, initial_height))
     container.Bind(wx.EVT_SIZE, on_size)
 
-    # Store the live text state and callback so dynamic descriptions can update
+    # Stores the live text state and callback so dynamic descriptions can update
     # without falling back to fixed-width wx.StaticText.Wrap calls.
     container._responsive_text_state = text_state
     container._responsive_text_control = text_control
@@ -1447,7 +1447,7 @@ def _make_wrapped_text(
 
 
 def _set_wrapped_text(control, label):
-    """Update one responsive description and reflow it at its current width."""
+    """Updates one responsive description and reflows it at its current width."""
     try:
         text_state = control._responsive_text_state
         layout_state = control._responsive_layout_state
@@ -1469,7 +1469,7 @@ def _set_wrapped_text(control, label):
 # LOCAL AMULET RESOURCE ARTWORK
 # =========================
 class AmuletCropIconCache:
-    """Render crop growth previews from Amulet's local vanilla resource cache.
+    """Renders crop growth previews from Amulet's local vanilla resource cache.
 
     The plugin never downloads artwork or requires separately installed assets.
     Missing resources or Pillow support are nonfatal, and crop selectors remain
@@ -1479,7 +1479,7 @@ class AmuletCropIconCache:
     TEXTURE_LIMIT = 4 * 1024 * 1024
 
     def __init__(self):
-        """Initialize lazy crop-resource discovery and bitmap caches."""
+        """Initializes lazy crop-resource discovery and bitmap caches."""
         self._loaded = False
         self._resource_roots = []
         self._textures = {}
@@ -1487,7 +1487,7 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _local_app_data_root():
-        """Return the per-user local application-data root."""
+        """Returns the per-user local application-data root."""
         value = os.environ.get("LOCALAPPDATA", "").strip()
         if value:
             return Path(value)
@@ -1495,7 +1495,7 @@ class AmuletCropIconCache:
 
     @classmethod
     def _java_cache_root(cls):
-        """Return Amulet's materialized Java resource-pack cache root."""
+        """Returns Amulet's materialized Java resource-pack cache root."""
         return (
             cls._local_app_data_root()
             / "AmuletTeam"
@@ -1507,14 +1507,14 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _safe_mtime(path):
-        """Return a sortable modification time without propagating I / O errors."""
+        """Returns a sortable modification time without propagating I / O errors."""
         try:
             return float(Path(path).stat().st_mtime)
         except Exception:
             return 0.0
 
     def _discover_resource_roots(self):
-        """Discover ordered Minecraft Java resource roots in Amulet's local cache."""
+        """Discovers ordered Minecraft Java resource roots in Amulet's local cache."""
         root = self._java_cache_root()
         try:
             children = [child for child in root.iterdir() if child.is_dir()]
@@ -1538,7 +1538,7 @@ class AmuletCropIconCache:
         self._resource_roots = roots
 
     def _find_texture_path(self, texture_name):
-        """Return the first bounded crop texture from the ordered roots."""
+        """Returns the first bounded crop texture from the ordered roots."""
         relative = Path("textures") / "block" / f"{texture_name}.png"
         for root in self._resource_roots:
             candidate = root / relative
@@ -1550,7 +1550,7 @@ class AmuletCropIconCache:
         return None
 
     def _load_texture(self, texture_name):
-        """Load and memoize one crop texture, including failed lookups."""
+        """Loads and memoizes one crop texture, including failed lookups."""
         if texture_name in self._textures:
             return self._textures[texture_name]
         if Image is None:
@@ -1570,7 +1570,7 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Return Pillow's nearest-neighbor filter across supported versions."""
+        """Returns Pillow's nearest-neighbor filter across supported versions."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -1578,7 +1578,7 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _pil_to_bitmap(image):
-        """Convert a Pillow RGBA image to a wx bitmap with alpha intact."""
+        """Converts a Pillow RGBA image to a wx bitmap with alpha intact."""
         image = image.convert("RGBA")
         width, height = image.size
         raw = image.tobytes()
@@ -1592,7 +1592,7 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _stem_tint(state):
-        """Return Minecraft's age-based stem tint approximation for state 0 to 7."""
+        """Returns Minecraft's age-based stem tint approximation for state 0 to 7."""
         state = max(0, min(7, int(state)))
         return (
             min(255, state * 32),
@@ -1602,7 +1602,7 @@ class AmuletCropIconCache:
 
     @classmethod
     def _tint_stem(cls, image, state):
-        """Apply Minecraft's growth-state tint to a stem texture."""
+        """Applies Minecraft's growth-state tint to a stem texture."""
         image = image.convert("RGBA")
         red_tint, green_tint, blue_tint = cls._stem_tint(state)
         pixels = []
@@ -1624,7 +1624,7 @@ class AmuletCropIconCache:
         return tinted
 
     def _source_sprite(self, crop, state):
-        """Return the source crop sprite for one crop and growth state."""
+        """Returns the source crop sprite for one crop and growth state."""
         state = max(0, min(7, int(state)))
         if crop in CROP_TEXTURE_PREFIX:
             visual_stage = CROP_VISUAL_STAGE_MAP[crop][state]
@@ -1640,7 +1640,7 @@ class AmuletCropIconCache:
 
         # Java's stem_growth0 through stem_growth7 models expose the first
         # 2, 4, 6 ... 16 texture rows while increasing the plant's model height.
-        # Rebuild that same progression on a full 16 x 16 transparent canvas.
+        # Rebuilds that same progression on a full 16 x 16 transparent canvas.
         height = max(2, min(16, (state + 1) * 2))
         source = self._tint_stem(source, state)
         segment = source.crop((0, 0, source.width, min(height, source.height)))
@@ -1649,21 +1649,21 @@ class AmuletCropIconCache:
         return canvas
 
     def ensure_loaded(self):
-        """Discover local crop artwork once and report whether any is usable."""
+        """Discovers local crop artwork once and reports whether any is usable."""
         if self._loaded:
             return self.available_count() > 0
         self._loaded = True
         if Image is None:
             return False
         self._discover_resource_roots()
-        # Load one representative state for each supported crop. Remaining
+        # Loads one representative state for each supported crop. Remaining
         # states stay lazy so opening the plugin remains lightweight.
         for crop in (*STANDARD_CROPS, "Melon Stem", "Pumpkin Stem"):
             self._source_sprite(crop, 0)
         return self.available_count() > 0
 
     def available_count(self):
-        """Return the number of supported crops with available local artwork."""
+        """Returns the number of supported crops with available local artwork."""
         if not self._loaded:
             self.ensure_loaded()
         count = 0
@@ -1673,7 +1673,7 @@ class AmuletCropIconCache:
         return count
 
     def get_bitmap(self, crop, state, size):
-        """Return one fixed-state crop bitmap or wx.NullBitmap when unavailable."""
+        """Returns one fixed-state crop bitmap or wx.NullBitmap when unavailable."""
         self.ensure_loaded()
         try:
             state = max(0, min(7, int(state)))
@@ -1687,7 +1687,7 @@ class AmuletCropIconCache:
         if source is None:
             return wx.NullBitmap
 
-        # Scale the complete 16 x 16 canvas rather than cropping transparent
+        # Scales the complete 16 x 16 canvas rather than cropping transparent
         # pixels. This preserves the real relative plant height across states.
         padding = max(2, int(round(size * 0.07)))
         available = max(1, size - padding * 2)
@@ -1703,7 +1703,7 @@ class AmuletCropIconCache:
 
 
 class AmuletSlabIconCache:
-    """Render slab item previews from Amulet's local Java resource cache.
+    """Renders slab item previews from Amulet's local Java resource cache.
 
     Item JSON resolves the displayed block model, and the block-model chain
     supplies the top and side textures. Missing models, textures, or Pillow
@@ -1718,7 +1718,7 @@ class AmuletSlabIconCache:
     BASE_ICON_SIZE = 96
 
     def __init__(self):
-        """Initialize lazy slab-resource discovery and bitmap caches."""
+        """Initializes lazy slab-resource discovery and bitmap caches."""
         self._loaded = False
         self._resource_roots = []
         self._base_icons = {}
@@ -1727,7 +1727,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _local_app_data_root():
-        """Return the per-user local application-data root."""
+        """Returns the per-user local application-data root."""
         value = os.environ.get("LOCALAPPDATA", "").strip()
         if value:
             return Path(value)
@@ -1735,7 +1735,7 @@ class AmuletSlabIconCache:
 
     @classmethod
     def _java_cache_root(cls):
-        """Return Amulet's materialized Java resource-pack cache root."""
+        """Returns Amulet's materialized Java resource-pack cache root."""
         return (
             cls._local_app_data_root()
             / "AmuletTeam"
@@ -1747,7 +1747,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _safe_mtime(path):
-        """Return a sortable modification time without propagating I / O errors."""
+        """Returns a sortable modification time without propagating I / O errors."""
         try:
             return float(Path(path).stat().st_mtime)
         except Exception:
@@ -1755,7 +1755,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _safe_json(path, size_limit):
-        """Read a bounded JSON file, returning None for unavailable data."""
+        """Reads a bounded JSON file, returning None for unavailable data."""
         try:
             path = Path(path)
             if not path.is_file() or path.stat().st_size > int(size_limit):
@@ -1766,7 +1766,7 @@ class AmuletSlabIconCache:
             return None
 
     def _discover_resource_roots(self):
-        """Discover ordered Minecraft Java resource roots in Amulet's local cache."""
+        """Discovers ordered Minecraft Java resource roots in Amulet's local cache."""
         root = self._java_cache_root()
         try:
             children = [child for child in root.iterdir() if child.is_dir()]
@@ -1790,7 +1790,7 @@ class AmuletSlabIconCache:
         self._resource_roots = roots
 
     def _find_resource_file(self, relative_path):
-        """Return the first matching file from the ordered resource roots."""
+        """Returns the first matching file from the ordered resource roots."""
         relative_path = Path(relative_path)
         for root in self._resource_roots:
             candidate = root / relative_path
@@ -1803,7 +1803,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _model_relative_path(model_reference):
-        """Convert a namespaced model reference to a relative JSON path."""
+        """Converts a namespaced model reference to a relative JSON path."""
         reference = str(model_reference or "").strip()
         if not reference:
             return None
@@ -1814,7 +1814,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _texture_relative_path(texture_reference):
-        """Convert a namespaced texture reference to a relative PNG path."""
+        """Converts a namespaced texture reference to a relative PNG path."""
         reference = str(texture_reference or "").strip()
         if not reference:
             return None
@@ -1824,7 +1824,7 @@ class AmuletSlabIconCache:
         return Path("textures") / f"{reference}.png"
 
     def _resolve_item_textures(self, item_id):
-        """Resolve the top and side textures used by one slab item model."""
+        """Resolves the top and side textures used by one slab item model."""
         item_path = self._find_resource_file(Path("items") / f"{item_id}.json")
         item_data = self._safe_json(item_path, self.MODEL_JSON_LIMIT) if item_path else None
         if not isinstance(item_data, dict):
@@ -1888,7 +1888,7 @@ class AmuletSlabIconCache:
         return top, side
 
     def _load_texture(self, texture_reference):
-        """Load one bounded slab texture from the ordered resource roots."""
+        """Loads one bounded slab texture from the ordered resource roots."""
         relative = self._texture_relative_path(texture_reference)
         path = self._find_resource_file(relative) if relative else None
         if path is None:
@@ -1903,7 +1903,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Return Pillow's nearest-neighbor filter across supported versions."""
+        """Returns Pillow's nearest-neighbor filter across supported versions."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -1911,7 +1911,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _smooth_filter():
-        """Return a high-quality filter for reducing rendered 3D geometry."""
+        """Returns a high-quality filter for reducing rendered 3D geometry."""
         try:
             return Image.Resampling.LANCZOS
         except Exception:
@@ -1919,7 +1919,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _first_animation_frame(texture):
-        """Return the first square frame from a packed animated texture."""
+        """Returns the first square frame from a packed animated texture."""
         texture = texture.convert("RGBA")
         width, height = texture.size
         if width > 0 and height > width and height % width == 0:
@@ -1930,7 +1930,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _shade_pixel(pixel, factor):
-        """Apply one brightness multiplier while preserving source alpha."""
+        """Applies one brightness multiplier while preserving source alpha."""
         red, green, blue, alpha = pixel
         return (
             max(0, min(255, int(round(red * factor)))),
@@ -1941,7 +1941,7 @@ class AmuletSlabIconCache:
 
     @classmethod
     def _render_slab_icon(cls, top_texture, side_texture):
-        """Render an anti-aliased isometric lower-slab item.
+        """Renders an anti-aliased isometric lower-slab item.
 
         Source textures stay at their native 16-pixel resolution. The geometry
         is drawn on a four-times supersampled canvas and reduced once with
@@ -2010,7 +2010,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _content_bbox(image):
-        """Return the visible alpha bounds for one rendered slab icon."""
+        """Returns the visible alpha bounds for one rendered slab icon."""
         try:
             return image.convert("RGBA").getchannel("A").getbbox()
         except Exception:
@@ -2018,7 +2018,7 @@ class AmuletSlabIconCache:
 
     @classmethod
     def _fit_icon_to_size(cls, image, size, padding=0):
-        """Fit visible slab artwork into a square transparent canvas."""
+        """Fits visible slab artwork into a square transparent canvas."""
         image = image.convert("RGBA")
         size = max(8, int(size))
         padding = max(0, int(padding))
@@ -2041,7 +2041,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _pil_to_bitmap(image):
-        """Convert a Pillow RGBA image to a wx bitmap with alpha intact."""
+        """Converts a Pillow RGBA image to a wx bitmap with alpha intact."""
         image = image.convert("RGBA")
         width, height = image.size
         raw = image.tobytes()
@@ -2054,7 +2054,7 @@ class AmuletSlabIconCache:
             return wx.Bitmap(wx_image)
 
     def ensure_loaded(self):
-        """Discover local slab artwork once and report whether any is usable."""
+        """Discovers local slab artwork once and reports whether any is usable."""
         if self._loaded:
             return bool(self._base_icons)
         self._loaded = True
@@ -2079,12 +2079,12 @@ class AmuletSlabIconCache:
         return bool(self._base_icons)
 
     def available_count(self):
-        """Return the number of selectable slabs with available local artwork."""
+        """Returns the number of selectable slabs with available local artwork."""
         self.ensure_loaded()
         return len(self._base_icons)
 
     def get_bitmap(self, choice, size, padding=0):
-        """Return a popup-grid bitmap for one slab choice."""
+        """Returns a popup-grid bitmap for one slab choice."""
         self.ensure_loaded()
         choice = str(choice)
         size = max(8, int(size))
@@ -2102,7 +2102,7 @@ class AmuletSlabIconCache:
         return bitmap
 
     def get_compact_bitmap(self, choice, size):
-        """Return a compact closed-selector bitmap for one slab choice."""
+        """Returns a compact closed-selector bitmap for one slab choice."""
         self.ensure_loaded()
         choice = str(choice)
         size = max(12, int(size))
@@ -2120,7 +2120,7 @@ class AmuletSlabIconCache:
 
 
 def _rounded_scanline_inset(width, height, radius, y):
-    """Return the opaque left inset for one rounded-rectangle scanline.
+    """Returns the opaque left inset for one rounded-rectangle scanline.
 
     Portable dropdown and tooltip shapes share this integer mask with their
     painted surfaces. Matching both paths prevents the top-level window from
@@ -2176,7 +2176,7 @@ class RoundedPanel(wx.Panel):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def _on_paint(self, _event):
-        """Paint the card using the normal or portable-tooltip rendering path."""
+        """Paints the card using the normal or portable-tooltip rendering path."""
         dc = wx.AutoBufferedPaintDC(self)
         clear_colour = self._clear_background or _parent_background(self)
         dc.SetBackground(wx.Brush(clear_colour))
@@ -2313,18 +2313,18 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def GetLabel(self):
-        """Return the label through the standard wx control API."""
+        """Returns the label through the standard wx control API."""
         return self._label
 
     def DoGetBestClientSize(self):
-        """Provide wxPython's virtual best-size calculation for this control."""
+        """Provides wxPython's virtual best-size calculation for this control."""
         dc = wx.ClientDC(self)
         dc.SetFont(self.GetFont())
         width, height = dc.GetTextExtent(self._label)
         return wx.Size(width + _dip(self, 34), max(height + _dip(self, 16), _dip(self, 34 if self._compact else 40)))
 
     def ProtectFromExternalDisable(self, protect=True):
-        """Ignore later native Disable calls for framework-owned action buttons."""
+        """Ignores later native Disable calls for framework-owned action buttons."""
         self._protect_from_external_disable = bool(protect)
         try:
             wx.Control.Enable(self, True)
@@ -2334,7 +2334,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def SetAvailable(self, available=True):
-        """Set the button's logical enabled state while keeping wx enabled."""
+        """Sets the button's logical enabled state while keeping wx enabled."""
         self._available = bool(available)
         if not self._available:
             self._pressed = False
@@ -2350,11 +2350,11 @@ class ModernButton(wx.Control):
         return self._available
 
     def IsAvailable(self):
-        """Return the plugin-owned logical enabled state."""
+        """Returns the plugin-owned logical enabled state."""
         return bool(self._available)
 
     def Enable(self, enable=True):
-        """Route wx enable requests through the plugin-owned availability state."""
+        """Routes wx enable requests through the plugin-owned availability state."""
         # Amulet may call Disable on the button that started an operation. The
         # primary action buttons opt out of that framework-side state because
         # Auto Farmland already manages their availability and busy state itself.
@@ -2369,7 +2369,7 @@ class ModernButton(wx.Control):
         return self.SetAvailable(enable)
 
     def SetBusy(self, busy=True):
-        """Set a non-native busy state without disabling the wx control."""
+        """Sets a non-native busy state without disabling the wx control."""
         self._busy = bool(busy)
         if not self._busy:
             self._pressed = False
@@ -2381,7 +2381,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def IsBusy(self):
-        """Return whether the control is displaying its busy state."""
+        """Returns whether the control is displaying its busy state."""
         return bool(self._busy)
 
     def _update_cursor(self):
@@ -2531,20 +2531,20 @@ class ModernCheckBox(wx.Control):
         self.Refresh(False)
 
     def GetLabel(self):
-        """Return the label through the standard wx control API."""
+        """Returns the label through the standard wx control API."""
         return self._label
 
     def GetValue(self):
-        """Return the current checked state."""
+        """Returns the current checked state."""
         return bool(self._value)
 
     def SetValue(self, value):
-        """Set the checked state without emitting an event."""
+        """Sets the checked state without emitting an event."""
         self._value = bool(value)
         self.Refresh(False)
 
     def DoGetBestClientSize(self):
-        """Provide wxPython's virtual best-size calculation for this control."""
+        """Provides wxPython's virtual best-size calculation for this control."""
         dc = wx.ClientDC(self)
         dc.SetFont(self.GetFont())
         width, height = dc.GetTextExtent(self._label)
@@ -2563,14 +2563,14 @@ class ModernCheckBox(wx.Control):
         )
 
     def Enable(self, enable=True):
-        """Update native enabled state, cursor, and custom painting together."""
+        """Updates native enabled state, cursor, and custom painting together."""
         result = super().Enable(enable)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND if enable else wx.CURSOR_ARROW))
         self.Refresh(False)
         return result
 
     def Show(self, show=True):
-        """Show or hide the checkbox and refresh visible spacing."""
+        """Shows or hides the checkbox and refreshes visible spacing."""
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
@@ -2820,17 +2820,17 @@ class ModernScrollViewport(wx.Panel):
         self.Bind(wx.EVT_SIZE, self._on_size)
 
     def GetContentWindow(self):
-        """Return the child panel that owns all scrollable controls."""
+        """Returns the child panel that owns all scrollable controls."""
         return self._content
 
     def SetContentSizer(self, sizer):
-        """Attach and lay out the sizer used by the scrollable child panel."""
+        """Attaches and lays out the sizer used by the scrollable child panel."""
         self._content_sizer = sizer
         self._content.SetSizer(sizer)
         self._modern_sync_layout()
 
     def _modern_sync_layout(self):
-        """Lay out the complete content panel and clamp the current offset."""
+        """Lays out the complete content panel and clamps the current offset."""
         try:
             client = self.GetClientSize()
             width = max(1, int(client.width))
@@ -2900,7 +2900,7 @@ class ModernScrollViewport(wx.Panel):
                 pass
 
     def ScrollChildIntoView(self, child, margin=4):
-        """Move just enough to reveal one descendant of the content panel."""
+        """Moves just enough to reveal one descendant of the content panel."""
         if child is None:
             return
         try:
@@ -2984,7 +2984,7 @@ class ModernScrollBar(wx.Control):
             return None
 
     def _bind_wheel_tree(self, root):
-        """Route wheel input from the viewport and all current descendants."""
+        """Routes wheel input from the viewport and all current descendants."""
         pending = [root]
         seen = set()
         while pending:
@@ -3044,7 +3044,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             return
 
-        # Repaint only the thumb during continuous movement. The complete
+        # Repaints only the thumb during continuous movement. The complete
         # viewport is refreshed after a wheel action or when dragging ends.
         self.Refresh(False)
 
@@ -3064,7 +3064,7 @@ class ModernScrollBar(wx.Control):
             pass
 
     def sync(self):
-        """Synchronize content layout, wheel routing and thumb geometry."""
+        """Synchronizes content layout, wheel routing and thumb geometry."""
         target = self._target()
         if target is None:
             return
@@ -3225,7 +3225,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             pass
 
-        # Repaint the complete viewport once after dragging rather than during
+        # Repaints the complete viewport once after dragging rather than during
         # every intermediate pointer sample.
         target = self._target()
         if target is not None:
@@ -3360,7 +3360,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
 
     @staticmethod
     def _wrapped_lines(graphics_context, text, maximum_width):
-        """Wrap a tile label to at most two centered lines with an ellipsis."""
+        """Wraps a tile label to at most two centered lines with an ellipsis."""
         words = str(text).split()
         if not words:
             return [""]
@@ -3408,7 +3408,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
             _dip(self, 9),
         )
 
-        # Center the complete icon canvas in the tile instead of reserving a
+        # Centers the complete icon canvas in the tile instead of reserving a
         # separate area below the label. The label is drawn afterward so long
         # names can safely overlay transparent or visible parts of the icon.
         bitmap = self._bitmap
@@ -3429,7 +3429,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
 
             # All visual choices in this popup are slabs, so one shared
             # downward offset keeps their top faces clear of wrapped labels.
-            # Retain a small lower margin in case a bitmap is taller.
+            # Retains a small lower margin in case a bitmap is taller.
             maximum_icon_y = max(
                 0.0,
                 float(
@@ -3557,12 +3557,12 @@ class ModernChoicePopup(wx.Frame):
             clear_background=self._transparent_corner_colour,
         )
         self._shell = shell
-        # Keep the shell's reported background on the normal popup surface.
+        # Keeps the shell's reported background on the normal popup surface.
         # Custom-painted children clear against their parent's background, so
         # assigning the transparent corner key here would also make the empty
         # space around controls such as the scrollbar transparent.
         shell_sizer = wx.BoxSizer(wx.VERTICAL)
-        # Use the shared clipped viewport so every option remains reachable
+        # Uses the shared clipped viewport so every option remains reachable
         # without relying on a platform-owned scrollbar or virtual layout.
         self._scroll = ModernScrollViewport(
             shell,
@@ -3600,7 +3600,7 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Make the reserved popup-corner colour transparent on Windows.
+        """Makes the reserved popup-corner colour transparent on Windows.
 
         A colour-keyed layered frame keeps the dropdown's ordinary interactive
         child controls while removing the rectangular top-level window corners.
@@ -3707,7 +3707,7 @@ class ModernChoicePopup(wx.Frame):
             return False
 
     def _refresh_rounded_window_boundary(self):
-        """Refresh the platform-appropriate rounded popup boundary."""
+        """Refreshes the platform-appropriate rounded popup boundary."""
         if os.name == "nt":
             self._windows_corner_transparency = (
                 self._configure_windows_corner_transparency()
@@ -3723,7 +3723,7 @@ class ModernChoicePopup(wx.Frame):
         )
 
     def _on_size(self, event):
-        """Refresh the rounded boundary whenever the popup is resized."""
+        """Refreshes the rounded boundary whenever the popup is resized."""
         try:
             event.Skip()
         except Exception:
@@ -3736,7 +3736,7 @@ class ModernChoicePopup(wx.Frame):
             self._refresh_rounded_window_boundary()
 
     def rebuild(self, owner, choices, selection):
-        """Rebuild text rows or the scrollable four-column slab grid."""
+        """Rebuilds text rows or the scrollable four-column slab grid."""
         old_buttons = list(self._buttons)
         self._buttons = []
         try:
@@ -3808,7 +3808,7 @@ class ModernChoicePopup(wx.Frame):
         self.Layout()
 
     def show_for(self, owner):
-        """Size, position, populate, and show the popup for one choice field."""
+        """Sizes, positions, populates, and shows the popup for one choice field."""
         choices = list(owner._choices)
         self.rebuild(owner, choices, owner.GetSelection())
 
@@ -3878,7 +3878,7 @@ class ModernChoicePopup(wx.Frame):
         available_below = max(0, work_bottom - below_y)
         available_above = max(0, above_bottom - work_top)
 
-        # Use the side that can show the most content. A side that can satisfy
+        # Uses the side that can show the most content. A side that can satisfy
         # the normal minimum height is preferred, but the popup is allowed to
         # become shorter on small displays rather than extending off-screen.
         if available_below >= minimum_height:
@@ -3891,7 +3891,7 @@ class ModernChoicePopup(wx.Frame):
         available_height = available_below if open_below else available_above
         height = max(1, min(preferred_height, available_height or usable_height))
 
-        # Center the popup on the selector while keeping the complete native
+        # Centers the popup on the selector while keeping the complete native
         # window inside the monitor work area. This remains safe on mixed-DPI
         # or multi-monitor layouts because the display is chosen from the
         # selector's screen-space center.
@@ -3960,7 +3960,7 @@ class ModernChoicePopup(wx.Frame):
                 pass
 
     def Dismiss(self, notify_owner=True):
-        """Hide the dropdown once and synchronize the owning field."""
+        """Hides the dropdown once and synchronizes the owning field."""
         if self._closing:
             return
         self._closing = True
@@ -3980,7 +3980,7 @@ class ModernChoicePopup(wx.Frame):
             self._closing = False
 
     def _choose(self, index):
-        """Apply one popup selection and return focus to the owning field."""
+        """Applies one popup selection and returns focus to the owning field."""
         owner = self._owner_ref()
         if owner is not None:
             owner._select_from_popup(index)
@@ -4005,7 +4005,7 @@ class ModernChoicePopup(wx.Frame):
                 self.Dismiss()
 
     def _on_close(self, event):
-        # Allow native destruction, including application shutdown and Alt+F4,
+        # Allows native destruction, including application shutdown and Alt+F4,
         # while keeping the owning field's open state synchronized.
         if not self._dismiss_notified:
             self._dismiss_notified = True
@@ -4024,7 +4024,7 @@ class ModernChoicePopup(wx.Frame):
         event.Skip()
 
     def destroy_safely(self):
-        """Destroy the reusable frame without notifying an owner being deleted."""
+        """Destroys the reusable frame without notifying an owner being deleted."""
         try:
             self.Dismiss(notify_owner=False)
         except Exception:
@@ -4066,7 +4066,7 @@ class ModernChoice(wx.Panel):
         self.SetForegroundColour(AUTO_FARMLAND_THEME["text"])
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep the closed field compact while retaining comfortable hit space.
+        # Keeps the closed field compact while retaining comfortable hit space.
         self.SetMinSize((-1, _dip(self, 42)))
 
         initial_label = (
@@ -4088,7 +4088,7 @@ class ModernChoice(wx.Panel):
             child.SetBackgroundColour(self._fill)
             child.SetForegroundColour(AUTO_FARMLAND_THEME["text"])
             child.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep a small left inset even when icons are disabled so the text never
+        # Keeps a small left inset even when icons are disabled so the text never
         # touches the rounded outline. When icons are enabled, the conditional
         # spacer reserves the remainder of the icon slot without changing the
         # label's established alignment.
@@ -4127,7 +4127,7 @@ class ModernChoice(wx.Panel):
         self._apply_visual_state()
 
     def SetShowIcons(self, show_icons=True):
-        """Switch between the icon grid and the compact text-only list."""
+        """Switches between the icon grid and the compact text-only list."""
         requested = bool(show_icons)
         if requested == self._show_icons:
             self._refresh_selected_icon()
@@ -4139,7 +4139,7 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def UsesIconPopup(self):
-        """Return whether this field can display the visual icon grid."""
+        """Returns whether this field can display the visual icon grid."""
         provider = self._icon_provider
         if not self._show_icons or provider is None:
             return False
@@ -4149,7 +4149,7 @@ class ModernChoice(wx.Panel):
             return False
 
     def GetIconBitmap(self, choice, size, padding=0):
-        """Return a popup icon bitmap or wx.NullBitmap when unavailable."""
+        """Returns a popup icon bitmap or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4163,7 +4163,7 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def GetCompactIconBitmap(self, choice, size):
-        """Return a compact field icon or wx.NullBitmap when unavailable."""
+        """Returns a compact field icon or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4177,7 +4177,7 @@ class ModernChoice(wx.Panel):
         bitmap = wx.NullBitmap
         show = False
         if self._show_icons and choice:
-            # Render directly from the original item texture. The compact item preview is requested directly from the provider so it is
+            # Renders directly from the original item texture. The compact item preview is requested directly from the provider so it is
             # scaled only once for the closed field.
             bitmap = self.GetCompactIconBitmap(choice, 34)
             try:
@@ -4197,14 +4197,14 @@ class ModernChoice(wx.Panel):
             pass
 
     def FindString(self, value):
-        """Return the index of a displayed value or wx.NOT_FOUND."""
+        """Returns the index of a displayed value or wx.NOT_FOUND."""
         try:
             return self._choices.index(str(value))
         except ValueError:
             return wx.NOT_FOUND
 
     def SetSelection(self, selection):
-        """Select one item by index without emitting a choice event."""
+        """Selects one item by index without emitting a choice event."""
         selection = int(selection)
         if 0 <= selection < len(self._choices):
             self._selection = selection
@@ -4218,17 +4218,17 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def GetSelection(self):
-        """Return the current item index or wx.NOT_FOUND."""
+        """Returns the current item index or wx.NOT_FOUND."""
         return self._selection
 
     def GetStringSelection(self):
-        """Return the selected display name or an empty string."""
+        """Returns the selected display name or an empty string."""
         if 0 <= self._selection < len(self._choices):
             return self._choices[self._selection]
         return ""
 
     def DoGetBestClientSize(self):
-        """Provide wxPython's virtual best-size calculation for the selector."""
+        """Provides wxPython's virtual best-size calculation for the selector."""
         dc = wx.ClientDC(self)
         dc.SetFont(self.GetFont())
         width = max(
@@ -4238,7 +4238,7 @@ class ModernChoice(wx.Panel):
         return wx.Size(width + _dip(self, 48), _dip(self, 42))
 
     def Enable(self, enable=True):
-        """Synchronize enabled state across the selector and painted children."""
+        """Synchronizes enabled state across the selector and painted children."""
         result = super().Enable(enable)
         self.SetCursor(
             wx.Cursor(wx.CURSOR_HAND if enable else wx.CURSOR_ARROW)
@@ -4317,7 +4317,7 @@ class ModernChoice(wx.Panel):
             _dip(self, self._radius),
         )
 
-        # Paint the selected artwork directly in the choice field. Keeping the
+        # Paints the selected artwork directly in the choice field. Keeping the
         # icon inside the field's own paint pass preserves clearance from the
         # rounded focus border around the selected item artwork.
         bitmap = self._selected_icon_bitmap
@@ -4538,34 +4538,34 @@ class CropToggleTile(wx.Control):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def GetLabel(self):
-        """Return the crop label through the standard control-style API."""
+        """Returns the crop label through the standard control-style API."""
         return self._label
 
     def SetLabel(self, label):
-        """Update the displayed crop identity and repaint its preview."""
+        """Updates the displayed crop identity and repaints its preview."""
         self._label = str(label)
         self.Refresh(False)
 
     def SetValue(self, value):
-        """Set the tile's checked state without emitting an event."""
+        """Sets the tile's checked state without emitting an event."""
         self._value = bool(value)
         self.Refresh(False)
 
     def GetValue(self):
-        """Return the tile's current checked state."""
+        """Returns the tile's current checked state."""
         return bool(self._value)
 
     def SetSelected(self, selected):
-        """Set the exclusive-selector highlight state."""
+        """Sets the exclusive-selector highlight state."""
         self.SetValue(selected)
 
     def SetShowIcons(self, show=True):
-        """Show or hide crop artwork without changing the selection."""
+        """Shows or hides crop artwork without changing the selection."""
         self._show_icons = bool(show)
         self.Refresh(False)
 
     def SetPreviewStates(self, minimum, maximum=None, range_mode=False):
-        """Update the growth-state previews painted inside this tile."""
+        """Updates the growth-state previews painted inside this tile."""
         self._minimum_state = max(0, min(7, int(minimum)))
         if maximum is None:
             maximum = minimum
@@ -4574,7 +4574,7 @@ class CropToggleTile(wx.Control):
         self.Refresh(False)
 
     def Enable(self, enable=True):
-        """Update native enabled state, cursor, and painted appearance."""
+        """Updates native enabled state, cursor, and painted appearance."""
         result = super().Enable(enable)
         cursor_kind = wx.CURSOR_HAND if enable and self._interactive else wx.CURSOR_ARROW
         self.SetCursor(wx.Cursor(cursor_kind))
@@ -4645,7 +4645,7 @@ class CropToggleTile(wx.Control):
 
         label_height = _dip(self, 26)
         icon_area_height = max(28, size.height - label_height - _dip(self, 8))
-        # Keep the growth-state badge near the lower edge of the preview area
+        # Keeps the growth-state badge near the lower edge of the preview area
         # so it identifies the state without covering the crop artwork.
         state_badge_y = max(_dip(self, 3), icon_area_height - _dip(self, 14))
         icons_drawn = False
@@ -4817,41 +4817,41 @@ class CropExclusiveSelector(wx.Panel):
         self.SetMinSize((-1, _dip(self, 112)))
 
     def FindString(self, value):
-        """Return the index of one crop label or wx.NOT_FOUND."""
+        """Returns the index of one crop label or wx.NOT_FOUND."""
         try:
             return self._choices.index(str(value))
         except ValueError:
             return wx.NOT_FOUND
 
     def SetSelection(self, selection):
-        """Select one crop tile by index without emitting a choice event."""
+        """Selects one crop tile by index without emitting a choice event."""
         selection = int(selection)
         self._selection = selection if 0 <= selection < len(self._choices) else wx.NOT_FOUND
         for index, tile in enumerate(self._tiles):
             tile.SetValue(index == self._selection)
 
     def GetSelection(self):
-        """Return the selected crop index."""
+        """Returns the selected crop index."""
         return self._selection
 
     def GetStringSelection(self):
-        """Return the selected crop name or an empty string."""
+        """Returns the selected crop name or an empty string."""
         if 0 <= self._selection < len(self._choices):
             return self._choices[self._selection]
         return ""
 
     def SetPreviewStates(self, minimum, maximum=None, range_mode=False):
-        """Update every tile's fixed and random growth-state previews."""
+        """Updates every tile's fixed and random growth-state previews."""
         for tile in self._tiles:
             tile.SetPreviewStates(minimum, maximum, range_mode)
 
     def SetShowIcons(self, show=True):
-        """Show or hide artwork for every crop tile."""
+        """Shows or hides artwork for every crop tile."""
         for tile in self._tiles:
             tile.SetShowIcons(show)
 
     def Enable(self, enable=True):
-        """Synchronize enabled state across the selector and all tiles."""
+        """Synchronizes enabled state across the selector and all tiles."""
         result = super().Enable(enable)
         for tile in self._tiles:
             tile.Enable(enable)
@@ -4949,7 +4949,7 @@ class DarkActionPickerDialog(wx.Dialog):
         )
         card_sizer = wx.BoxSizer(wx.VERTICAL)
 
-        # Use the shared clipped viewport so every action row remains visible
+        # Uses the shared clipped viewport so every action row remains visible
         # and scrollable at the dialog's default size.
         self._scroll = ModernScrollViewport(
             list_card,
@@ -5030,7 +5030,7 @@ class DarkActionPickerDialog(wx.Dialog):
             self._sync_scroll_area()
 
     def _sync_scroll_area(self):
-        """Synchronize the action-list content height and custom thumb."""
+        """Synchronizes the action-list content height and custom thumb."""
         try:
             self._scroll._modern_sync_layout()
         except Exception:
@@ -5058,7 +5058,7 @@ class DarkActionPickerDialog(wx.Dialog):
                 pass
 
     def GetSelection(self):
-        """Return the selected action index or wx.NOT_FOUND."""
+        """Returns the selected action index or wx.NOT_FOUND."""
         return self._selection
 
     def _select(self, index):
@@ -5139,7 +5139,7 @@ class ModernTextField(RoundedPanel):
             wx.EXPAND | wx.LEFT | wx.RIGHT,
             _dip(self, 4),
         )
-        # Leave the native editor clear of the painted lower border. Without
+        # Leaves the native editor clear of the painted lower border. Without
         # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
         # the rounded outline even though the outer field itself is tall enough.
         sizer.AddSpacer(_dip(self, 2))
@@ -5149,25 +5149,25 @@ class ModernTextField(RoundedPanel):
         self.Bind(wx.EVT_LEFT_UP, lambda _event: self._text.SetFocus())
 
     def Bind(self, event, handler, source=None, id=wx.ID_ANY, id2=wx.ID_ANY):
-        """Forward text and focus events to the native editor child."""
+        """Forwards text and focus events to the native editor child."""
         if hasattr(self, "_text") and event in self._FORWARDED_EVENTS:
             return self._text.Bind(event, handler, source=source, id=id, id2=id2)
         return super().Bind(event, handler, source=source, id=id, id2=id2)
 
     def SetValue(self, value):
-        """Set text and emit the native wx text-change behavior."""
+        """Sets text and emits the native wx text-change behavior."""
         self._text.SetValue(str(value))
 
     def ChangeValue(self, value):
-        """Set text without emitting a wx text event."""
+        """Sets text without emitting a wx text event."""
         self._text.ChangeValue(str(value))
 
     def GetValue(self):
-        """Return the native editor's current string value."""
+        """Returns the native editor's current string value."""
         return self._text.GetValue()
 
     def Enable(self, enable=True):
-        """Synchronize enabled state across the wrapper and native editor."""
+        """Synchronizes enabled state across the wrapper and native editor."""
         result = super().Enable(enable)
         self._text.Enable(enable)
         return result
@@ -5187,7 +5187,7 @@ class ModernTextField(RoundedPanel):
 # ---------------------------
 
 def _apply_rounded_window_shape(window, radius=10):
-    """Clip a portable top-level window to the shared rounded scanline mask.
+    """Clips a portable top-level window to the shared rounded scanline mask.
 
     Dropdown popups use this on Linux and macOS, while tooltips use it whenever
     their Windows per-pixel-alpha renderer is unavailable.
@@ -5290,7 +5290,7 @@ class _PortableAnchoredConsoleHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def show_for(self, anchor):
-        """Show beside the anchor without stealing keyboard focus."""
+        """Shows beside the anchor without stealing keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             anchor_origin = anchor.ClientToScreen((0, 0))
@@ -5413,7 +5413,7 @@ class _PortableCursorControlHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def set_text(self, text):
-        """Update the bubble text and fit it to a bounded readable width."""
+        """Updates the bubble text and fits it to a bounded readable width."""
         try:
             self._label.SetLabel(str(text))
             self._label.Wrap(_dip(self._panel, 300))
@@ -5424,7 +5424,7 @@ class _PortableCursorControlHint(wx.Frame):
             pass
 
     def show_at_pointer(self, anchor):
-        """Show beside the current pointer without taking keyboard focus."""
+        """Shows beside the current pointer without taking keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             pointer = wx.GetMousePosition()
@@ -5537,7 +5537,7 @@ else:
 
 
 def _wx_colour_tuple(colour, alpha=255):
-    """Return one wx colour as an RGBA tuple."""
+    """Returns one wx colour as an RGBA tuple."""
     return (
         int(colour.Red()),
         int(colour.Green()),
@@ -5547,7 +5547,7 @@ def _wx_colour_tuple(colour, alpha=255):
 
 
 def _load_layered_tooltip_font(pixel_size):
-    """Load a normal Windows UI font for the layered tooltip bitmap."""
+    """Loads a normal Windows UI font for the layered tooltip bitmap."""
     if ImageFont is None:
         return None
 
@@ -5580,7 +5580,7 @@ def _load_layered_tooltip_font(pixel_size):
 
 
 def _pil_text_width(draw, text, font):
-    """Measure one Pillow text line while supporting older Pillow builds."""
+    """Measures one Pillow text line while supporting older Pillow builds."""
     try:
         return max(
             0,
@@ -5595,7 +5595,7 @@ def _pil_text_width(draw, text, font):
 
 
 def _wrap_pil_tooltip_text(draw, text, font, max_width):
-    """Wrap tooltip text to a bounded pixel width."""
+    """Wraps tooltip text to a bounded pixel width."""
     lines = []
     paragraphs = str(text).replace("\r\n", "\n").split("\n")
 
@@ -5619,7 +5619,7 @@ def _wrap_pil_tooltip_text(draw, text, font, max_width):
 
 
 def _premultiplied_bgra_bytes(image):
-    """Return a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
+    """Returns a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
     rgba = image.convert("RGBA").tobytes()
     output = bytearray(len(rgba))
 
@@ -5668,7 +5668,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             pass
 
     def _configure_layered_window(self):
-        """Add the native layered, no-activate, click-through styles."""
+        """Adds the native layered, no-activate, click-through styles."""
         if os.name != "nt":
             return False
         try:
@@ -5777,7 +5777,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _render_text(self, text):
-        """Render a supersampled transparent tooltip bitmap."""
+        """Renders a supersampled transparent tooltip bitmap."""
         if (
             Image is None
             or ImageDraw is None
@@ -5941,7 +5941,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _update_layered_window(self, x, y):
-        """Upload the current RGBA bitmap with per-pixel alpha."""
+        """Uploads the current RGBA bitmap with per-pixel alpha."""
         if (
             not self._layered_ready
             or self._rendered_image is None
@@ -6142,7 +6142,7 @@ class _WindowsLayeredAnchoredConsoleHint(
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        """Position and display the layered console hint beside its anchor."""
+        """Positions and displays the layered console hint beside its anchor."""
         try:
             anchor_origin = anchor.ClientToScreen((0, 0))
             anchor_size = anchor.GetClientSize()
@@ -6203,7 +6203,7 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        """Position and display the layered control hint beside the pointer."""
+        """Positions and displays the layered control hint beside the pointer."""
         try:
             pointer = wx.GetMousePosition()
             width, height = self._rendered_size
@@ -6320,7 +6320,7 @@ class AutoFarmlandWindow(wx.Frame):
         self.Bind(wx.EVT_SHOW, self._on_show)
 
     def destroy_for_host(self):
-        """Allow and perform final destruction when the operation host closes."""
+        """Allows and performs final destruction when the operation host closes."""
         self._allow_destroy = True
         try:
             self.Destroy()
@@ -6328,7 +6328,7 @@ class AutoFarmlandWindow(wx.Frame):
             pass
 
     def _on_close(self, event):
-        """Hide normal user closes while allowing host-requested destruction."""
+        """Hides normal user closes while allowing host-requested destruction."""
         if self._allow_destroy:
             event.Skip()
             return
@@ -6342,7 +6342,7 @@ class AutoFarmlandWindow(wx.Frame):
             host._update_launcher_status()
 
     def _on_show(self, event):
-        """Keep the compact launcher synchronized with window visibility."""
+        """Keeps the compact launcher synchronized with window visibility."""
         host = self._host_ref()
         if host is not None:
             host._update_launcher_status()
@@ -6362,7 +6362,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     CONSOLE_SEMANTIC_NAME = "AmuletPluginConsole:AutoFarmland"
     CONSOLE_TOOLTIP_DELAY_MS = 650
     CONTROL_TOOLTIP_DELAY_MS = 550
-    # Keep the settings viewport bounded so its full content height does not
+    # Keeps the settings viewport bounded so its full content height does not
     # become the floating window's minimum. The content remains reachable
     # through the manual scrollbar while the footer and report console retain
     # their own visible sections, matching Auto Light's layout.
@@ -6374,7 +6374,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     FLOATING_CONSOLE_VISIBLE_MIN_HEIGHT = 720
 
     def __init__(self, parent, canvas, world, options_path):
-        """Build the launcher, floating interface and persistent UI state."""
+        """Builds the launcher, floating interface and persistent UI state."""
         wx.Panel.__init__(self, parent)
         DefaultOperationUI.__init__(self, parent, canvas, world, options_path)
 
@@ -6422,7 +6422,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._show_plugin_window()
 
     def _build_launcher_ui(self):
-        """Build the compact compatibility host shown in Amulet's Operations tab."""
+        """Builds the compact compatibility host shown in Amulet's Operations tab."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
         margin = 6
@@ -6456,7 +6456,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self.SetSize((150, 130))
 
     def _create_card(self, parent, title, subtitle=None):
-        """Create one rounded settings card and return its vertical sizer."""
+        """Creates one rounded settings card and returns its vertical sizer."""
         card = RoundedPanel(parent)
         sizer = wx.BoxSizer(wx.VERTICAL)
         card.SetSizer(sizer)
@@ -6525,7 +6525,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return row, slider, text_box
 
     def _sync_main_content_width(self):
-        """Center the responsive interface inside its configured width cap.
+        """Centers the responsive interface inside its configured width cap.
 
         The frame itself remains unrestricted. Below the cap, the content column
         follows the available client width. Above the cap, the horizontal root
@@ -6570,12 +6570,12 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _on_main_content_root_size(self, event):
-        """Update the centered content width whenever the frame client area changes."""
+        """Updates the centered content width whenever the frame client area changes."""
         self._sync_main_content_width()
         event.Skip()
 
     def _build_floating_ui(self):
-        """Build the complete green Auto Farmland floating interface."""
+        """Builds the complete green Auto Farmland floating interface."""
         owner = wx.GetTopLevelParent(self) or self
         self._plugin_window = AutoFarmlandWindow(owner, self)
         root = wx.Panel(
@@ -7472,7 +7472,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._sync_settings_viewport()
 
     def _show_plugin_window(self, _event=None):
-        """Show, restore, raise, and focus the single floating window."""
+        """Shows, restores, raises, and focuses the single floating window."""
         window = self._plugin_window
         if window is None or self._destroying:
             return
@@ -7502,7 +7502,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _position_plugin_window_at_amulet_edge(self):
-        """Place the window vertically centered and half-overlapping Amulet's left edge."""
+        """Places the window vertically centered and half-overlapping Amulet's left edge."""
         window = self._plugin_window
         if window is None:
             return
@@ -7526,7 +7526,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 pass
 
     def _update_launcher_status(self):
-        """Refresh the compact launcher to reflect floating-window visibility."""
+        """Refreshes the compact launcher to reflect floating-window visibility."""
         window = self._plugin_window
         shown = bool(window is not None and window.IsShown())
         self.launcher_status.SetLabel("Status: Open" if shown else "Status: Closed")
@@ -7576,11 +7576,11 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _apply_saved_ui_data(self, data):
-        """Restore persisted control values and floating-window state."""
+        """Restores persisted control values and floating-window state."""
         ui = data.get("ui", {}) if isinstance(data, Mapping) else {}
         if not isinstance(ui, Mapping):
             ui = {}
-        # Restore console visibility first so the active frame minimum matches
+        # Restores console visibility first so the active frame minimum matches
         # the saved layout before the saved window dimensions are applied. This
         # prevents a hidden-console 580-pixel window from being forced to the
         # visible-console 720-pixel minimum during startup.
@@ -7637,7 +7637,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._refresh_floating_layout()
 
     def _toggle_console(self, _event=None):
-        """Show or hide the complete report-console section."""
+        """Shows or hides the complete report-console section."""
         self._console_visible = not self._console_visible
         self.console_card.Show(self._console_visible)
         self.console_toggle_button.SetLabel(
@@ -7649,7 +7649,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._schedule_settings_save()
 
     def _current_floating_minimum_size(self):
-        """Return the active minimum frame size for the current console state."""
+        """Returns the active minimum frame size for the current console state."""
         minimum_height = (
             self.FLOATING_CONSOLE_VISIBLE_MIN_HEIGHT
             if self._console_visible
@@ -7658,7 +7658,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return FLOATING_MIN_SIZE[0], minimum_height
 
     def _update_floating_minimum_size(self, resize_if_needed=False):
-        """Keep the visible console from being clipped below its usable height."""
+        """Keeps the visible console from being clipped below its usable height."""
         window = self._plugin_window
         if window is None:
             return
@@ -7719,7 +7719,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return targets
 
     def _set_control_tooltip(self, control, text):
-        """Bind one custom non-activating tooltip to a control and its children."""
+        """Binds one custom non-activating tooltip to a control and its children."""
         if control is None or not text:
             return
         anchor_ref = weakref.ref(control)
@@ -7757,7 +7757,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 pass
 
     def _hide_control_help(self, clear_anchor=True):
-        """Dismiss the current control tooltip and cancel delayed callbacks."""
+        """Dismisses the current control tooltip and cancels delayed callbacks."""
         self._cancel_control_help()
         window = self._control_help_window
         if window is not None:
@@ -7770,7 +7770,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._control_help_text = ""
 
     def _on_control_help_enter(self, event, anchor_ref, text):
-        """Schedule one reliable tooltip for a control and its child windows."""
+        """Schedules one reliable tooltip for a control and its child windows."""
         try:
             event.Skip()
         except Exception:
@@ -7826,7 +7826,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._control_help_call = None
 
     def _on_control_help_leave(self, event, anchor_ref):
-        """Hide only after the pointer has left the complete control tree."""
+        """Hides only after the pointer has left the complete control tree."""
         try:
             event.Skip()
         except Exception:
@@ -7845,7 +7845,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._hide_control_help_if_pointer_left(anchor_ref)
 
     def _hide_control_help_if_pointer_left(self, anchor_ref):
-        """Dismiss a tooltip only when its original root is no longer hovered."""
+        """Dismisses a tooltip only when its original root is no longer hovered."""
         try:
             current_anchor = (
                 self._control_help_anchor_ref()
@@ -7877,7 +7877,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._hide_control_help()
 
     def _show_control_help(self):
-        """Show a pending tooltip only while its complete control is hovered."""
+        """Shows a pending tooltip only while its complete control is hovered."""
         self._control_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -7949,7 +7949,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 pass
 
     def _on_console_help_enter(self, event):
-        """Schedule the console tooltip only while the plugin is idle."""
+        """Schedules the console tooltip only while the plugin is idle."""
         try:
             event.Skip()
         except Exception:
@@ -7994,7 +7994,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _show_console_help(self):
-        """Show the console hint only while it remains safe and unobtrusive."""
+        """Shows the console hint only while it remains safe and unobtrusive."""
         self._console_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -8067,7 +8067,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             )
 
     def _on_host_destroy(self, event):
-        """Close the floating window and release host-owned resources safely."""
+        """Closes the floating window and releases host-owned resources safely."""
         try:
             if event.GetEventObject() is not self:
                 event.Skip()
@@ -8108,13 +8108,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # intentionally retained even though ordinary in-file call searches cannot
     # see the framework-owned entry points.
     def bind_events(self):
-        """Bind Amulet selection events when this operation becomes active."""
+        """Binds Amulet selection events when this operation becomes active."""
         super().bind_events()
         self._selection.bind_events()
         self._selection.enable()
 
     def enable(self):
-        """Enable Amulet's block-selection behavior for this operation host."""
+        """Enables Amulet's block-selection behavior for this operation host."""
         self._selection.enable()
 
     # -----------------------------------------------------------------
@@ -8122,7 +8122,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # -----------------------------------------------------------------
 
     def _settings_registry(self) -> Mapping[str, wx.Window]:
-        """Map stable config keys to the modern user-controlled fields."""
+        """Maps stable config keys to the modern user-controlled fields."""
         return {
             "replace_grass": self.replace_grass_cb,
             "raised_support": self.raised_support_choice,
@@ -8151,7 +8151,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _control_value(control):
-        """Convert one supported modern control into JSON-safe data."""
+        """Converts one supported modern control into JSON-safe data."""
         if isinstance(control, (ModernCheckBox, CropToggleTile, wx.CheckBox)):
             return bool(control.GetValue())
         if isinstance(control, (ModernChoice, CropExclusiveSelector, wx.Choice)):
@@ -8207,7 +8207,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return data
 
     def _apply_settings_data(self, data: Mapping[str, object]) -> None:
-        """Apply recognized settings and validated floating-window state."""
+        """Applies recognized settings and validated floating-window state."""
         if not isinstance(data, Mapping):
             return
         data = self._migrate_legacy_settings_data(data)
@@ -8234,7 +8234,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         *,
         add_missing_defaults: bool,
     ) -> Dict[str, object]:
-        """Preserve unknown keys while validating settings and UI dimensions."""
+        """Preserves unknown keys while validating settings and UI dimensions."""
         normalized: Dict[str, object] = (
             self._migrate_legacy_settings_data(data)
             if isinstance(data, Mapping)
@@ -8298,7 +8298,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return normalized
 
     def _initialize_settings_persistence(self) -> None:
-        """Capture defaults, load saved values, and normalize the active config."""
+        """Captures defaults, loads saved values, and normalizes the active config."""
         self._settings_defaults = self._capture_settings()
         path = self._settings_config_path()
         if not path.is_file():
@@ -8325,7 +8325,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._write_settings_config(create_if_missing=False)
 
     def _schedule_settings_save(self, event=None) -> None:
-        """Debounce automatic settings writes after a control or window changes."""
+        """Debounces automatic settings writes after a control or window changes."""
         try:
             if event is not None:
                 event.Skip()
@@ -8343,7 +8343,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         actions: Sequence[Tuple[str, str]],
     ) -> Optional[int]:
-        """Show the green self-themed plugin-file action picker."""
+        """Shows the green self-themed plugin-file action picker."""
         parent = self._plugin_window or wx.GetTopLevelParent(self) or self
         dialog = DarkActionPickerDialog(
             parent,
@@ -8360,7 +8360,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._remember_manage_dialog_size(dialog)
             dialog.Destroy()
     def _settings_config_path(self) -> Path:
-        """Return the stable per-user Auto Farmland settings path."""
+        """Returns the stable per-user Auto Farmland settings path."""
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
         return (
@@ -8375,14 +8375,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _plugin_directory() -> Path:
-        """Return the folder containing the loaded plugin source file."""
+        """Returns the folder containing the loaded plugin source file."""
         return Path(__file__).resolve().parent
 
     @staticmethod
     def _migrate_legacy_settings_data(
         data: Mapping[str, object],
     ) -> Dict[str, object]:
-        """Map legacy single-crop config keys into the current layout system."""
+        """Maps legacy single-crop config keys into the current layout system."""
         migrated = dict(data)
 
         old_crop = migrated.get("crop")
@@ -8413,7 +8413,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         path: Optional[Path] = None,
     ) -> Optional[Dict[str, object]]:
-        """Read and validate a settings object without applying it."""
+        """Reads and validates a settings object without applying it."""
         target = Path(path) if path is not None else self._settings_config_path()
         self._settings_config_load_error = ""
 
@@ -8434,7 +8434,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         existing: Optional[Mapping[str, object]] = None,
     ) -> Dict[str, object]:
-        """Preserve unknown entries while updating all current settings."""
+        """Preserves unknown entries while updating all current settings."""
         if isinstance(existing, Mapping):
             merged: Dict[str, object] = dict(existing)
         elif isinstance(self._settings_config_unknown_data, Mapping):
@@ -8450,7 +8450,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _write_text_atomically(path: Path, content: str) -> None:
-        """Write text through a temporary file, then atomically replace the target."""
+        """Writes text through a temporary file, then atomically replaces the target."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp_name = tempfile.mkstemp(
@@ -8469,7 +8469,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 os.unlink(temp_name)
 
     def _write_settings_config(self, create_if_missing: bool = True) -> bool:
-        """Atomically create or update the active settings config."""
+        """Atomically creates or updates the active settings config."""
         if self._settings_config_applying:
             return False
 
@@ -8496,7 +8496,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             return False
 
     def _stop_pending_settings_save(self) -> None:
-        """Cancel a delayed settings write before an explicit file action."""
+        """Cancels a delayed settings write before an explicit file action."""
         try:
             if self._settings_config_save_call is not None:
                 self._settings_config_save_call.Stop()
@@ -8505,7 +8505,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._settings_config_save_call = None
 
     def _reset_settings_to_defaults(self) -> bool:
-        """Restore current defaults and rewrite the active config."""
+        """Restores current defaults and rewrites the active config."""
         defaults = self._settings_defaults
         if not isinstance(defaults, Mapping):
             self._settings_config_write_error = "Current defaults are unavailable."
@@ -8518,7 +8518,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _repair_json_missing_line_commas(content: str) -> str:
-        """Add commas between clearly adjacent JSON object entries."""
+        """Adds commas between clearly adjacent JSON object entries."""
         lines = content.splitlines()
         repaired = list(lines)
 
@@ -8549,7 +8549,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         content: str,
     ) -> Tuple[Optional[Dict[str, object]], List[str]]:
-        """Attempt bounded, data-only repairs and report what succeeded."""
+        """Attempts bounded, data-only repairs and reports what succeeded."""
         repairs: List[str] = []
 
         def try_json(candidate: str, repair_name: str):
@@ -8595,14 +8595,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         recovered: Mapping[str, object],
     ) -> Dict[str, object]:
-        """Preserve recovered values and add valid current defaults as needed."""
+        """Preserves recovered values and adds valid current defaults as needed."""
         return self._normalize_settings_config_data(
             recovered,
             add_missing_defaults=True,
         )
 
     def _repair_existing_settings_config(self) -> None:
-        """Conservatively repair and atomically replace the active config."""
+        """Conservatively repairs and atomically replaces the active config."""
         path = self._settings_config_path()
         if not path.is_file():
             wx.MessageBox(
@@ -8705,7 +8705,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _import_settings_config(self) -> None:
-        """Import a valid backup into the stable active config location."""
+        """Imports a valid backup into the stable active config location."""
         dialog = wx.FileDialog(
             self,
             "Import Auto Farmland settings",
@@ -8767,7 +8767,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _export_settings_config(self) -> None:
-        """Export a backup without changing the active config location."""
+        """Exports a backup without changing the active config location."""
         active_path = self._settings_config_path()
         existing: Optional[Dict[str, object]] = None
 
@@ -8827,7 +8827,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _manage_plugin_files(self, _event) -> None:
-        """Provide explicit local management for the plugin and its config."""
+        """Provides explicit local management for the plugin and its config."""
         actions = [
             (
                 "Open plugin folder",
@@ -8990,7 +8990,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # -----------------------------------------------------------------
 
     def _bind_slider_and_text(self, slider, text_box, minimum, maximum) -> None:
-        """Keep one modern slider and numeric text field synchronized."""
+        """Keeps one modern slider and numeric text field synchronized."""
         def on_slider(event):
             text_box.ChangeValue(str(slider.GetValue()))
             self._schedule_settings_save(event)
@@ -9007,7 +9007,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         text_box.Bind(wx.EVT_TEXT, on_text)
 
     def _on_ui_setting_changed(self, event) -> None:
-        """Refresh dependent controls and queue the updated settings."""
+        """Refreshes dependent controls and queues the updated settings."""
         self._update_ui_visibility()
         self._update_growth_description()
         self._schedule_settings_save(event)
@@ -9027,7 +9027,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._schedule_settings_save(event)
 
     def _on_random_growth_changed(self, event) -> None:
-        """Synchronize the random-growth slider or text field that changed."""
+        """Synchronizes the random-growth slider or text field that changed."""
         try:
             source = event.GetEventObject()
         except Exception:
@@ -9059,7 +9059,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._schedule_settings_save(event)
 
     def _update_crop_previews(self) -> None:
-        """Refresh visible crop artwork for the active growth state or range."""
+        """Refreshes visible crop artwork for the active growth state or range."""
         layout = self.crop_layout_choice.GetStringSelection()
         growth_mode = self.growth_mode_choice.GetStringSelection()
         standard_layout = layout in {
@@ -9089,7 +9089,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self.stem_preview.SetShowIcons(show_icons)
 
     def _update_growth_description(self) -> None:
-        """Refresh growth descriptions and all state-dependent crop previews."""
+        """Refreshes growth descriptions and all state-dependent crop previews."""
         value = int(self.growth_slider.GetValue())
         description = GROWTH_DESCRIPTIONS.get(value, "Unknown")
         self.growth_description.SetLabel(f"State {value} of 7 - {description}")
@@ -9102,7 +9102,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._update_crop_previews()
 
     def _selected_crop_controls(self) -> Tuple[Tuple[str, CropToggleTile], ...]:
-        """Return standard crop tiles in their stable displayed order."""
+        """Returns standard crop tiles in their stable displayed order."""
         return (
             ("Wheat", self.crop_wheat_cb),
             ("Carrots", self.crop_carrots_cb),
@@ -9111,7 +9111,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _update_ui_visibility(self) -> None:
-        """Show only controls relevant to the current farm settings."""
+        """Shows only controls relevant to the current farm settings."""
         replace_mode = bool(self.replace_grass_cb.GetValue())
         layout = self.crop_layout_choice.GetStringSelection()
         standard_layout = layout in {
@@ -9316,7 +9316,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # Report helpers
     # -----------------------------------------------------------------
     def _clear_log(self) -> None:
-        """Reset the visible and in-memory operation report."""
+        """Resets the visible and in-memory operation report."""
         self._report_lines = []
         self._last_report_text = ""
         self.save_report_button.Enable(False)
@@ -9326,14 +9326,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _append_log_text(self, message: str) -> None:
-        """Append one line to the visible report console."""
+        """Appends one line to the visible report console."""
         try:
             self.text.AppendText(str(message) + "\n")
         except Exception:
             pass
 
     def _log(self, message: object = "") -> None:
-        """Write one report line to stdout, memory and the console."""
+        """Writes one report line to stdout, memory and the console."""
         text = str(message)
         print(text)
         self._report_lines.append(text)
@@ -9343,7 +9343,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._append_log_text(text)
 
     def _log_section(self, title: str, rows: Iterable[Tuple[str, object]]) -> None:
-        """Write one labeled report section."""
+        """Writes one labeled report section."""
         self._log("")
         self._log(title)
         for label, value in rows:
@@ -9351,7 +9351,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _format_seconds(seconds: float) -> str:
-        """Format elapsed time for operation reports."""
+        """Formats elapsed time for operation reports."""
         if seconds < 60:
             return f"{seconds:.2f} seconds"
         minutes = int(seconds // 60)
@@ -9359,12 +9359,12 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return f"{minutes} minute(s), {remaining:.2f} seconds"
 
     def _finalize_report(self) -> None:
-        """Store the completed report and enable report saving."""
+        """Stores the completed report and enables report saving."""
         self._last_report_text = "\n".join(self._report_lines).strip()
         self.save_report_button.Enable(bool(self._last_report_text))
 
     def _save_last_report(self, _event) -> None:
-        """Save the latest report as a UTF-8 text file."""
+        """Saves the latest report as a UTF-8 text file."""
         if not self._last_report_text:
             wx.MessageBox(
                 "No Auto Farmland report is available yet.",
@@ -9407,7 +9407,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # -----------------------------------------------------------------
     @staticmethod
     def _normalize_box_tuple(box) -> BoxTuple:
-        """Convert an Amulet selection box into a stable tuple."""
+        """Converts an Amulet selection box into a stable tuple."""
         if isinstance(box, tuple) and len(box) == 6:
             return tuple(int(value) for value in box)  # type: ignore[return-value]
         return (
@@ -9421,7 +9421,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _position_in_boxes(pos: Position, boxes: Sequence[BoxTuple]) -> bool:
-        """Return whether a position is inside any selected box."""
+        """Returns whether a position is inside any selected box."""
         x, y, z = pos
         for min_x, max_x, min_y, max_y, min_z, max_z in boxes:
             if (
@@ -9434,12 +9434,12 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _selection_column_estimate(boxes: Sequence[BoxTuple]) -> int:
-        """Estimate selected horizontal columns before scanning."""
+        """Estimates selected horizontal columns before scanning."""
         return sum((box[1] - box[0]) * (box[5] - box[4]) for box in boxes)
 
     @staticmethod
     def _merge_intervals(intervals: Sequence[Tuple[int, int]]) -> List[Tuple[int, int]]:
-        """Merge overlapping or touching half-open Y intervals."""
+        """Merges overlapping or touching half-open Y intervals."""
         if not intervals:
             return []
         ordered = sorted(intervals)
@@ -9456,7 +9456,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         boxes: Sequence[BoxTuple],
     ) -> Dict[Tuple[int, int], List[Tuple[int, int]]]:
-        """Build merged selected Y ranges for each X / Z column."""
+        """Builds merged selected Y ranges for each X / Z column."""
         columns: Dict[Tuple[int, int], List[Tuple[int, int]]] = {}
         for min_x, max_x, min_y, max_y, min_z, max_z in boxes:
             for x in range(min_x, max_x):
@@ -9468,14 +9468,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _iter_y_desc(intervals: Sequence[Tuple[int, int]]):
-        """Yield selected Y coordinates from highest to lowest."""
+        """Yields selected Y coordinates from highest to lowest."""
         for min_y, max_y in sorted(intervals, reverse=True):
             for y in range(max_y - 1, min_y - 1, -1):
                 yield y
 
     @staticmethod
     def _tag_value(value):
-        """Extract a plain Python value from a common NBT tag wrapper."""
+        """Extracts a plain Python value from a common NBT tag wrapper."""
         for attribute in ("py_data", "value"):
             try:
                 return getattr(value, attribute)
@@ -9485,7 +9485,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @classmethod
     def _state_bool(cls, value) -> Optional[bool]:
-        """Interpret common Bedrock state values as a boolean."""
+        """Interprets common Bedrock Edition state values as a boolean."""
         if value is None:
             return None
         raw = cls._tag_value(value)
@@ -9502,27 +9502,27 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _is_air(block: Block) -> bool:
-        """Return whether a block is one of the supported air identities."""
+        """Returns whether a block is one of the supported air identities."""
         return block.base_name in AIR_NAMES
 
     @staticmethod
     def _block_layers(block: Block):
-        """Yield the base block and any attached extra block layers."""
+        """Yields the base block and any attached extra block layers."""
         yield block
         for extra in getattr(block, "extra_blocks", ()) or ():
             yield extra
 
     def _block_contains_water(self, block: Block) -> bool:
-        """Return whether any block layer contains water."""
+        """Returns whether any block layer contains water."""
         return any(layer.base_name in WATER_NAMES for layer in self._block_layers(block))
 
     def _is_replaceable_plant(self, block: Block) -> bool:
-        """Return whether decorative plant replacement may clear a block."""
+        """Returns whether decorative plant replacement may clear a block."""
         return block.base_name in REPLACEABLE_DECORATIVE_PLANTS
 
     @staticmethod
     def _is_missing_chunk_error(exc: Exception) -> bool:
-        """Recognize Amulet missing-chunk exceptions without importing internals."""
+        """Recognizes Amulet missing-chunk exceptions without importing internals."""
         return exc.__class__.__name__ == "ChunkDoesNotExist"
 
     def _read_block_cached(
@@ -9534,7 +9534,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
     ) -> ReadResult:
-        """Read a block once per operation and cache missing chunks."""
+        """Reads a block once per operation and caches missing chunks."""
         if pos in cache:
             return cache[pos]
 
@@ -9579,7 +9579,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
     ) -> Optional[Set[Position]]:
-        """Return all selected halves that must be cleared, or None if unsafe."""
+        """Returns all selected halves that must be cleared, or None if unsafe."""
         positions = {pos}
         if block.base_name not in DOUBLE_HEIGHT_PLANTS:
             return positions
@@ -9631,7 +9631,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
     ) -> Tuple[bool, Set[Position], Dict[Position, Tuple[Block, object]], str]:
-        """Validate whether a target may remain, clear, or block planning."""
+        """Validates whether a target may remain, clear, or block planning."""
         block, entity, available = self._read_block_cached(
             pos,
             dim,
@@ -9682,7 +9682,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return True, connected, originals, "replaceable_plant"
 
     def _is_safe_raised_support(self, block: Block, entity, support_mode: str) -> bool:
-        """Return whether a block may support raised farmland."""
+        """Returns whether a block may support raised farmland."""
         if entity is not None:
             return False
         if self._block_contains_water(block):
@@ -9698,7 +9698,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _farmland_block(moisture: int) -> Block:
-        """Construct Bedrock farmland with the requested moisture state."""
+        """Constructs Bedrock Edition farmland with the requested moisture state."""
         return Block(
             "minecraft",
             "farmland",
@@ -9707,7 +9707,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _crop_block(crop: str, growth: int) -> Block:
-        """Construct one Bedrock crop or stem at the requested growth state."""
+        """Constructs one Bedrock Edition crop or stem at the requested growth state."""
         base_name = CROP_BLOCK_NAMES[crop]
         properties = {"growth": TAG_Int(int(growth))}
         if crop in STEM_CROPS:
@@ -9716,7 +9716,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _source_water_block() -> Block:
-        """Construct a Bedrock source-water block."""
+        """Constructs a Bedrock Edition source-water block."""
         return Block(
             "minecraft",
             "water",
@@ -9724,7 +9724,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _planned_water_block(self, water_cover: str, slab_type: str) -> Block:
-        """Construct open water or the selected waterlogged upper slab."""
+        """Constructs open water or the selected waterlogged upper slab."""
         water = self._source_water_block()
         if water_cover == "Waterlogged Upper Slab":
             slab_name = SLAB_BLOCK_NAMES.get(
@@ -9754,7 +9754,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         missing_chunks: Set[Tuple[int, int]],
         counters: Dict[str, int],
     ) -> Dict[Position, SurfaceCandidate]:
-        """Find the highest safe farm candidate in each selected column."""
+        """Finds the highest safe farm candidate in each selected column."""
         replace_mode = bool(settings["replace_grass"])
         replace_plants = bool(settings["replace_plants"])
         crop_layout = str(settings["crop_layout"])
@@ -9794,7 +9794,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                     break
 
                 # The first non-air, non-decorative block is the actual exposed
-                # support. Never continue downward to buried grass or farmland.
+                # support. Buried grass or farmland is not considered.
                 if entity is not None:
                     counters["block_entity_supports"] += 1
                     break
@@ -9879,7 +9879,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _connected_components(positions: Set[Position]) -> List[Set[Position]]:
-        """Split horizontal positions into four-neighbor components."""
+        """Splits horizontal positions into four-neighbor components."""
         remaining = set(positions)
         components: List[Set[Position]] = []
         while remaining:
@@ -9907,7 +9907,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         settings: Mapping[str, object],
         counters: Dict[str, int],
     ) -> Dict[Position, SurfaceCandidate]:
-        """Remove isolated raised candidates when that option is enabled."""
+        """Removes isolated raised candidates when that option is enabled."""
         if bool(settings["replace_grass"]):
             return candidates
         if not bool(settings["skip_isolated_raised"]):
@@ -9934,7 +9934,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         missing_chunks: Set[Tuple[int, int]],
         counters: Dict[str, int],
     ) -> None:
-        """Read the relevant two-block context outside the selected farm.
+        """Reads the relevant two-block context outside the selected farm.
 
         The plugin never writes to these coordinates. Reading the boundary
         context makes terrain edges, nearby obstructions and unavailable chunks
@@ -9967,7 +9967,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _combined_selection_bounds(boxes: Sequence[BoxTuple]) -> Tuple[int, int, int, int]:
-        """Return combined horizontal bounds for selected boxes."""
+        """Returns combined horizontal bounds for selected boxes."""
         return (
             min(box[0] for box in boxes),
             max(box[1] for box in boxes),
@@ -9976,7 +9976,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _row_axis(self, boxes: Sequence[BoxTuple], direction_setting: str) -> str:
-        """Resolve an explicit or automatic row axis."""
+        """Resolves an explicit or automatic row axis."""
         if direction_setting == "Along X":
             return "x"
         if direction_setting == "Along Z":
@@ -9989,7 +9989,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         pos: Position,
         boxes: Sequence[BoxTuple],
     ) -> int:
-        """Return the first selection box that owns one selected position.
+        """Returns the first selection box that owns one selected position.
 
         Automatic row layouts treat each selection box as an independent field.
         Touching boxes do not share any blocks and therefore never influence one
@@ -10017,7 +10017,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     def _selected_standard_crops(
         settings: Mapping[str, object],
     ) -> Tuple[str, ...]:
-        """Return enabled standard crops in stable UI order."""
+        """Returns enabled standard crops in stable UI order."""
         selected: List[str] = []
         key_by_crop = {
             "Wheat": "crop_wheat",
@@ -10036,7 +10036,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         seed: int,
         salt: int = 0,
     ) -> int:
-        """Return a stable 64-bit value for coordinates, seed and purpose."""
+        """Returns a stable 64-bit value for coordinates, seed and purpose."""
         x, y, z = pos
         value = (
             (int(seed) & 0xFFFFFFFFFFFFFFFF)
@@ -10059,7 +10059,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         settings: Mapping[str, object],
         counters: Dict[str, int],
     ) -> Tuple[Set[Position], Dict[Position, str], Set[Position], Set[Position]]:
-        """Assign farmland, crops, fruit lanes and water-eligible positions."""
+        """Assigns farmland, crops, fruit lanes and water-eligible positions."""
         layout = str(settings["crop_layout"])
         if layout == "Farmland only":
             return set(candidates), {}, set(), set(candidates)
@@ -10259,7 +10259,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         crop_pos: Position,
         settings: Mapping[str, object],
     ) -> int:
-        """Resolve fixed or deterministic random crop growth."""
+        """Resolves fixed or deterministic random crop growth."""
         layout = str(settings["crop_layout"])
         if layout in STEM_CROPS:
             return int(settings["growth"])
@@ -10289,7 +10289,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         water_pos: Position,
         farmland_positions: Set[Position],
     ) -> Set[Position]:
-        """Return planned farmland covered by one water source."""
+        """Returns planned farmland covered by one water source."""
         wx_, wy, wz = water_pos
         covered: Set[Position] = set()
         for dx in range(-HYDRATION_RADIUS, HYDRATION_RADIUS + 1):
@@ -10310,7 +10310,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         missing_chunks: Set[Tuple[int, int]],
         counters: Dict[str, int],
     ) -> Tuple[Set[Position], Set[Position]]:
-        """Find existing water and the farmland it already hydrates."""
+        """Finds existing water and the farmland it already hydrates."""
         hydrated: Set[Position] = set()
         water_positions: Set[Position] = set()
         water_lookup: Dict[Position, bool] = {}
@@ -10367,7 +10367,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
     ) -> bool:
-        """Validate the conservative surroundings rule for new water."""
+        """Validates the conservative surroundings rule for new water."""
         x, y, z = water_pos
         for dx in (-1, 0, 1):
             for dz in (-1, 0, 1):
@@ -10426,7 +10426,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         missing_chunks: Set[Tuple[int, int]],
         counters: Dict[str, int],
     ) -> Set[Position]:
-        """Choose safe new water sources with greedy coverage planning."""
+        """Chooses safe new water sources with greedy coverage planning."""
         if not bool(settings["add_water"]):
             return set()
 
@@ -10476,7 +10476,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 continue
             x, y, z = pos
             # A 9x9 hydration tile is centered four blocks from its edge.
-            # Prefer that repeating phase when equal-coverage candidates tie;
+            # Prefers that repeating phase when equal-coverage candidates tie;
             # this avoids a center-first choice turning an 18x9 rectangle into
             # three sources when two perfectly tiled sources are sufficient.
             grid_phase_penalty = (
@@ -10511,7 +10511,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             uncovered.discard(pos)
             uncovered.difference_update(current_coverage)
 
-        # Remove redundant planned sources when all final farmland remains
+        # Removes redundant planned sources when all final farmland remains
         # covered by existing water or another planned source.
         coverage_count: Dict[Position, int] = {
             pos: (1 if pos in existing_hydrated else 0)
@@ -10554,7 +10554,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> FarmPlan:
-        """Assemble the complete farm plan without writing to the world."""
+        """Assembles the complete farm plan without writing to the world."""
         cache: Dict[Position, ReadResult] = {}
         missing_chunks: Set[Tuple[int, int]] = set()
         counters: Dict[str, int] = {
@@ -10643,7 +10643,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             counters,
         )
 
-        # A planned source occupies a former farmland candidate. Remove both its
+        # When a planned source occupies a former farmland position, the plan removes its
         # farmland and any crop assigned directly above it.
         for water_pos in water_positions:
             farmland_positions.discard(water_pos)
@@ -10739,7 +10739,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _moisture_for_position(self, pos: Position, plan: FarmPlan) -> int:
-        """Resolve the initial farmland moisture for one position."""
+        """Resolves the initial farmland moisture for one position."""
         if not bool(plan.settings["add_water"]):
             return 0
         mode = str(plan.settings["moisture"])
@@ -10753,7 +10753,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         plan: FarmPlan,
     ) -> Tuple[Dict[Position, Block], Dict[Position, Tuple[Block, object]]]:
-        """Build final block writes and their expected original states."""
+        """Builds final block writes and their expected original states."""
         writes: Dict[Position, Block] = {}
         expected: Dict[Position, Tuple[Block, object]] = dict(plan.originals)
         air = Block("minecraft", "air")
@@ -10796,7 +10796,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> Tuple[bool, Optional[Position], str]:
-        """Confirm planned source blocks still match before writing."""
+        """Confirms planned source blocks still match before writing."""
         for pos, (expected_block, expected_entity) in expected.items():
             x, y, z = pos
             cx, cz = block_coords_to_chunk_coords(x, z)
@@ -10827,7 +10827,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> Tuple[int, int]:
-        """Validate and apply the complete plan in deterministic order."""
+        """Validates and applies the complete plan in deterministic order."""
         writes, expected = self._build_write_maps(plan)
         valid, changed_pos, reason = self._validate_plan_unchanged(
             expected,
@@ -10888,7 +10888,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         writes_applied: int,
         changed_chunks: int,
     ) -> None:
-        """Write the completed operation report."""
+        """Writes the completed operation report."""
         counters = plan.counters
         settings = plan.settings
         layout = str(settings["crop_layout"])
@@ -11113,7 +11113,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     # Operation settings and Amulet wrapper
     # -----------------------------------------------------------------
     def _snapshot_ui_settings(self) -> Dict[str, object]:
-        """Capture every operation setting before the worker starts."""
+        """Captures every operation setting before the worker starts."""
         selected = {crop: control.GetValue() for crop, control in self._selected_crop_controls()}
         return {
             "replace_grass": bool(self.replace_grass_cb.GetValue()),
@@ -11143,7 +11143,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self,
         settings: Mapping[str, object],
     ) -> Optional[str]:
-        """Return a user-facing validation error, if any."""
+        """Returns a user-facing validation error, if any."""
         layout = str(settings["crop_layout"])
         if layout in MULTI_CROP_LAYOUTS:
             selected = self._selected_standard_crops(settings)
@@ -11160,7 +11160,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return None
 
     def _run_operation(self, _event) -> None:
-        """Capture selection state and run one undoable Amulet operation."""
+        """Captures selection state and runs one undoable Amulet operation."""
         self._clear_log()
         self._begin_operation_ui()
 
@@ -11293,5 +11293,5 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
 
 # Amulet discovers this plugin through the module-level export mapping.
-# Keep it even though normal Python call-site analysis cannot see the reference.
+# Retains the entry point for Amulet to call.
 export = dict(name="Auto Farmland", operation=AutoFarmland)

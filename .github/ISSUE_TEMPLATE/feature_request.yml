@@ -132,7 +132,7 @@ body:
   - type: input
     attributes:
       label: World type, if relevant
-      placeholder: "Bedrock world, Realm download, converted world, flat world, large survival world"
+      placeholder: "Minecraft Bedrock Edition world, Realm download, converted world, flat world, large survival world"
     validations:
       required: false
 

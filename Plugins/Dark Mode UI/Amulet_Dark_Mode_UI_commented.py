@@ -91,13 +91,13 @@ CUSTOM_UI_NAME_PREFIX = "AmuletUtilityCustomUI"
 
 
 def _config_path() -> Path:
-    """Return the local per-user Dark Mode UI configuration path."""
+    """Returns the local per-user Dark Mode UI configuration path."""
     base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
     return base / "AmuletTeam" / "AmuletMapEditor" / "Config" / "plugins" / "edit_plugins" / CONFIG_FILE_NAME
 
 
 def _display_path(path: Path) -> str:
-    """Return a privacy-conscious path using environment aliases when possible."""
+    """Returns a privacy-conscious path using environment aliases when possible."""
     try:
         raw = str(Path(path).resolve())
         for key in ("LOCALAPPDATA", "USERPROFILE"):
@@ -115,7 +115,7 @@ def _display_path(path: Path) -> str:
 
 
 def _default_config() -> Dict[str, object]:
-    """Return default user settings for Dark Mode UI."""
+    """Returns default user settings for Dark Mode UI."""
     return {
         "format_version": CONFIG_FORMAT_VERSION,
         "enabled_on_editor_load": False,
@@ -141,7 +141,7 @@ def _validated_size_pair(
     fallback,
     maximum=(2400, 1600),
 ):
-    """Return a bounded two-integer size pair."""
+    """Returns a bounded two-integer size pair."""
     try:
         width, height = value
         if any(
@@ -158,7 +158,7 @@ def _validated_size_pair(
 
 
 def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
-    """Normalize recognized settings while preserving unknown entries."""
+    """Normalizes recognized settings while preserving unknown entries."""
     source = dict(data) if isinstance(data, dict) else {}
     defaults = _default_config()
     normalized = dict(source)
@@ -229,7 +229,7 @@ def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
 
 
 def _write_text_atomically(path: Path, content: str) -> None:
-    """Write text through a temporary sibling and atomically replace the target."""
+    """Writes text through a temporary sibling and atomically replaces the target."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_name = None
@@ -257,7 +257,7 @@ def _write_text_atomically(path: Path, content: str) -> None:
 
 
 def _load_config() -> Dict[str, object]:
-    """Load, validate, and migrate the active Dark Mode UI configuration."""
+    """Loads, validates, and migrates the active Dark Mode UI configuration."""
     path = _config_path()
     try:
         if path.exists() and path.is_file():
@@ -272,7 +272,7 @@ def _load_config() -> Dict[str, object]:
 
 
 def _save_config(config: Dict[str, object]) -> Tuple[bool, str]:
-    """Atomically write normalized settings and return a display-safe path."""
+    """Atomically writes normalized settings and returns a display-safe path."""
     path = _config_path()
     try:
         data = _normalize_config_data(config)
@@ -291,7 +291,7 @@ def _save_config(config: Dict[str, object]) -> Tuple[bool, str]:
 
 
 def _find_top_window() -> Optional[wx.Window]:
-    """Locate the current Amulet top-level window for editor-load theming."""
+    """Locates the current Amulet top-level window for editor-load theming."""
     try:
         windows = list(wx.GetTopLevelWindows())
     except Exception:
@@ -308,7 +308,7 @@ def _find_top_window() -> Optional[wx.Window]:
 
 
 def _deactivate_replaced_controller(controller) -> None:
-    """Deactivate handlers retained by a replaced controller instance.
+    """Deactivates handlers retained by a replaced controller instance.
 
     wx event bindings keep bound-method owners alive. When Amulet reloads the
     plugin without restarting, the replaced controller can otherwise continue
@@ -334,7 +334,7 @@ def _deactivate_replaced_controller(controller) -> None:
 
 
 def _get_controller(top: wx.Window):
-    """Return the theme controller attached to one Amulet window."""
+    """Returns the theme controller attached to one Amulet window."""
     existing = None
     try:
         existing = getattr(top, CONTROLLER_ATTR_NAME, None)
@@ -352,7 +352,7 @@ def _get_controller(top: wx.Window):
 
 
 def _configure_controller(controller, config: Dict[str, object]) -> None:
-    """Apply normalized configuration values to a controller instance."""
+    """Applies normalized configuration values to a controller instance."""
     controller.configure(
         scope_mode=str(config.get("scope_mode", "top")),
         skip_canvas=bool(config.get("skip_canvas", True)),
@@ -367,7 +367,7 @@ def _configure_controller(controller, config: Dict[str, object]) -> None:
 
 
 def _try_apply_on_editor_load() -> None:
-    """Apply dark mode once Amulet has loaded enough wx UI to theme."""
+    """Applies dark mode once Amulet has loaded enough wx UI to theme."""
     global EDITOR_LOAD_ATTEMPT_COUNT
     EDITOR_LOAD_ATTEMPT_COUNT += 1
     config = _load_config()
@@ -394,7 +394,7 @@ def _try_apply_on_editor_load() -> None:
 
 
 def _schedule_editor_load_apply() -> None:
-    """Schedule the bounded editor-load dark-mode check."""
+    """Schedules the bounded editor-load dark-mode check."""
     try:
         wx.CallLater(EDITOR_LOAD_DELAY_MS, _try_apply_on_editor_load)
     except Exception:
@@ -408,7 +408,7 @@ def _schedule_editor_load_apply() -> None:
 # PERSISTENT THEME CONTROLLER
 # =========================
 class DarkModeController:
-    """Apply, maintain, inspect, and reverse the Amulet dark theme."""
+    """Applies, maintains, inspects, and reverses the Amulet dark theme."""
     DARK_WINDOW_BG = wx.Colour(30, 30, 30)
     DARK_PANEL_BG = wx.Colour(37, 37, 38)
     DARK_TEXT = wx.Colour(225, 225, 225)
@@ -432,7 +432,7 @@ class DarkModeController:
     MAX_SAFE_CONTROLS = 5000
 
     def __init__(self, owner: wx.Window):
-        """Initialize reversible theme state for one Amulet top-level window."""
+        """Initializes reversible theme state for one Amulet top-level window."""
         self.owner_ref = weakref.ref(owner)
         self._log_callbacks: List[weakref.ReferenceType] = []
         self._original_colors: "weakref.WeakKeyDictionary[wx.Window, Tuple[wx.Colour, wx.Colour]]" = weakref.WeakKeyDictionary()
@@ -469,7 +469,7 @@ class DarkModeController:
     # ------------------------------------------------------------
 
     def add_logger(self, logger) -> None:
-        """Register a weakly held callback for controller log messages."""
+        """Registers a weakly held callback for controller log messages."""
         try:
             self._log_callbacks.append(weakref.WeakMethod(logger))
         except TypeError:
@@ -479,7 +479,7 @@ class DarkModeController:
                 pass
 
     def log(self, message: str = "") -> None:
-        """Write to stdout and forward the message to live UI loggers."""
+        """Writes to stdout and forwards the message to live UI loggers."""
         print(message)
         live = []
         for callback_ref in list(self._log_callbacks):
@@ -500,7 +500,7 @@ class DarkModeController:
         self._log_callbacks = live
 
     def configure(self, *, scope_mode: str, skip_canvas: bool, try_flatnotebook: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int) -> None:
-        """Apply bounded user settings to this theme controller."""
+        """Applies bounded user settings to this theme controller."""
         self.scope_mode = scope_mode
         self.skip_canvas = skip_canvas
         self.try_flatnotebook = try_flatnotebook
@@ -516,14 +516,14 @@ class DarkModeController:
     # ------------------------------------------------------------
 
     def _safe_class_name(self, window: wx.Window) -> str:
-        """Return a diagnostic class name without propagating wx errors."""
+        """Returns a diagnostic class name without propagating wx errors."""
         try:
             return window.__class__.__module__ + "." + window.__class__.__name__
         except Exception:
             return type(window).__name__
 
     def _safe_label(self, window: wx.Window) -> str:
-        """Return the first useful display label exposed by a wx window."""
+        """Returns the first useful display label exposed by a wx window."""
         for method_name in ("GetLabelText", "GetLabel", "GetTitle", "GetName"):
             try:
                 method = getattr(window, method_name, None)
@@ -535,7 +535,7 @@ class DarkModeController:
         return ""
 
     def _safe_color_text(self, color) -> str:
-        """Return a display-safe RGB string for diagnostics."""
+        """Returns a display-safe RGB string for diagnostics."""
         try:
             if not color or not color.IsOk():
                 return "invalid"
@@ -544,35 +544,35 @@ class DarkModeController:
             return "unknown"
 
     def _safe_get_bg(self, window: wx.Window):
-        """Read a background colour without propagating wx errors."""
+        """Reads a background colour without propagating wx errors."""
         try:
             return window.GetBackgroundColour()
         except Exception:
             return None
 
     def _safe_get_fg(self, window: wx.Window):
-        """Read a foreground colour without propagating wx errors."""
+        """Reads a foreground colour without propagating wx errors."""
         try:
             return window.GetForegroundColour()
         except Exception:
             return None
 
     def _safe_is_shown(self, window: wx.Window) -> bool:
-        """Return visibility, defaulting to visible on wx failure."""
+        """Returns visibility, defaulting to visible on wx failure."""
         try:
             return bool(window.IsShown())
         except Exception:
             return True
 
     def _safe_is_enabled(self, window: wx.Window) -> bool:
-        """Return enabled state, defaulting to enabled on wx failure."""
+        """Returns enabled state, defaulting to enabled on wx failure."""
         try:
             return bool(window.IsEnabled())
         except Exception:
             return True
 
     def _safe_children(self, window: wx.Window) -> List[wx.Window]:
-        """Return child windows or an empty list when wx access fails."""
+        """Returns child windows or an empty list when wx access fails."""
         try:
             return list(window.GetChildren())
         except Exception:
@@ -580,7 +580,7 @@ class DarkModeController:
 
 
     def _is_theme_owned(self, window: wx.Window) -> bool:
-        """Return True when a control explicitly owns its complete visual theme."""
+        """Returns True when a control explicitly owns its complete visual theme."""
         if window is None:
             return False
         try:
@@ -598,7 +598,7 @@ class DarkModeController:
             return False
 
     def _is_within_theme_owned(self, window: wx.Window) -> bool:
-        """Return True for a theme-owned root or any descendant of one."""
+        """Returns True for a theme-owned root or any descendant of one."""
         current = window
         seen = set()
         while current is not None and id(current) not in seen:
@@ -609,7 +609,7 @@ class DarkModeController:
         return False
 
     def _safe_size(self, window: wx.Window) -> str:
-        """Return a compact diagnostic size string."""
+        """Returns a compact diagnostic size string."""
         try:
             size = window.GetSize()
             return f"{size.width}x{size.height}"
@@ -617,14 +617,14 @@ class DarkModeController:
             return "unknown"
 
     def _color_close(self, color, target: wx.Colour, tolerance: int = 10) -> bool:
-        """Return whether two RGB colours are within one tolerance."""
+        """Returns whether two RGB colours are within one tolerance."""
         try:
             return bool(color and color.IsOk() and abs(color.Red() - target.Red()) <= tolerance and abs(color.Green() - target.Green()) <= tolerance and abs(color.Blue() - target.Blue()) <= tolerance)
         except Exception:
             return False
 
     def _looks_like_canvas(self, window: wx.Window) -> bool:
-        """Identify canvas-like windows that should remain unthemed."""
+        """Identifies canvas-like windows that should remain unthemed."""
         try:
             words = f"{type(window).__module__}.{self._safe_class_name(window)}".lower()
         except Exception:
@@ -632,7 +632,7 @@ class DarkModeController:
         return any(token in words for token in ("glcanvas", "opengl", "canvas", "renderer", "viewport"))
 
     def _is_button_like(self, window: wx.Window) -> bool:
-        """Identify native and custom button-like controls."""
+        """Identifies native and custom button-like controls."""
         try:
             if isinstance(window, (wx.Button, wx.ToggleButton, wx.BitmapButton)):
                 return True
@@ -642,7 +642,7 @@ class DarkModeController:
         return "button" in class_name or "movebutton" in class_name
 
     def _is_transient_top_level(self, window: wx.Window) -> bool:
-        """Return True for short-lived popup / tooltip windows.
+        """Returns True for short-lived popup / tooltip windows.
 
         These windows are recreated by native controls and are not stable theme
         roots. Treating them as full application windows can cause unnecessary
@@ -669,7 +669,7 @@ class DarkModeController:
         window: wx.Window,
         owner: wx.Window,
     ) -> bool:
-        """Return whether a window belongs to the owner's parent chain.
+        """Returns whether a window belongs to the owner's parent chain.
 
         Amulet may retain one World Select window for the normal Main Menu path
         but create a different top-level instance after Close World. Owned
@@ -686,7 +686,7 @@ class DarkModeController:
         return False
 
     def get_targets(self) -> List[wx.Window]:
-        """Return current top-level roots included by the selected scope.
+        """Returns current top-level roots included by the selected scope.
 
         ``This Amulet window`` includes top-level dialogs owned by the main
         window. ``All top-level wx windows`` continues to include every stable
@@ -725,7 +725,7 @@ class DarkModeController:
         return targets
 
     def walk_windows(self, roots: Iterable[wx.Window], include_hidden: bool, max_depth: Optional[int] = None, max_controls: Optional[int] = None) -> Tuple[List[Tuple[int, wx.Window]], bool]:
-        """Return the bounded window tree used by theme and restore passes."""
+        """Returns the bounded window tree used by theme and restore passes."""
         result: List[Tuple[int, wx.Window]] = []
         truncated = False
         seen = set()
@@ -761,7 +761,7 @@ class DarkModeController:
     # ------------------------------------------------------------
 
     def _colors_equal(self, first, second) -> bool:
-        """Return True when two wx colors have the same RGBA components."""
+        """Returns True when two wx colors have the same RGBA components."""
         try:
             if not first or not second or not first.IsOk() or not second.IsOk():
                 return False
@@ -780,14 +780,14 @@ class DarkModeController:
             return False
 
     def _safe_parent(self, window: wx.Window) -> Optional[wx.Window]:
-        """Return a wx parent without allowing destroyed wrappers to abort a pass."""
+        """Returns a wx parent without allowing destroyed wrappers to abort a pass."""
         try:
             return window.GetParent()
         except Exception:
             return None
 
     def _top_level_for_window(self, window: wx.Window) -> Optional[wx.Window]:
-        """Return the nearest top-level parent for one themed control."""
+        """Returns the nearest top-level parent for one themed control."""
         current = window
         last = window
         seen = set()
@@ -803,7 +803,7 @@ class DarkModeController:
         return last
 
     def _is_secondary_top_level(self, window: wx.Window) -> bool:
-        """Return whether a stable top-level root is separate from the owner."""
+        """Returns whether a stable top-level root is separate from the owner."""
         owner = self.owner_ref()
         try:
             return (
@@ -815,7 +815,7 @@ class DarkModeController:
             return False
 
     def _repaint_secondary_dialog(self, root: wx.Window) -> None:
-        """Repaint one secondary-dialog root after native sizing completes.
+        """Repaints one secondary-dialog root after native sizing completes.
 
         The repaint is limited to the dialog root so blank client regions receive
         the dark background without forcing synchronous updates on every child.
@@ -853,7 +853,7 @@ class DarkModeController:
             pass
 
     def _event_theme_target(self, window: wx.Window) -> wx.Window:
-        """Promote secondary-dialog events to the complete dialog root.
+        """Promotes secondary-dialog events to the complete dialog root.
 
         Ordinary events inside the main Amulet window remain subtree-scoped so
         operation switches do not trigger a full-window repaint. Events inside
@@ -871,7 +871,7 @@ class DarkModeController:
         return window
 
     def _deduplicate_theme_roots(self, windows: Iterable[wx.Window]) -> List[wx.Window]:
-        """Remove duplicate targets and descendants of another queued target."""
+        """Removes duplicate targets and descendants of another queued target."""
         unique = []
         seen = set()
         for window in windows:
@@ -888,7 +888,7 @@ class DarkModeController:
         unique_ids = {id(window) for window in unique}
         roots = []
         for window in unique:
-            # Keep each top-level window as an independent theme root even when
+            # Keeps each top-level window as an independent theme root even when
             # wx reports another top-level window as its owner / parent. Owned
             # dialogs are not guaranteed to appear in the owner's GetChildren
             # traversal, so collapsing them could skip a new World Select frame.
@@ -913,7 +913,7 @@ class DarkModeController:
         return roots
 
     def _remember_original_state(self, window: wx.Window) -> None:
-        """Capture a control's original visual state before its first modification."""
+        """Captures a control's original visual state before its first modification."""
         try:
             if window not in self._original_colors:
                 self._original_colors[window] = (wx.Colour(self._safe_get_bg(window)), wx.Colour(self._safe_get_fg(window)))
@@ -940,11 +940,10 @@ class DarkModeController:
         bg: wx.Colour,
         fg: wx.Colour,
     ) -> Tuple[bool, str, bool]:
-        """Apply only color values that differ from the current control state.
+        """Applies only color values that differ from the current control state.
 
-        Re-applying the same colors and forcing Update on every event caused
-        native controls to repaint repeatedly. That was especially visible when
-        all top-level windows were targeted.
+        Limiting updates to changed colors avoids repeated native repaints,
+        including when all top-level windows are targeted.
         """
         self._remember_original_state(window)
         errors = []
@@ -968,8 +967,8 @@ class DarkModeController:
 
         if changed:
             try:
-                # Refresh schedules one normal repaint. Update forced an
-                # immediate repaint for every control and amplified flicker.
+                # Refresh schedules one normal repaint rather than immediately
+                # repainting each control, which reduces flicker.
                 window.Refresh(False)
             except Exception:
                 pass
@@ -977,7 +976,7 @@ class DarkModeController:
         return not errors, "; ".join(errors), changed
 
     def _is_static_text_like(self, window: wx.Window) -> bool:
-        """Return whether a control behaves like a static text label."""
+        """Returns whether a control behaves like a static text label."""
         try:
             if isinstance(window, wx.StaticText):
                 return True
@@ -986,7 +985,7 @@ class DarkModeController:
         return "statictext" in self._safe_class_name(window).lower()
 
     def _is_dark_mode_console(self, window: wx.Window) -> bool:
-        """Return True for recognized plugin report and diagnostic consoles."""
+        """Returns True for recognized plugin report and diagnostic consoles."""
         try:
             name = str(window.GetName() or "")
             return (
@@ -998,7 +997,7 @@ class DarkModeController:
             return False
 
     def _semantic_dark_colors(self, window: wx.Window) -> Optional[Tuple[wx.Colour, wx.Colour]]:
-        """Return semantic dark colors for recognized control roles."""
+        """Returns semantic dark colors for recognized control roles."""
         role = None
         try:
             role = self._semantic_roles.get(window)
@@ -1070,7 +1069,7 @@ class DarkModeController:
         return None
 
     def _disabled_dark_colors(self, window: wx.Window) -> Optional[Tuple[wx.Colour, wx.Colour]]:
-        """Return the disabled palette for one control, or None when enabled."""
+        """Returns the disabled palette for one control, or None when enabled."""
         if self._safe_is_enabled(window):
             return None
         if self._is_button_like(window):
@@ -1083,7 +1082,7 @@ class DarkModeController:
         return self.DARK_PANEL_BG, self.DARK_DISABLED_INPUT_TEXT
 
     def _choose_dark_colors(self, window: wx.Window) -> Tuple[wx.Colour, wx.Colour]:
-        """Choose the final dark foreground and background for one control."""
+        """Chooses the final dark foreground and background for one control."""
         if self._is_dark_mode_console(window):
             return self.DARK_CONSOLE_BG, self.DARK_CONSOLE_TEXT
 
@@ -1127,7 +1126,7 @@ class DarkModeController:
         return self.DARK_WINDOW_BG, self.DARK_TEXT
 
     def _apply_flatnotebook_dark(self, window: wx.Window) -> bool:
-        """Apply dedicated colors to AGW FlatNotebook controls when enabled."""
+        """Applies dedicated colors to AGW FlatNotebook controls when enabled."""
         if not self.try_flatnotebook or flatnotebook is None:
             return False
         try:
@@ -1156,7 +1155,7 @@ class DarkModeController:
         return touched
 
     def _bind_button_hover_readability(self, window: wx.Window) -> None:
-        """Bind safe hover repaint handlers to native buttons once."""
+        """Binds safe hover repaint handlers to native buttons once."""
         if not self.button_hover_safe or not self._is_button_like(window) or not self._safe_is_enabled(window):
             return
         try:
@@ -1227,7 +1226,7 @@ class DarkModeController:
         from_watcher: bool = False,
         roots_override: Optional[Iterable[wx.Window]] = None,
     ) -> Dict[str, object]:
-        """Apply the theme to all targets or to a small queued subtree.
+        """Applies the theme to all targets or to a small queued subtree.
 
         Manual and settings-driven applies still inspect the selected scope.
         Event-driven applies use roots_override so showing one panel does not
@@ -1308,7 +1307,7 @@ class DarkModeController:
                     pass
 
         if self.watch_new_controls:
-            # Include hidden descendants when installing watchers so an
+            # Includes hidden descendants when installing watchers so an
             # existing hidden panel can be themed when it is later shown.
             watch_controls, _watch_truncated = self.walk_windows(
                 roots,
@@ -1332,7 +1331,7 @@ class DarkModeController:
     # ------------------------------------------------------------
 
     def _bind_event_watchers(self, controls: Iterable[Tuple[int, wx.Window]]) -> None:
-        """Watch new / shown controls with bounded top-level fallbacks.
+        """Watches new / shown controls with bounded top-level fallbacks.
 
         Create and show events are the primary incremental path. Some Amulet
         operation hosts replace child controls without propagating those events
@@ -1393,7 +1392,7 @@ class DarkModeController:
                         pass
 
     def _schedule_settle_retheme(self, window: Optional[wx.Window]) -> None:
-        """Queue one debounced full-tree pass for the affected top-level root."""
+        """Queues one debounced full-tree pass for the affected top-level root."""
         if window is None or not self._theme_active or not self.watch_new_controls:
             return
         if self._is_within_theme_owned(window):
@@ -1422,7 +1421,7 @@ class DarkModeController:
             self._settle_retheme_call = None
 
     def _on_root_activity_event(self, event) -> None:
-        """Catch operation switches and newly reconstructed top-level dialogs."""
+        """Catches operation switches and newly reconstructed top-level dialogs."""
         try:
             event.Skip()
         except Exception:
@@ -1456,7 +1455,7 @@ class DarkModeController:
         self._schedule_settle_retheme(root)
 
     def _event_window(self, event) -> Optional[wx.Window]:
-        """Return the control most directly associated with a watcher event."""
+        """Returns the control most directly associated with a watcher event."""
         for method_name in ("GetWindow", "GetEventObject"):
             try:
                 method = getattr(event, method_name, None)
@@ -1468,7 +1467,7 @@ class DarkModeController:
         return None
 
     def _unseen_target_roots(self) -> List[wx.Window]:
-        """Return in-scope top-level windows not yet processed by the theme.
+        """Returns in-scope top-level windows not yet processed by the theme.
 
         The check is intentionally shallow. Existing roots are ignored, and only
         a newly discovered top-level root is scanned by the next event or settle
@@ -1485,7 +1484,7 @@ class DarkModeController:
         return unseen
 
     def _on_theme_relevant_event(self, event) -> None:
-        """Queue an incremental theme pass for a relevant wx event."""
+        """Queues an incremental theme pass for a relevant wx event."""
         try:
             event.Skip()
         except Exception:
@@ -1533,7 +1532,7 @@ class DarkModeController:
             self._event_retheme_pending = False
 
     def _event_retheme_once(self) -> None:
-        """Apply one bounded incremental theme pass to queued roots."""
+        """Applies one bounded incremental theme pass to queued roots."""
         self._event_retheme_call = None
         self._event_retheme_pending = False
         if not self._theme_active:
@@ -1545,7 +1544,7 @@ class DarkModeController:
         except Exception:
             self._pending_theme_windows = weakref.WeakSet()
 
-        # Include only genuinely new in-scope top-level roots. This covers a
+        # Includes only genuinely new in-scope top-level roots. This covers a
         # World Select instance created after Close World for either target scope
         # without rescanning top-level windows that were already themed.
         pending.extend(self._unseen_target_roots())
@@ -1580,7 +1579,7 @@ class DarkModeController:
             self.log(f"Event re-theme failed: {exc}")
 
     def _settle_retheme_once(self) -> None:
-        """Theme complete affected windows after staged UI construction settles."""
+        """Themes complete affected windows after staged UI construction settles."""
         self._settle_retheme_call = None
         if not self._theme_active or not self.watch_new_controls:
             return
@@ -1625,7 +1624,7 @@ class DarkModeController:
     # ------------------------------------------------------------
 
     def restore(self) -> Dict[str, int]:
-        """Restore recorded controls to their original visual state."""
+        """Restores recorded controls to their original visual state."""
         self._theme_active = False
         self._event_retheme_pending = False
         for call_name in ("_event_retheme_call", "_settle_retheme_call"):
@@ -1680,7 +1679,7 @@ class DarkModeController:
         return {"restored": restored, "failed": failed}
 
     def status_lines(self) -> List[str]:
-        """Return human-readable theme status lines for the interface and reports."""
+        """Returns human-readable theme status lines for the interface and reports."""
         owner = self.owner_ref()
         roots = self.get_targets()
         controls, truncated = self.walk_windows(roots, include_hidden=False)
@@ -1777,7 +1776,7 @@ _CHECKBOX_GROUP_END_SPACERS = {}
 
 
 def _register_checkbox_spacing_sizer(sizer):
-    """Retain one sizer whose checkbox spacing needs responsive maintenance."""
+    """Retains one sizer whose checkbox spacing needs responsive maintenance."""
     try:
         _CHECKBOX_SPACING_SIZERS[id(sizer)] = sizer
     except Exception:
@@ -1785,7 +1784,7 @@ def _register_checkbox_spacing_sizer(sizer):
 
 
 def _sizer_item_window(item):
-    """Return the window owned by one sizer item, if any."""
+    """Returns the window owned by one sizer item, if any."""
     try:
         return item.GetWindow()
     except Exception:
@@ -1793,7 +1792,7 @@ def _sizer_item_window(item):
 
 
 def _sizer_item_is_shown(item):
-    """Return whether a sizer item contains any currently visible content."""
+    """Returns whether a sizer item contains any currently visible content."""
     window = _sizer_item_window(item)
     if window is not None:
         try:
@@ -1828,7 +1827,7 @@ def _sizer_item_is_shown(item):
 
 
 def _read_spacer_size(item):
-    """Return one spacer's width and height as ordinary integers."""
+    """Returns one spacer's width and height as ordinary integers."""
     spacer = item.GetSpacer()
     try:
         return int(spacer.width), int(spacer.height)
@@ -1837,7 +1836,7 @@ def _read_spacer_size(item):
 
 
 def _capture_checkbox_spacing_baseline(sizer):
-    """Capture the original sizer geometry used to recompute visible gaps."""
+    """Captures the original sizer geometry used to recompute visible gaps."""
     records = []
     item_count = int(sizer.GetItemCount())
 
@@ -1870,7 +1869,7 @@ def _capture_checkbox_spacing_baseline(sizer):
 
 
 def _restore_checkbox_spacing_baseline(sizer, baseline):
-    """Restore one sizer before applying its current visible checkbox gaps."""
+    """Restores one sizer before applying its current visible checkbox gaps."""
     for index, record in enumerate(baseline["records"]):
         item = sizer.GetItem(index)
         if record["kind"] == "spacer":
@@ -1889,7 +1888,7 @@ def _restore_checkbox_spacing_baseline(sizer, baseline):
 
 
 def _is_checkbox_marker(items, baseline, index):
-    """Return whether a zero-height spacer marks the next checkbox row."""
+    """Returns whether a zero-height spacer marks the next checkbox row."""
     if index < 0 or index + 1 >= len(items):
         return False
 
@@ -1905,7 +1904,7 @@ def _is_checkbox_marker(items, baseline, index):
 
 
 def _spacer_belongs_to_hidden_checkbox(items, index):
-    """Return whether a spacer follows a checkbox that is currently hidden."""
+    """Returns whether a spacer follows a checkbox that is currently hidden."""
     if index <= 0:
         return False
 
@@ -1920,7 +1919,7 @@ def _spacer_belongs_to_hidden_checkbox(items, index):
 
 
 def _refresh_checkbox_spacing(sizer):
-    """Recompute upper checkbox gaps from the currently visible controls.
+    """Recomputes upper checkbox gaps from the currently visible controls.
 
     Each checkbox receives a private zero-height marker spacer during UI
     construction. When optional controls are shown or hidden, this function
@@ -2038,7 +2037,7 @@ def _refresh_checkbox_spacing(sizer):
                 )
                 if isinstance(previous_window, ModernCheckBox):
                     # The spacer already represents the compact lower gap of the
-                    # previous visible checkbox. Move it to this marker without
+                    # previous visible checkbox. Moving it to this marker avoids
                     # applying the reduction a second time.
                     try:
                         previous_visible = previous_window.IsShown()
@@ -2111,7 +2110,7 @@ def _refresh_checkbox_spacing(sizer):
 
 
 def _schedule_checkbox_spacing_refresh(sizer=None):
-    """Coalesce checkbox-spacing refreshes on the wx event queue."""
+    """Coalesces checkbox-spacing refreshes on the wx event queue."""
     if sizer is None:
         pending_sizers = list(_CHECKBOX_SPACING_SIZERS.values())
     else:
@@ -2153,7 +2152,7 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
 
 
 def _tighten_gap_before_checkbox(sizer):
-    """Insert and maintain the upper-gap marker for the next checkbox row."""
+    """Inserts and maintains the upper-gap marker for the next checkbox row."""
     _register_checkbox_spacing_sizer(sizer)
 
     # The marker is inserted immediately before the checkbox by every existing
@@ -2168,7 +2167,7 @@ def _tighten_gap_before_checkbox(sizer):
 
 
 def _add_checkbox_group_bottom_spacing(sizer):
-    """Add one explicit spacer at a known checkbox-group boundary."""
+    """Adds one explicit spacer at a known checkbox-group boundary."""
     _register_checkbox_spacing_sizer(sizer)
     try:
         item = sizer.AddSpacer(
@@ -2231,7 +2230,7 @@ CHOICE_POPUP_TRANSPARENT_COLOUR = wx.Colour(1, 2, 3)
 
 
 def _mark_custom_ui_owned(window, semantic_name=None):
-    """Mark a wx window as self-themed so Dark Mode UI skips its subtree."""
+    """Marks a wx window as self-themed so Dark Mode UI skips its subtree."""
     try:
         setattr(window, CUSTOM_UI_THEME_OWNED_ATTR, True)
     except Exception:
@@ -2245,7 +2244,7 @@ def _mark_custom_ui_owned(window, semantic_name=None):
 
 
 def _try_apply_dark_native_theme(window):
-    """Apply native Windows dark styling to supported child scrollbars.
+    """Applies native Windows dark styling to supported child scrollbars.
 
     Custom scroll areas use ModernScrollBar. Native editors such as wx.TextCtrl
     still own their platform scrollbars, so this requests the dark Explorer theme
@@ -2278,7 +2277,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Return a DPI-scaled integer while supporting older wxPython builds."""
+    """Returns a DPI-scaled integer while supporting older wxPython builds."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -2286,7 +2285,7 @@ def _dip(window, value):
 
 
 def _parent_background(window):
-    """Return a valid parent background for clearing a custom-painted control."""
+    """Returns a valid parent background for clearing a custom-painted control."""
     try:
         parent = window.GetParent()
         color = parent.GetBackgroundColour() if parent is not None else None
@@ -2298,7 +2297,7 @@ def _parent_background(window):
 
 
 def _graphics_text_size(graphics_context, text):
-    """Return width and height from either 2-value or 4-value wx extents."""
+    """Returns width and height from either 2-value or 4-value wx extents."""
     try:
         extent = graphics_context.GetTextExtent(str(text))
         return float(extent[0]), float(extent[1])
@@ -2307,7 +2306,7 @@ def _graphics_text_size(graphics_context, text):
 
 
 def _emit_command_event(window, event_binder):
-    """Emit a standard wx command event from a custom control."""
+    """Emits a standard wx command event from a custom control."""
     try:
         event = wx.CommandEvent(event_binder.typeId, window.GetId())
         event.SetEventObject(window)
@@ -2317,7 +2316,7 @@ def _emit_command_event(window, event_binder):
 
 
 def _make_text(parent, label, point_size=None, bold=False, muted=False):
-    """Create a theme-owned text label with optional size and emphasis."""
+    """Creates a theme-owned text label with optional size and emphasis."""
     control = wx.StaticText(parent, label=label)
     _mark_custom_ui_owned(control)
     try:
@@ -2340,7 +2339,7 @@ def _make_text(parent, label, point_size=None, bold=False, muted=False):
 
 
 def _wrap_static_text_lines(device_context, text, maximum_width):
-    """Wrap plain descriptive text to the measured width of its control."""
+    """Wraps plain descriptive text to the measured width of its control."""
     maximum_width = max(1, int(maximum_width))
     wrapped_lines = []
 
@@ -2370,7 +2369,7 @@ def _wrap_static_text_lines(device_context, text, maximum_width):
 
 
 def _refresh_wrapped_text_layout(control_reference):
-    """Relayout changed content and synchronize its containing viewport.
+    """Relayouts changed content and synchronizes its containing viewport.
 
     Dynamic visibility and spacer changes can leave wxPython's cached best size
     larger than the currently visible controls. Invalidating the complete parent
@@ -2434,7 +2433,7 @@ def _make_wrapped_text(
     bold=False,
     muted=False,
 ):
-    """Create responsive descriptive text with a tightly measured height.
+    """Creates responsive descriptive text with a tightly measured height.
 
     The label reflows only after wx assigns a meaningful width. Height changes
     are applied once per distinct layout, and parent relayout requests are
@@ -2530,7 +2529,7 @@ def _make_wrapped_text(
 
         # EVT_SIZE performs the wrap when the control has not received a
         # usable width.
-        # Do not reschedule here, because repeated CallAfter retries can starve
+        # Avoids rescheduling here, because repeated CallAfter retries can starve
         # the UI thread while a large settings window is being constructed.
         if client_width <= _dip(wrapped_container, 40):
             return
@@ -2636,7 +2635,7 @@ def _make_wrapped_text(
     container.SetMinSize((1, initial_height))
     container.Bind(wx.EVT_SIZE, on_size)
 
-    # Store the live text state and callback so dynamic descriptions can update
+    # Stores the live text state and callback so dynamic descriptions can update
     # without falling back to fixed-width wx.StaticText.Wrap calls.
     container._responsive_text_state = text_state
     container._responsive_text_control = text_control
@@ -2658,7 +2657,7 @@ def _make_wrapped_text(
 # -----------------------------------------------------------------------------
 
 def _rounded_scanline_inset(width, height, radius, y):
-    """Return the opaque left inset for one row of a rounded rectangle.
+    """Returns the opaque left inset for one row of a rounded rectangle.
 
     Tooltip painting and the top-level window region use this exact same
     integer scanline calculation. Keeping both masks identical prevents the
@@ -2714,7 +2713,7 @@ class RoundedPanel(wx.Panel):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def _on_paint(self, _event):
-        """Paint the card using the normal or portable-tooltip rendering path."""
+        """Paints the card using the normal or portable-tooltip rendering path."""
         dc = wx.AutoBufferedPaintDC(self)
         clear_colour = self._clear_background or _parent_background(self)
         dc.SetBackground(wx.Brush(clear_colour))
@@ -2854,7 +2853,7 @@ class ModernButton(wx.Control):
         return wx.Size(width + _dip(self, 34), max(height + _dip(self, 16), _dip(self, 34 if self._compact else 40)))
 
     def ProtectFromExternalDisable(self, protect=True):
-        """Ignore later native Disable calls for framework-owned action buttons."""
+        """Ignores later native Disable calls for framework-owned action buttons."""
         self._protect_from_external_disable = bool(protect)
         try:
             wx.Control.Enable(self, True)
@@ -2864,7 +2863,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def SetAvailable(self, available=True):
-        """Set the button's logical enabled state while keeping wx enabled."""
+        """Sets the button's logical enabled state while keeping wx enabled."""
         self._available = bool(available)
         if not self._available:
             self._pressed = False
@@ -2896,7 +2895,7 @@ class ModernButton(wx.Control):
         return self.SetAvailable(enable)
 
     def SetBusy(self, busy=True):
-        """Set a non-native busy state without disabling the wx control."""
+        """Sets a non-native busy state without disabling the wx control."""
         self._busy = bool(busy)
         if not self._busy:
             self._pressed = False
@@ -3091,7 +3090,7 @@ class ModernCheckBox(wx.Control):
         return result
 
     def Show(self, show=True):
-        """Show or hide the checkbox and refresh visible spacing."""
+        """Shows or hides the checkbox and refreshes visible spacing."""
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
@@ -3200,7 +3199,7 @@ class ModernScrollViewport(wx.Panel):
         self._modern_sync_layout()
 
     def _modern_sync_layout(self):
-        """Lay out the complete content panel and clamp the current offset."""
+        """Lays out the complete content panel and clamps the current offset."""
         try:
             client = self.GetClientSize()
             width = max(1, int(client.width))
@@ -3270,7 +3269,7 @@ class ModernScrollViewport(wx.Panel):
                 pass
 
     def ScrollChildIntoView(self, child, margin=4):
-        """Move just enough to reveal one descendant of the content panel."""
+        """Moves just enough to reveal one descendant of the content panel."""
         if child is None:
             return
         try:
@@ -3354,7 +3353,7 @@ class ModernScrollBar(wx.Control):
             return None
 
     def _bind_wheel_tree(self, root):
-        """Route wheel input from the viewport and all current descendants."""
+        """Routes wheel input from the viewport and all current descendants."""
         pending = [root]
         seen = set()
         while pending:
@@ -3414,7 +3413,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             return
 
-        # Repaint only the thumb during continuous movement. The complete
+        # Repaints only the thumb during continuous movement. The complete
         # viewport is refreshed after a wheel action or when dragging ends.
         self.Refresh(False)
 
@@ -3434,7 +3433,7 @@ class ModernScrollBar(wx.Control):
             pass
 
     def sync(self):
-        """Synchronize content layout, wheel routing and thumb geometry."""
+        """Synchronizes content layout, wheel routing and thumb geometry."""
         target = self._target()
         if target is None:
             return
@@ -3595,7 +3594,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             pass
 
-        # Repaint the complete viewport once after dragging rather than during
+        # Repaints the complete viewport once after dragging rather than during
         # every intermediate pointer sample.
         target = self._target()
         if target is not None:
@@ -3727,7 +3726,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
 
     @staticmethod
     def _wrapped_lines(graphics_context, text, maximum_width):
-        """Wrap a tile label to at most two centered lines with an ellipsis."""
+        """Wraps a tile label to at most two centered lines with an ellipsis."""
         words = str(text).split()
         if not words:
             return [""]
@@ -3775,7 +3774,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
             _dip(self, 9),
         )
 
-        # Center the complete icon canvas in the tile instead of reserving a
+        # Centers the complete icon canvas in the tile instead of reserving a
         # separate area below the label. The label is drawn afterward so long
         # names can safely overlay transparent or visible parts of the icon.
         bitmap = self._bitmap
@@ -3891,12 +3890,12 @@ class ModernChoicePopup(wx.Frame):
             clear_background=self._transparent_corner_colour,
         )
         self._shell = shell
-        # Keep the shell's reported background on the normal popup surface.
+        # Keeps the shell's reported background on the normal popup surface.
         # Custom-painted children clear against their parent's background, so
         # assigning the transparent corner key here would also make the empty
         # space around controls such as the scrollbar transparent.
         shell_sizer = wx.BoxSizer(wx.VERTICAL)
-        # Use the shared clipped viewport so every option remains reachable
+        # Uses the shared clipped viewport so every option remains reachable
         # without relying on a platform-owned scrollbar or virtual layout.
         self._scroll = ModernScrollViewport(
             shell,
@@ -3934,7 +3933,7 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Make the reserved popup-corner colour transparent on Windows.
+        """Makes the reserved popup-corner colour transparent on Windows.
 
         A colour-keyed layered frame keeps the dropdown's ordinary interactive
         child controls while removing the rectangular top-level window corners.
@@ -4041,7 +4040,7 @@ class ModernChoicePopup(wx.Frame):
             return False
 
     def _refresh_rounded_window_boundary(self):
-        """Refresh the platform-appropriate rounded popup boundary."""
+        """Refreshes the platform-appropriate rounded popup boundary."""
         if os.name == "nt":
             self._windows_corner_transparency = (
                 self._configure_windows_corner_transparency()
@@ -4057,7 +4056,7 @@ class ModernChoicePopup(wx.Frame):
         )
 
     def _on_size(self, event):
-        """Refresh the rounded boundary whenever the popup is resized."""
+        """Refreshes the rounded boundary whenever the popup is resized."""
         try:
             event.Skip()
         except Exception:
@@ -4070,7 +4069,7 @@ class ModernChoicePopup(wx.Frame):
             self._refresh_rounded_window_boundary()
 
     def rebuild(self, owner, choices, selection):
-        """Rebuild text rows or the scrollable four-column slab grid."""
+        """Rebuilds text rows or the scrollable four-column slab grid."""
         old_buttons = list(self._buttons)
         self._buttons = []
         try:
@@ -4142,7 +4141,7 @@ class ModernChoicePopup(wx.Frame):
         self.Layout()
 
     def show_for(self, owner):
-        """Size, position, populate, and show the popup for one choice field."""
+        """Sizes, positions, populates, and shows the popup for one choice field."""
         choices = list(owner._choices)
         self.rebuild(owner, choices, owner.GetSelection())
 
@@ -4212,7 +4211,7 @@ class ModernChoicePopup(wx.Frame):
         available_below = max(0, work_bottom - below_y)
         available_above = max(0, above_bottom - work_top)
 
-        # Use the side that can show the most content. A side that can satisfy
+        # Uses the side that can show the most content. A side that can satisfy
         # the normal minimum height is preferred, but the popup is allowed to
         # become shorter on small displays rather than extending off-screen.
         if available_below >= minimum_height:
@@ -4225,7 +4224,7 @@ class ModernChoicePopup(wx.Frame):
         available_height = available_below if open_below else available_above
         height = max(1, min(preferred_height, available_height or usable_height))
 
-        # Center the popup on the selector while keeping the complete native
+        # Centers the popup on the selector while keeping the complete native
         # window inside the monitor work area. This remains safe on mixed-DPI
         # or multi-monitor layouts because the display is chosen from the
         # selector's screen-space center.
@@ -4294,7 +4293,7 @@ class ModernChoicePopup(wx.Frame):
                 pass
 
     def Dismiss(self, notify_owner=True):
-        """Hide the dropdown once and synchronize the owning field."""
+        """Hides the dropdown once and synchronizes the owning field."""
         if self._closing:
             return
         self._closing = True
@@ -4314,7 +4313,7 @@ class ModernChoicePopup(wx.Frame):
             self._closing = False
 
     def _choose(self, index):
-        """Apply one popup selection and return focus to the owning field."""
+        """Applies one popup selection and returns focus to the owning field."""
         owner = self._owner_ref()
         if owner is not None:
             owner._select_from_popup(index)
@@ -4339,7 +4338,7 @@ class ModernChoicePopup(wx.Frame):
                 self.Dismiss()
 
     def _on_close(self, event):
-        # Allow native destruction, including application shutdown and Alt+F4,
+        # Allows native destruction, including application shutdown and Alt+F4,
         # while keeping the owning field's open state synchronized.
         if not self._dismiss_notified:
             self._dismiss_notified = True
@@ -4358,7 +4357,7 @@ class ModernChoicePopup(wx.Frame):
         event.Skip()
 
     def destroy_safely(self):
-        """Destroy the reusable frame without notifying an owner being deleted."""
+        """Destroys the reusable frame without notifying an owner being deleted."""
         try:
             self.Dismiss(notify_owner=False)
         except Exception:
@@ -4400,7 +4399,7 @@ class ModernChoice(wx.Panel):
         self.SetForegroundColour(DARK_MODE_UI_THEME["text"])
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep the closed field compact while retaining comfortable hit space.
+        # Keeps the closed field compact while retaining comfortable hit space.
         self.SetMinSize((-1, _dip(self, 42)))
 
         initial_label = (
@@ -4422,7 +4421,7 @@ class ModernChoice(wx.Panel):
             child.SetBackgroundColour(self._fill)
             child.SetForegroundColour(DARK_MODE_UI_THEME["text"])
             child.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep a small left inset even when icons are disabled so the text never
+        # Keeps a small left inset even when icons are disabled so the text never
         # touches the rounded outline. When icons are enabled, the conditional
         # spacer reserves the remainder of the icon slot without changing the
         # label's established alignment.
@@ -4461,7 +4460,7 @@ class ModernChoice(wx.Panel):
         self._apply_visual_state()
 
     def SetShowIcons(self, show_icons=True):
-        """Switch between the icon grid and the compact text-only list."""
+        """Switches between the icon grid and the compact text-only list."""
         requested = bool(show_icons)
         if requested == self._show_icons:
             self._refresh_selected_icon()
@@ -4473,7 +4472,7 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def UsesIconPopup(self):
-        """Return whether this field can display the visual icon grid."""
+        """Returns whether this field can display the visual icon grid."""
         provider = self._icon_provider
         if not self._show_icons or provider is None:
             return False
@@ -4483,7 +4482,7 @@ class ModernChoice(wx.Panel):
             return False
 
     def GetIconBitmap(self, choice, size, padding=0):
-        """Return a popup icon bitmap or wx.NullBitmap when unavailable."""
+        """Returns a popup icon bitmap or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4497,7 +4496,7 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def GetCompactIconBitmap(self, choice, size):
-        """Return a compact field icon or wx.NullBitmap when unavailable."""
+        """Returns a compact field icon or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4531,14 +4530,14 @@ class ModernChoice(wx.Panel):
             pass
 
     def FindString(self, value):
-        """Return the index of a displayed value or wx.NOT_FOUND."""
+        """Returns the index of a displayed value or wx.NOT_FOUND."""
         try:
             return self._choices.index(str(value))
         except ValueError:
             return wx.NOT_FOUND
 
     def SetSelection(self, selection):
-        """Select one item by index without emitting a choice event."""
+        """Selects one item by index without emitting a choice event."""
         selection = int(selection)
         if 0 <= selection < len(self._choices):
             self._selection = selection
@@ -4552,11 +4551,11 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def GetSelection(self):
-        """Return the current item index or wx.NOT_FOUND."""
+        """Returns the current item index or wx.NOT_FOUND."""
         return self._selection
 
     def GetStringSelection(self):
-        """Return the selected display name or an empty string."""
+        """Returns the selected display name or an empty string."""
         if 0 <= self._selection < len(self._choices):
             return self._choices[self._selection]
         return ""
@@ -4649,7 +4648,7 @@ class ModernChoice(wx.Panel):
             _dip(self, self._radius),
         )
 
-        # Paint the selected artwork directly in the choice field. Keeping the
+        # Paints the selected artwork directly in the choice field. Keeping the
         # icon inside the field's own paint pass preserves clearance from the
         # rounded focus border around the selected item artwork.
         bitmap = self._selected_icon_bitmap
@@ -4871,7 +4870,7 @@ class ModernTextField(RoundedPanel):
             wx.EXPAND | wx.LEFT | wx.RIGHT,
             _dip(self, 4),
         )
-        # Leave the native editor clear of the painted lower border. Without
+        # Leaves the native editor clear of the painted lower border. Without
         # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
         # the rounded outline even though the outer field itself is tall enough.
         sizer.AddSpacer(_dip(self, 2))
@@ -4906,7 +4905,7 @@ class ModernTextField(RoundedPanel):
 
 
 def _apply_rounded_window_shape(window, radius=10):
-    """Clip a portable top-level window to the shared rounded scanline mask.
+    """Clips a portable top-level window to the shared rounded scanline mask.
 
     Dropdown popups use this on Linux and macOS, while tooltips use it whenever
     their Windows per-pixel-alpha renderer is unavailable.
@@ -5009,7 +5008,7 @@ class _PortableAnchoredConsoleHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def show_for(self, anchor):
-        """Show beside the anchor without stealing keyboard focus."""
+        """Shows beside the anchor without stealing keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             anchor_origin = anchor.ClientToScreen((0, 0))
@@ -5132,7 +5131,7 @@ class _PortableCursorControlHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def set_text(self, text):
-        """Update the bubble text and fit it to a bounded readable width."""
+        """Updates the bubble text and fits it to a bounded readable width."""
         try:
             self._label.SetLabel(str(text))
             self._label.Wrap(_dip(self._panel, 300))
@@ -5143,7 +5142,7 @@ class _PortableCursorControlHint(wx.Frame):
             pass
 
     def show_at_pointer(self, anchor):
-        """Show beside the current pointer without taking keyboard focus."""
+        """Shows beside the current pointer without taking keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             pointer = wx.GetMousePosition()
@@ -5256,7 +5255,7 @@ else:
 
 
 def _wx_colour_tuple(colour, alpha=255):
-    """Return one wx colour as an RGBA tuple."""
+    """Returns one wx colour as an RGBA tuple."""
     return (
         int(colour.Red()),
         int(colour.Green()),
@@ -5266,7 +5265,7 @@ def _wx_colour_tuple(colour, alpha=255):
 
 
 def _load_layered_tooltip_font(pixel_size):
-    """Load a normal Windows UI font for the layered tooltip bitmap."""
+    """Loads a normal Windows UI font for the layered tooltip bitmap."""
     if ImageFont is None:
         return None
 
@@ -5299,7 +5298,7 @@ def _load_layered_tooltip_font(pixel_size):
 
 
 def _pil_text_width(draw, text, font):
-    """Measure one Pillow text line while supporting older Pillow builds."""
+    """Measures one Pillow text line while supporting older Pillow builds."""
     try:
         return max(
             0,
@@ -5314,7 +5313,7 @@ def _pil_text_width(draw, text, font):
 
 
 def _wrap_pil_tooltip_text(draw, text, font, max_width):
-    """Wrap tooltip text to a bounded pixel width."""
+    """Wraps tooltip text to a bounded pixel width."""
     lines = []
     paragraphs = str(text).replace("\r\n", "\n").split("\n")
 
@@ -5338,7 +5337,7 @@ def _wrap_pil_tooltip_text(draw, text, font, max_width):
 
 
 def _premultiplied_bgra_bytes(image):
-    """Return a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
+    """Returns a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
     rgba = image.convert("RGBA").tobytes()
     output = bytearray(len(rgba))
 
@@ -5387,7 +5386,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             pass
 
     def _configure_layered_window(self):
-        """Add the native layered, no-activate, click-through styles."""
+        """Adds the native layered, no-activate, click-through styles."""
         if os.name != "nt":
             return False
         try:
@@ -5496,7 +5495,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _render_text(self, text):
-        """Render a supersampled transparent tooltip bitmap."""
+        """Renders a supersampled transparent tooltip bitmap."""
         if (
             Image is None
             or ImageDraw is None
@@ -5660,7 +5659,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _update_layered_window(self, x, y):
-        """Upload the current RGBA bitmap with per-pixel alpha."""
+        """Uploads the current RGBA bitmap with per-pixel alpha."""
         if (
             not self._layered_ready
             or self._rendered_image is None
@@ -5861,7 +5860,7 @@ class _WindowsLayeredAnchoredConsoleHint(
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        """Position and display the layered console hint beside its anchor."""
+        """Positions and displays the layered console hint beside its anchor."""
         try:
             anchor_origin = anchor.ClientToScreen((0, 0))
             anchor_size = anchor.GetClientSize()
@@ -5922,7 +5921,7 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        """Position and display the layered control hint beside the pointer."""
+        """Positions and displays the layered control hint beside the pointer."""
         try:
             pointer = wx.GetMousePosition()
             width, height = self._rendered_size
@@ -6270,7 +6269,7 @@ class DarkActionPickerDialog(wx.Dialog):
             self._sync_scroll_area()
 
     def _sync_scroll_area(self):
-        """Synchronize the action list and custom scrollbar."""
+        """Synchronizes the action list and custom scrollbar."""
         try:
             self._scroll._modern_sync_layout()
         except Exception:
@@ -6297,7 +6296,7 @@ class DarkActionPickerDialog(wx.Dialog):
                 pass
 
     def GetSelection(self):
-        """Return the selected action index or wx.NOT_FOUND."""
+        """Returns the selected action index or wx.NOT_FOUND."""
         return self._selection
 
     def _select(self, index):
@@ -6466,7 +6465,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # ------------------------------------------------------------------
 
     def _build_launcher_ui(self) -> None:
-        """Build the compact native host shown in Amulet's Operations tab."""
+        """Builds the compact native host shown in Amulet's Operations tab."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
         margin = 6
@@ -6509,7 +6508,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.SetSize((150, 130))
 
     def _create_card(self, parent, title, subtitle=None):
-        """Create one rounded settings card and return its vertical sizer."""
+        """Creates one rounded settings card and returns its vertical sizer."""
         card = RoundedPanel(parent)
         sizer = wx.BoxSizer(wx.VERTICAL)
         card.SetSizer(sizer)
@@ -6580,7 +6579,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             _dip(card, 10),
         )
         field = ModernTextField(card, value=str(value), width=width)
-        # Keep the tooltip on the descriptive label only. The number field is
+        # Keeps the tooltip on the descriptive label only. The number field is
         # primarily an editing target, so showing help while the user is trying
         # to change the value would be more distracting than useful.
         self._set_control_tooltip(label_control, tooltip)
@@ -6594,7 +6593,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return label_control, field
 
     def _sync_main_content_width(self):
-        """Center the responsive interface inside its configured width cap.
+        """Centers the responsive interface inside its configured width cap.
 
         The frame itself remains unrestricted. Below the cap, the content column
         follows the available client width. Above the cap, the horizontal root
@@ -6639,12 +6638,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _on_main_content_root_size(self, event):
-        """Update the centered content width when the frame client area changes."""
+        """Updates the centered content width when the frame client area changes."""
         self._sync_main_content_width()
         event.Skip()
 
     def _build_floating_ui(self) -> None:
-        """Build the complete matte-black Dark Mode UI interface."""
+        """Builds the complete matte-black Dark Mode UI interface."""
         owner = wx.GetTopLevelParent(self) or self
         self._plugin_window = DarkModeUIWindow(owner, self)
         self._plugin_window.SetSize(self._normal_window_size)
@@ -6662,7 +6661,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         root_sizer = wx.BoxSizer(wx.HORIZONTAL)
         root.SetSizer(root_sizer)
 
-        # Keep the complete interface centered inside a comfortable width while
+        # Keeps the complete interface centered inside a comfortable width while
         # allowing the outer frame to remain freely resizable.
         self._main_content_root = root
         self._main_content_panel = wx.Panel(
@@ -6838,7 +6837,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.try_flatnotebook,
         )
         for index, checkbox in enumerate(compatibility_checkboxes):
-            # Keep every check box on the same left and right alignment. wx
+            # Keeps every check box on the same left and right alignment. wx
             # applies one border value to every flagged side, so the vertical
             # gap must be a separate spacer instead of changing the border.
             _tighten_gap_before_checkbox(compatibility_sizer)
@@ -7213,7 +7212,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _show_plugin_window(self, _event=None) -> None:
-        """Show, restore, raise, and focus the single floating window."""
+        """Shows, restores, raises, and focuses the single floating window."""
         window = self._plugin_window
         if window is None or self._destroying:
             return
@@ -7239,7 +7238,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _position_plugin_window_at_amulet_edge(self) -> None:
-        """Place the window near Amulet's left edge and clamp it to the work area."""
+        """Places the window near Amulet's left edge and clamps it to the work area."""
         window = self._plugin_window
         if window is None:
             return
@@ -7313,7 +7312,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return FLOATING_DEFAULT_SIZE
 
     def _visible_console_minimum_client_height(self):
-        """Return the client height required to preserve the console minimum.
+        """Returns the client height required to preserve the console minimum.
 
         The calculation includes only fixed visible sections, the intended
         settings viewport, and the 194-pixel console-card minimum. Excluding the
@@ -7344,7 +7343,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return max(required, calculated)
 
     def _current_floating_minimum_size(self):
-        """Return the active outer-frame minimum for the console state."""
+        """Returns the active outer-frame minimum for the console state."""
         window = self._plugin_window
         minimum_width = _dip(window, FLOATING_MIN_SIZE[0])
         if not self._console_visible:
@@ -7372,7 +7371,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _update_floating_min_size(self, resize_if_needed=True) -> None:
-        """Keep the console card and text area at their required minima."""
+        """Keeps the console card and text area at their required minima."""
         window = self._plugin_window
         if window is None:
             return
@@ -7436,7 +7435,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _validated_manage_dialog_size(value):
-        """Return a bounded Manage Plugin Files dialog size."""
+        """Returns a bounded Manage Plugin Files dialog size."""
         validated = _validated_size_pair(
             value,
             MANAGE_DIALOG_MIN_SIZE,
@@ -7445,7 +7444,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return tuple(validated)
 
     def _remember_manage_dialog_size(self, dialog) -> None:
-        """Store the current normal Manage Plugin Files dialog size."""
+        """Stores the current normal Manage Plugin Files dialog size."""
         try:
             size = dialog.GetSize()
             self._manage_dialog_size = self._validated_manage_dialog_size(
@@ -7455,7 +7454,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _apply_config_data(self, data, resize_window=True) -> None:
-        """Apply normalized config values to the visible controls and controller."""
+        """Applies normalized config values to the visible controls and controller."""
         normalized = _normalize_config_data(data)
         self._loaded_config = normalized
         known_keys = set(_default_config())
@@ -7504,7 +7503,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             )
         )
 
-        # Apply console visibility before restoring dimensions so the active
+        # Applies console visibility before restoring dimensions so the active
         # frame minimum matches the saved layout.
         self._set_console_visibility(
             bool(normalized.get("console_visible", True)),
@@ -7526,7 +7525,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _repair_json_missing_line_commas(content):
-        """Add only clearly missing commas between adjacent object entries."""
+        """Adds only clearly missing commas between adjacent object entries."""
         lines = content.splitlines()
         repaired = list(lines)
 
@@ -7556,7 +7555,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return "\n".join(repaired)
 
     def _attempt_parse_repaired_config(self, content):
-        """Attempt bounded data-only JSON repairs and report successful steps."""
+        """Attempts bounded data-only JSON repairs and reports successful steps."""
         repairs = []
 
         def try_json(candidate, repair_name):
@@ -7609,7 +7608,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _config_has_recognized_structure(data):
-        """Return whether recovered data is empty or contains a known setting."""
+        """Returns whether recovered data is empty or contains a known setting."""
         if not isinstance(data, dict):
             return False
         if not data:
@@ -7625,7 +7624,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _read_config_file(path):
-        """Read one bounded JSON object and return data with an error string."""
+        """Reads one bounded JSON object and returns data with an error string."""
         try:
             path = Path(path)
             if not path.is_file():
@@ -7669,7 +7668,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         enabled_on_editor_load: Optional[bool] = None,
     ) -> Dict[str, object]:
-        """Collect the current interface settings into normalized configuration data."""
+        """Collects the current interface settings into normalized configuration data."""
         if enabled_on_editor_load is None:
             enabled_on_editor_load = bool(
                 self.apply_on_editor_load.GetValue()
@@ -7745,7 +7744,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return targets
 
     def _set_control_tooltip(self, control, text) -> None:
-        """Attach delayed custom help behavior to a control and its child windows."""
+        """Attaches delayed custom help behavior to a control and its child windows."""
         if control is None or not text:
             return
         anchor_ref = weakref.ref(control)
@@ -7789,7 +7788,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _hide_control_help(self, clear_anchor=True):
-        """Dismiss the current control tooltip and cancel delayed callbacks."""
+        """Dismisses the current control tooltip and cancels delayed callbacks."""
         self._cancel_control_help()
         window = self._control_help_window
         if window is not None:
@@ -7802,7 +7801,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._control_help_text = ""
 
     def _on_control_help_enter(self, event, anchor_ref, text):
-        """Schedule one reliable tooltip for a control and its child windows."""
+        """Schedules one reliable tooltip for a control and its child windows."""
         try:
             event.Skip()
         except Exception:
@@ -7858,7 +7857,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._control_help_call = None
 
     def _on_control_help_leave(self, event, anchor_ref):
-        """Hide only after the pointer has left the complete control tree."""
+        """Hides only after the pointer has left the complete control tree."""
         try:
             event.Skip()
         except Exception:
@@ -7877,7 +7876,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._hide_control_help_if_pointer_left(anchor_ref)
 
     def _hide_control_help_if_pointer_left(self, anchor_ref):
-        """Dismiss a tooltip only when its original root is no longer hovered."""
+        """Dismisses a tooltip only when its original root is no longer hovered."""
         try:
             current_anchor = (
                 self._control_help_anchor_ref()
@@ -7909,7 +7908,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._hide_control_help()
 
     def _show_control_help(self):
-        """Show a pending tooltip only while its complete control is hovered."""
+        """Shows a pending tooltip only while its complete control is hovered."""
         self._control_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -7989,7 +7988,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _on_console_help_enter(self, event):
-        """Schedule the console tooltip only while the plugin is idle."""
+        """Schedules the console tooltip only while the plugin is idle."""
         try:
             event.Skip()
         except Exception:
@@ -8028,7 +8027,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._hide_console_help()
 
     def _show_console_help(self):
-        """Show the console hint only while it remains safe and unobtrusive."""
+        """Shows the console hint only while it remains safe and unobtrusive."""
         self._console_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -8059,7 +8058,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _set_console_visibility(self, visible, save=True) -> None:
-        """Show or hide the report console and update the saved layout state."""
+        """Shows or hides the report console and updates the saved layout state."""
         self._console_visible = bool(visible)
         self.console_card.Show(self._console_visible)
         self.console_toggle_button.SetLabel(
@@ -8084,7 +8083,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._set_console_visibility(not self._console_visible)
 
     def _set_tooltips(self) -> None:
-        """Attach the complete set of interface help descriptions."""
+        """Attaches the complete set of interface help descriptions."""
         tooltips = (
             (
                 self.open_window_button,
@@ -8207,7 +8206,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._on_live_setting_changed(None)
 
     def _on_live_setting_changed(self, event) -> None:
-        """Apply a changed live setting and persist the interface state."""
+        """Applies a changed live setting and persists the interface state."""
         if event is not None:
             try:
                 event.Skip()
@@ -8238,7 +8237,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._set_status("Setting update failed")
 
     def _on_apply_dark_theme(self, _event) -> None:
-        """Apply the current theme settings to the active Amulet window."""
+        """Applies the current theme settings to the active Amulet window."""
         self._normalize_limit_fields()
         self._configure_controller()
         self._set_status("Applying dark mode...")
@@ -8301,7 +8300,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._set_status("Theme status added to log")
 
     def _on_scan_controls(self, _event) -> None:
-        """Scan the current window tree and report theme coverage."""
+        """Scans the current window tree and reports theme coverage."""
         self._configure_controller()
         self._set_status("Scanning UI...")
         self._log("\n=== UI CONTROL SCAN ===")
@@ -8371,7 +8370,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._set_status("Log cleared")
 
     def _show_manage_plugin_files_dialog(self, actions):
-        """Show the Manage Plugin Files action picker and return its selection."""
+        """Shows the Manage Plugin Files action picker and returns its selection."""
         dialog = DarkActionPickerDialog(
             self._plugin_window,
             actions,
@@ -8390,7 +8389,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             dialog.Destroy()
 
     def _open_directory(self, directory, label):
-        """Open a local directory and report any platform error."""
+        """Opens a local directory and reports any platform error."""
         try:
             directory = Path(directory)
             directory.mkdir(parents=True, exist_ok=True)
@@ -8408,7 +8407,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return False
 
     def _reset_saved_settings(self) -> None:
-        """Rewrite the active config with current plugin defaults."""
+        """Rewrites the active config with current plugin defaults."""
         if self._show_message(
             "Reset all Dark Mode UI settings to their current defaults?\n\n"
             "The active settings file will be rewritten.",
@@ -8438,7 +8437,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _repair_existing_config(self) -> None:
-        """Conservatively repair and normalize the active config file."""
+        """Conservatively repairs and normalizes the active config file."""
         path = _config_path()
         if not path.is_file():
             self._show_message(
@@ -8535,7 +8534,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _import_settings_config(self) -> None:
-        """Import a valid config into the active stable config location."""
+        """Imports a valid config into the active stable config location."""
         dialog = wx.FileDialog(
             self._plugin_window,
             "Import Dark Mode UI settings",
@@ -8592,7 +8591,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _export_settings_config(self) -> None:
-        """Export a backup without changing the active config location."""
+        """Exports a backup without changing the active config location."""
         active_path = _config_path()
         existing = None
         if active_path.is_file():
@@ -8654,7 +8653,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _delete_settings_config(self) -> None:
-        """Delete the active config and restore visible defaults."""
+        """Deletes the active config and restores visible defaults."""
         if self._show_message(
             "Delete Dark Mode UI.config?\n\n"
             "The visible settings will return to defaults. The plugin file "
@@ -8688,7 +8687,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _manage_plugin_files(self, _event) -> None:
-        """Provide local management for the plugin and its config file."""
+        """Provides local management for the plugin and its config file."""
         actions = [
             (
                 "Open plugin folder",
@@ -8746,7 +8745,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._delete_settings_config()
 
     def _on_save_report(self, _event) -> None:
-        """Save the current report text through a user-selected path."""
+        """Saves the current report text through a user-selected path."""
         report = "\n".join(self._report_lines).strip()
         if not report:
             self._show_message(
@@ -8804,7 +8803,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _on_host_destroy(self, event) -> None:
-        """Close the floating window and detach host-owned state safely."""
+        """Closes the floating window and detaches host-owned state safely."""
         try:
             if event.GetEventObject() is not self:
                 event.Skip()

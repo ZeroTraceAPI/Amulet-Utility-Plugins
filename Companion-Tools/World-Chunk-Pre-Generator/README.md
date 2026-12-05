@@ -20,7 +20,7 @@ The pack is mainly included to prepare worlds for Amulet and the plugins in this
 
 Create a copy of the world first in case you change your mind.
 
-Import and activation steps may differ on other Minecraft Bedrock platforms.
+Import and activation steps may differ on other Minecraft Bedrock Edition platforms.
 
 ## Using World Chunk Pre-Generator
 

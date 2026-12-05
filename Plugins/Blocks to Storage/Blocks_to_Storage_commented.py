@@ -186,7 +186,7 @@ _CHECKBOX_GROUP_END_SPACERS = {}
 
 
 def _register_checkbox_spacing_sizer(sizer):
-    """Retain one sizer whose checkbox spacing needs responsive maintenance."""
+    """Retains one sizer whose checkbox spacing needs responsive maintenance."""
     try:
         _CHECKBOX_SPACING_SIZERS[id(sizer)] = sizer
     except Exception:
@@ -194,7 +194,7 @@ def _register_checkbox_spacing_sizer(sizer):
 
 
 def _sizer_item_window(item):
-    """Return the window owned by one sizer item, if any."""
+    """Returns the window owned by one sizer item, if any."""
     try:
         return item.GetWindow()
     except Exception:
@@ -202,7 +202,7 @@ def _sizer_item_window(item):
 
 
 def _sizer_item_is_shown(item):
-    """Return whether a sizer item contains any currently visible content."""
+    """Returns whether a sizer item contains any currently visible content."""
     window = _sizer_item_window(item)
     if window is not None:
         try:
@@ -237,7 +237,7 @@ def _sizer_item_is_shown(item):
 
 
 def _read_spacer_size(item):
-    """Return one spacer's width and height as ordinary integers."""
+    """Returns one spacer's width and height as ordinary integers."""
     spacer = item.GetSpacer()
     try:
         return int(spacer.width), int(spacer.height)
@@ -246,7 +246,7 @@ def _read_spacer_size(item):
 
 
 def _capture_checkbox_spacing_baseline(sizer):
-    """Capture the original sizer geometry used to recompute visible gaps."""
+    """Captures the original sizer geometry used to recompute visible gaps."""
     records = []
     item_count = int(sizer.GetItemCount())
 
@@ -279,7 +279,7 @@ def _capture_checkbox_spacing_baseline(sizer):
 
 
 def _restore_checkbox_spacing_baseline(sizer, baseline):
-    """Restore one sizer before applying its current visible checkbox gaps."""
+    """Restores one sizer before applying its current visible checkbox gaps."""
     for index, record in enumerate(baseline["records"]):
         item = sizer.GetItem(index)
         if record["kind"] == "spacer":
@@ -298,7 +298,7 @@ def _restore_checkbox_spacing_baseline(sizer, baseline):
 
 
 def _is_checkbox_marker(items, baseline, index):
-    """Return whether a zero-height spacer marks the next checkbox row."""
+    """Returns whether a zero-height spacer marks the next checkbox row."""
     if index < 0 or index + 1 >= len(items):
         return False
 
@@ -314,7 +314,7 @@ def _is_checkbox_marker(items, baseline, index):
 
 
 def _spacer_belongs_to_hidden_checkbox(items, index):
-    """Return whether a spacer follows a checkbox that is currently hidden."""
+    """Returns whether a spacer follows a checkbox that is currently hidden."""
     if index <= 0:
         return False
 
@@ -329,7 +329,7 @@ def _spacer_belongs_to_hidden_checkbox(items, index):
 
 
 def _refresh_checkbox_spacing(sizer):
-    """Recompute upper checkbox gaps from the currently visible controls.
+    """Recomputes upper checkbox gaps from the currently visible controls.
 
     Each checkbox receives a private zero-height marker spacer during UI
     construction. When optional controls are shown or hidden, this function
@@ -447,7 +447,7 @@ def _refresh_checkbox_spacing(sizer):
                 )
                 if isinstance(previous_window, ModernCheckBox):
                     # The spacer already represents the compact lower gap of the
-                    # previous visible checkbox. Move it to this marker without
+                    # previous visible checkbox. Moving it to this marker avoids
                     # applying the reduction a second time.
                     try:
                         previous_visible = previous_window.IsShown()
@@ -519,7 +519,7 @@ def _refresh_checkbox_spacing(sizer):
 
 
 def _schedule_checkbox_spacing_refresh(sizer=None):
-    """Coalesce checkbox-spacing refreshes on the wx event queue."""
+    """Coalesces checkbox-spacing refreshes on the wx event queue."""
     if sizer is None:
         pending_sizers = list(_CHECKBOX_SPACING_SIZERS.values())
     else:
@@ -561,7 +561,7 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
 
 
 def _tighten_gap_before_checkbox(sizer):
-    """Insert and maintain the upper-gap marker for the next checkbox row."""
+    """Inserts and maintains the upper-gap marker for the next checkbox row."""
     _register_checkbox_spacing_sizer(sizer)
 
     # The marker is inserted immediately before the checkbox by every existing
@@ -576,7 +576,7 @@ def _tighten_gap_before_checkbox(sizer):
 
 
 def _add_checkbox_group_bottom_spacing(sizer):
-    """Add one explicit spacer at a known checkbox-group boundary."""
+    """Adds one explicit spacer at a known checkbox-group boundary."""
     _register_checkbox_spacing_sizer(sizer)
     try:
         item = sizer.AddSpacer(
@@ -593,7 +593,7 @@ def _add_checkbox_group_bottom_spacing(sizer):
 
 
 def _set_checkbox_group_bottom_spacing_visible(item, visible):
-    """Show or hide one explicit group-end spacer with its dynamic group."""
+    """Shows or hides one explicit group-end spacer with its dynamic group."""
     if item is None:
         return
     try:
@@ -603,7 +603,7 @@ def _set_checkbox_group_bottom_spacing_visible(item, visible):
 
 
 def _invalidate_layout_best_size_chain(window):
-    """Invalidate cached best sizes after a dynamic visibility change."""
+    """Invalidates cached best sizes after a dynamic visibility change."""
     current = window
     for _depth in range(12):
         if current is None:
@@ -619,7 +619,7 @@ def _invalidate_layout_best_size_chain(window):
 
 
 def _set_window_sizer_item_visible(window, visible):
-    """Show or hide a window through its complete sizer item.
+    """Shows or hides a window through its complete sizer item.
 
     Calling ``window.Show`` alone can leave the sizer item's border in the
     calculated minimum size. Toggling the item itself collapses both the window
@@ -660,7 +660,7 @@ def _set_window_sizer_item_visible(window, visible):
 
 
 def _set_sizer_item_visible(item, visible):
-    """Collapse or restore one nested sizer item and its border."""
+    """Collapses or restores one nested sizer item and its border."""
     if item is None:
         return
     try:
@@ -785,7 +785,7 @@ SHULKER_COLOR_RGB = {
 
 # Shulker color dropdowns show readable labels while preserving the original
 # lowercase identifiers used by saved settings, resource-cache keys, generated
-# item names, and Bedrock block-state values.
+# item names, and Bedrock Edition block-state values.
 SHULKER_COLOR_LABELS = {
     "default": "Default",
     "white": "White",
@@ -813,7 +813,7 @@ SHULKER_COLOR_CHOICES = tuple(SHULKER_COLOR_LABELS.values())
 
 
 def _shulker_color_value(value):
-    """Return one stable lowercase shulker color identifier."""
+    """Returns one stable lowercase shulker color identifier."""
     text = str(value or "").strip()
     if text in SHULKER_COLOR_RGB:
         return text
@@ -829,18 +829,18 @@ def _shulker_color_value(value):
 
 
 def _shulker_color_label(value):
-    """Return the readable dropdown label for one shulker color value."""
+    """Returns the readable dropdown label for one shulker color value."""
     return SHULKER_COLOR_LABELS[_shulker_color_value(value)]
 
 
 def _storage_icon_choice_key(choice):
-    """Map readable shulker labels back to resource-cache icon keys."""
+    """Maps readable shulker labels back to resource-cache icon keys."""
     text = str(choice)
     return SHULKER_COLOR_VALUES_BY_LABEL.get(text, text)
 
 
 def _mark_custom_ui_owned(window, semantic_name=None):
-    """Mark a wx window as self-themed so Dark Mode UI skips its subtree."""
+    """Marks a wx window as self-themed so Dark Mode UI skips its subtree."""
     try:
         setattr(window, CUSTOM_UI_THEME_OWNED_ATTR, True)
     except Exception:
@@ -876,7 +876,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Return a DPI-scaled integer while supporting older wxPython builds."""
+    """Returns a DPI-scaled integer while supporting older wxPython builds."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -884,7 +884,7 @@ def _dip(window, value):
 
 
 def _parent_background(window):
-    """Return a valid parent background for clearing a custom-painted control."""
+    """Returns a valid parent background for clearing a custom-painted control."""
     try:
         parent = window.GetParent()
         color = parent.GetBackgroundColour() if parent is not None else None
@@ -896,7 +896,7 @@ def _parent_background(window):
 
 
 def _graphics_text_size(graphics_context, text):
-    """Return width and height from either 2-value or 4-value wx extents."""
+    """Returns width and height from either 2-value or 4-value wx extents."""
     try:
         extent = graphics_context.GetTextExtent(str(text))
         return float(extent[0]), float(extent[1])
@@ -905,7 +905,7 @@ def _graphics_text_size(graphics_context, text):
 
 
 def _emit_command_event(window, event_binder):
-    """Emit a standard wx command event from a custom control."""
+    """Emits a standard wx command event from a custom control."""
     try:
         event = wx.CommandEvent(event_binder.typeId, window.GetId())
         event.SetEventObject(window)
@@ -915,7 +915,7 @@ def _emit_command_event(window, event_binder):
 
 
 def _make_text(parent, label, point_size=None, bold=False, muted=False):
-    """Create a theme-owned text label with optional size and emphasis."""
+    """Creates a theme-owned text label with optional size and emphasis."""
     control = wx.StaticText(parent, label=label)
     _mark_custom_ui_owned(control)
     try:
@@ -938,7 +938,7 @@ def _make_text(parent, label, point_size=None, bold=False, muted=False):
 
 
 def _wrap_static_text_lines(device_context, text, maximum_width):
-    """Wrap plain descriptive text to the measured width of its control."""
+    """Wraps plain descriptive text to the measured width of its control."""
     maximum_width = max(1, int(maximum_width))
     wrapped_lines = []
 
@@ -968,7 +968,7 @@ def _wrap_static_text_lines(device_context, text, maximum_width):
 
 
 def _refresh_wrapped_text_layout(control_reference):
-    """Relayout changed content and synchronize its containing viewport.
+    """Relayouts changed content and synchronizes its containing viewport.
 
     Dynamic visibility and spacer changes can leave wxPython's cached best size
     larger than the currently visible controls. Invalidating the complete parent
@@ -1032,7 +1032,7 @@ def _make_wrapped_text(
     bold=False,
     muted=False,
 ):
-    """Create responsive descriptive text with a tightly measured height.
+    """Creates responsive descriptive text with a tightly measured height.
 
     The label reflows only after wx assigns a meaningful width. Height changes
     are applied once per distinct layout, and parent relayout requests are
@@ -1128,7 +1128,7 @@ def _make_wrapped_text(
 
         # EVT_SIZE performs the wrap when the control has not received a
         # usable width.
-        # Do not reschedule here, because repeated CallAfter retries can starve
+        # Avoids rescheduling here, because repeated CallAfter retries can starve
         # the UI thread while a large settings window is being constructed.
         if client_width <= _dip(wrapped_container, 40):
             return
@@ -1234,7 +1234,7 @@ def _make_wrapped_text(
     container.SetMinSize((1, initial_height))
     container.Bind(wx.EVT_SIZE, on_size)
 
-    # Store the live text state and callback so dynamic descriptions can update
+    # Stores the live text state and callback so dynamic descriptions can update
     # without falling back to fixed-width wx.StaticText.Wrap calls.
     container._responsive_text_state = text_state
     container._responsive_text_control = text_control
@@ -1252,7 +1252,7 @@ def _make_wrapped_text(
 
 
 class AmuletStorageIconCache:
-    """Resolve optional storage artwork from Amulet's local caches.
+    """Resolves optional storage artwork from Amulet's local caches.
 
     Java item and model JSON files determine whether an item uses a flat
     ``item/generated`` sprite or a ``block/cube_all`` model. Small direct Java
@@ -1266,11 +1266,11 @@ class AmuletStorageIconCache:
     BASE_ICON_SIZE = 64
 
     def __init__(self):
-        """Initialize lazy resource discovery and bounded bitmap caches."""
+        """Initializes lazy resource discovery and bounded bitmap caches."""
         self._loaded = False
         self._resource_roots = []
         self._base_icons = {}
-        # Keep the resolved source texture for compact selected-item icons.
+        # Keeps the resolved source texture for compact selected-item icons.
         # Rendering those icons directly from the original pixels avoids the
         # double-resampling that can damage one-pixel outlines on thin sprites.
         self._icon_sources = {}
@@ -1281,7 +1281,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _local_app_data_root():
-        """Return the per-user local application-data root."""
+        """Returns the per-user local application-data root."""
         value = os.environ.get("LOCALAPPDATA", "").strip()
         if value:
             return Path(value)
@@ -1289,7 +1289,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _cache_root(cls):
-        """Return Amulet's materialized resource-pack cache root."""
+        """Returns Amulet's materialized resource-pack cache root."""
         return (
             cls._local_app_data_root()
             / "AmuletTeam"
@@ -1300,12 +1300,12 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _normalize_path(value):
-        """Normalize a resource path for case-insensitive suffix matching."""
+        """Normalizes a resource path for case-insensitive suffix matching."""
         return str(value).replace("\\", "/").lower()
 
     @staticmethod
     def _texture_suffix(texture_reference):
-        """Convert a namespaced texture reference to its cache-path suffix."""
+        """Converts a namespaced texture reference to its cache-path suffix."""
         reference = str(texture_reference or "").strip()
         if not reference:
             return ""
@@ -1316,7 +1316,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _safe_json(path, size_limit):
-        """Read a bounded JSON file, returning None for unavailable data."""
+        """Reads a bounded JSON file, returning None for unavailable data."""
         try:
             path = Path(path)
             if not path.is_file() or path.stat().st_size > int(size_limit):
@@ -1327,7 +1327,7 @@ class AmuletStorageIconCache:
             return None
 
     def _discover_resource_roots(self):
-        """Discover ordered Minecraft Java resource roots in Amulet's local cache."""
+        """Discovers ordered Minecraft Java resource roots in Amulet's local cache."""
         java_root = self._cache_root() / "java"
         roots = []
         try:
@@ -1356,14 +1356,14 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _safe_mtime(path):
-        """Return a sortable modification time without propagating I / O errors."""
+        """Returns a sortable modification time without propagating I / O errors."""
         try:
             return float(Path(path).stat().st_mtime)
         except Exception:
             return 0.0
 
     def _find_resource_file(self, relative_path):
-        """Return the first matching file from the ordered resource roots."""
+        """Returns the first matching file from the ordered resource roots."""
         relative_path = Path(relative_path)
         for root in self._resource_roots:
             candidate = root / relative_path
@@ -1378,7 +1378,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _model_relative_path(model_reference):
-        """Convert a namespaced model reference to a relative JSON path."""
+        """Converts a namespaced model reference to a relative JSON path."""
         reference = str(model_reference or "").strip()
         if not reference:
             return None
@@ -1388,7 +1388,7 @@ class AmuletStorageIconCache:
         return Path("models") / f"{reference}.json"
 
     def _resolve_model_spec(self, item_id):
-        """Resolve one item model to a supported generated or cube render specification."""
+        """Resolves one item model to a supported generated or cube render specification."""
         item_path = self._find_resource_file(Path("items") / f"{item_id}.json")
         item_data = self._safe_json(item_path, self.MODEL_JSON_LIMIT) if item_path else None
         if not isinstance(item_data, dict):
@@ -1468,11 +1468,11 @@ class AmuletStorageIconCache:
         return render_kind, texture_value
 
     def _model_specs(self):
-        """Build render specifications for every configured storage choice."""
+        """Builds render specifications for every configured storage choice."""
         specs = {}
         special_kinds = {"chest_entity", "barrel_block", "shulker_entity"}
         for choice, item_id in STORAGE_ICON_ITEM_IDS.items():
-            # Prefer the explicit local-cache renderer for special entity items
+            # Prefers the explicit local-cache renderer for special entity items
             # and for the barrel's separate top / side textures. Generic model
             # resolution remains available for any additional ordinary choices.
             special_spec = STORAGE_ICON_FALLBACK_SPECS.get(choice)
@@ -1487,7 +1487,7 @@ class AmuletStorageIconCache:
         return specs
 
     def _select_atlas(self, specs):
-        """Select the cached atlas that covers the greatest number of required textures."""
+        """Selects the cached atlas that covers the greatest number of required textures."""
         atlas_root = self._cache_root() / "atlas"
         try:
             json_files = list(atlas_root.glob("*.json"))
@@ -1540,7 +1540,7 @@ class AmuletStorageIconCache:
         return json_path, png_path, mapping
 
     def _atlas_texture(self, atlas_image, atlas_mapping, texture_reference):
-        """Extract one texture region from an Amulet atlas mapping."""
+        """Extracts one texture region from an Amulet atlas mapping."""
         suffix = self._texture_suffix(texture_reference)
         if not suffix:
             return None
@@ -1552,7 +1552,7 @@ class AmuletStorageIconCache:
         if not matches:
             return None
 
-        # Preserve JSON order and prefer the last matching entry. This is a
+        # Preserves JSON order and prefers the last matching entry. This is a
         # best-effort approximation of the override order used while Amulet
         # assembled the atlas, while vanilla-only atlases remain unambiguous.
         _path, uv = matches[-1]
@@ -1576,7 +1576,7 @@ class AmuletStorageIconCache:
             return None
 
     def _direct_texture(self, texture_reference):
-        """Load one texture directly from the ordered resource roots."""
+        """Loads one texture directly from the ordered resource roots."""
         suffix = self._texture_suffix(texture_reference)
         if not suffix:
             return None
@@ -1594,7 +1594,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Return Pillow's nearest-neighbor filter across supported versions."""
+        """Returns Pillow's nearest-neighbor filter across supported versions."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -1602,7 +1602,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _smooth_filter():
-        """Return a high-quality filter for reducing rendered 3D geometry."""
+        """Returns a high-quality filter for reducing rendered 3D geometry."""
         try:
             return Image.Resampling.LANCZOS
         except Exception:
@@ -1610,7 +1610,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _first_animation_frame(texture):
-        """Return the first square frame from a vertically or horizontally packed texture."""
+        """Returns the first square frame from a vertically or horizontally packed texture."""
         texture = texture.convert("RGBA")
         width, height = texture.size
         if width > 0 and height > width and height % width == 0:
@@ -1621,7 +1621,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_flat_icon(cls, texture):
-        """Center one flat source texture on the selector icon canvas."""
+        """Centers one flat source texture on the selector icon canvas."""
         canvas_size = cls.BASE_ICON_SIZE
         canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
         texture = cls._first_animation_frame(texture)
@@ -1638,7 +1638,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _shade_pixel(pixel, factor):
-        """Apply one brightness multiplier while preserving source alpha."""
+        """Applies one brightness multiplier while preserving source alpha."""
         red, green, blue, alpha = pixel
         return (
             max(0, min(255, int(round(red * factor)))),
@@ -1660,10 +1660,10 @@ class AmuletStorageIconCache:
         face_scale=1.0,
         side_height_scale=1.0,
     ):
-        """Render one anti-aliased isometric prism from three source faces."""
+        """Renders one anti-aliased isometric prism from three source faces."""
         render_size = cls.BASE_ICON_SIZE * 4
         geometry_scale = render_size / 128.0
-        # Keep each source face at its native pixel dimensions. Chest and
+        # Keeps each source face at its native pixel dimensions. Chest and
         # shulker entity faces are not all square, and forcing them to 16 x 16
         # distorts lids, seams, latches, and overlapping shell geometry.
         top_texture = cls._first_animation_frame(top_texture)
@@ -1731,7 +1731,7 @@ class AmuletStorageIconCache:
         right_shade=0.68,
         face_scale=1.0,
     ):
-        """Render an anti-aliased isometric full-block item."""
+        """Renders an anti-aliased isometric full-block item."""
         return cls._render_prism_icon(
             texture,
             texture,
@@ -1744,7 +1744,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_chest_icon(cls, texture):
-        """Render a familiar closed-chest item from the local entity sheet.
+        """Renders a familiar closed-chest item from the local entity sheet.
 
         The chest sheet contains both inward-facing and outward-facing cuboid
         faces. Use the exterior lid face, the clean lock-facing front, and the
@@ -1792,7 +1792,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_barrel_icon(cls, side_texture, top_texture):
-        """Render the closed barrel with its real top and side textures."""
+        """Renders the closed barrel with its real top and side textures."""
         return cls._render_prism_icon(
             cls._first_animation_frame(top_texture),
             cls._first_animation_frame(side_texture),
@@ -1805,7 +1805,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_shulker_icon(cls, texture):
-        """Render a closed shulker box from its entity texture sheet.
+        """Renders a closed shulker box from its entity texture sheet.
 
         The lid is 12 pixels high and overlaps the upper four pixels of the
         eight-pixel base. The transparent lower lid pixels are intentional, so
@@ -1843,7 +1843,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _content_bbox(image):
-        """Return the visible alpha bounds for one rendered icon."""
+        """Returns the visible alpha bounds for one rendered icon."""
         try:
             return image.convert("RGBA").getchannel("A").getbbox()
         except Exception:
@@ -1851,7 +1851,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _fit_icon_to_size(cls, image, size, padding=0, smooth=False):
-        """Scale visible icon content into a square with optional smoothing."""
+        """Scales visible icon content into a square with optional smoothing."""
         image = image.convert("RGBA")
         try:
             size = max(8, int(size))
@@ -1884,7 +1884,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_compact_icon(cls, source, render_kind, size):
-        """Render a compact selector icon directly from original artwork.
+        """Renders a compact selector icon directly from original artwork.
 
         Flat item sprites use a whole-number nearest-neighbor scale so every
         source pixel, including one-pixel colored outlines, remains complete.
@@ -1932,7 +1932,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _pil_to_bitmap(image):
-        """Convert a Pillow RGBA image to a wx bitmap with alpha intact."""
+        """Converts a Pillow RGBA image to a wx bitmap with alpha intact."""
         image = image.convert("RGBA")
         width, height = image.size
         raw = image.tobytes()
@@ -1947,7 +1947,7 @@ class AmuletStorageIconCache:
     # Public bitmap access
 
     def ensure_loaded(self):
-        """Load available local icon resources once and report success."""
+        """Loads available local icon resources once and reports success."""
         if self._loaded:
             return bool(self._base_icons)
         self._loaded = True
@@ -2056,7 +2056,7 @@ class AmuletStorageIconCache:
         return bool(self._base_icons)
 
     def _add_shulker_color_swatches(self):
-        """Add compact isometric color indicators for shulker choices."""
+        """Adds compact isometric color indicators for shulker choices."""
         if Image is None or ImageDraw is None:
             return
         for choice, rgb in SHULKER_COLOR_RGB.items():
@@ -2091,12 +2091,12 @@ class AmuletStorageIconCache:
             self._icon_sources["Shulker Box"] = ("cube", default_icon.copy())
 
     def available_count(self):
-        """Return the number of storage icons currently available."""
+        """Returns the number of storage icons currently available."""
         self.ensure_loaded()
         return len(self._base_icons)
 
     def get_bitmap(self, choice, size, padding=0):
-        """Return a square popup bitmap for one storage choice."""
+        """Returns a square popup bitmap for one storage choice."""
         self.ensure_loaded()
         choice = _storage_icon_choice_key(choice)
         try:
@@ -2126,7 +2126,7 @@ class AmuletStorageIconCache:
         return bitmap
 
     def get_compact_bitmap(self, choice, size):
-        """Render the closed-selector icon directly from its stored source."""
+        """Renders the closed-selector icon directly from its stored source."""
         self.ensure_loaded()
         choice = _storage_icon_choice_key(choice)
         try:
@@ -2150,7 +2150,7 @@ class AmuletStorageIconCache:
         return bitmap
 
 def _rounded_scanline_inset(width, height, radius, y):
-    """Return the opaque left inset for one row of a rounded rectangle.
+    """Returns the opaque left inset for one row of a rounded rectangle.
 
     Tooltip painting and the top-level window region use this exact same
     integer scanline calculation. Keeping both masks identical prevents the
@@ -2206,7 +2206,7 @@ class RoundedPanel(wx.Panel):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def _on_paint(self, _event):
-        """Paint the card using the normal or portable-tooltip rendering path."""
+        """Paints the card using the normal or portable-tooltip rendering path."""
         dc = wx.AutoBufferedPaintDC(self)
         clear_colour = self._clear_background or _parent_background(self)
         dc.SetBackground(wx.Brush(clear_colour))
@@ -2352,7 +2352,7 @@ class ModernButton(wx.Control):
         return wx.Size(width + _dip(self, 34), max(height + _dip(self, 16), _dip(self, 34 if self._compact else 40)))
 
     def ProtectFromExternalDisable(self, protect=True):
-        """Ignore later native Disable calls for framework-owned action buttons."""
+        """Ignores later native Disable calls for framework-owned action buttons."""
         self._protect_from_external_disable = bool(protect)
         try:
             wx.Control.Enable(self, True)
@@ -2362,7 +2362,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def SetAvailable(self, available=True):
-        """Set the button's logical enabled state while keeping wx enabled."""
+        """Sets the button's logical enabled state while keeping wx enabled."""
         self._available = bool(available)
         if not self._available:
             self._pressed = False
@@ -2395,7 +2395,7 @@ class ModernButton(wx.Control):
         return self.SetAvailable(enable)
 
     def SetBusy(self, busy=True):
-        """Set a non-native busy state without disabling the wx control."""
+        """Sets a non-native busy state without disabling the wx control."""
         self._busy = bool(busy)
         if not self._busy:
             self._pressed = False
@@ -2590,7 +2590,7 @@ class ModernCheckBox(wx.Control):
         return result
 
     def Show(self, show=True):
-        """Show or hide the checkbox and refresh visible spacing."""
+        """Shows or hides the checkbox and refreshes visible spacing."""
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
@@ -2848,7 +2848,7 @@ class ModernScrollViewport(wx.Panel):
         self._modern_sync_layout()
 
     def _modern_sync_layout(self):
-        """Lay out the complete content panel and clamp the current offset."""
+        """Lays out the complete content panel and clamps the current offset."""
         try:
             client = self.GetClientSize()
             width = max(1, int(client.width))
@@ -2918,7 +2918,7 @@ class ModernScrollViewport(wx.Panel):
                 pass
 
     def ScrollChildIntoView(self, child, margin=4):
-        """Move just enough to reveal one descendant of the content panel."""
+        """Moves just enough to reveal one descendant of the content panel."""
         if child is None:
             return
         try:
@@ -3002,7 +3002,7 @@ class ModernScrollBar(wx.Control):
             return None
 
     def _bind_wheel_tree(self, root):
-        """Route wheel input from the viewport and all current descendants."""
+        """Routes wheel input from the viewport and all current descendants."""
         pending = [root]
         seen = set()
         while pending:
@@ -3062,7 +3062,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             return
 
-        # Repaint only the thumb during continuous movement. The complete
+        # Repaints only the thumb during continuous movement. The complete
         # viewport is refreshed after a wheel action or when dragging ends.
         self.Refresh(False)
 
@@ -3082,7 +3082,7 @@ class ModernScrollBar(wx.Control):
             pass
 
     def sync(self):
-        """Synchronize content layout, wheel routing and thumb geometry."""
+        """Synchronizes content layout, wheel routing and thumb geometry."""
         target = self._target()
         if target is None:
             return
@@ -3243,7 +3243,7 @@ class ModernScrollBar(wx.Control):
         except Exception:
             pass
 
-        # Repaint the complete viewport once after dragging rather than during
+        # Repaints the complete viewport once after dragging rather than during
         # every intermediate pointer sample.
         target = self._target()
         if target is not None:
@@ -3379,7 +3379,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
 
     @staticmethod
     def _wrapped_lines(graphics_context, text, maximum_width):
-        """Wrap a tile label to at most two centered lines with an ellipsis."""
+        """Wraps a tile label to at most two centered lines with an ellipsis."""
         words = str(text).split()
         if not words:
             return [""]
@@ -3427,7 +3427,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
             _dip(self, 9),
         )
 
-        # Center the complete icon canvas in the tile instead of reserving a
+        # Centers the complete icon canvas in the tile instead of reserving a
         # separate area below the label. The label is drawn afterward so long
         # names can safely overlay transparent or visible parts of the icon.
         bitmap = self._bitmap
@@ -3566,12 +3566,12 @@ class ModernChoicePopup(wx.Frame):
             clear_background=self._transparent_corner_colour,
         )
         self._shell = shell
-        # Keep the shell's reported background on the normal popup surface.
+        # Keeps the shell's reported background on the normal popup surface.
         # Custom-painted children clear against their parent's background, so
         # assigning the transparent corner key here would also make the empty
         # space around controls such as the scrollbar transparent.
         shell_sizer = wx.BoxSizer(wx.VERTICAL)
-        # Use the shared clipped viewport so every option remains reachable
+        # Uses the shared clipped viewport so every option remains reachable
         # without relying on a platform-owned scrollbar or virtual layout.
         self._scroll = ModernScrollViewport(
             shell,
@@ -3609,7 +3609,7 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Make the reserved popup-corner colour transparent on Windows.
+        """Makes the reserved popup-corner colour transparent on Windows.
 
         A colour-keyed layered frame keeps the dropdown's ordinary interactive
         child controls while removing the rectangular top-level window corners.
@@ -3716,7 +3716,7 @@ class ModernChoicePopup(wx.Frame):
             return False
 
     def _refresh_rounded_window_boundary(self):
-        """Refresh the platform-appropriate rounded popup boundary."""
+        """Refreshes the platform-appropriate rounded popup boundary."""
         if os.name == "nt":
             self._windows_corner_transparency = (
                 self._configure_windows_corner_transparency()
@@ -3732,7 +3732,7 @@ class ModernChoicePopup(wx.Frame):
         )
 
     def _on_size(self, event):
-        """Refresh the rounded boundary whenever the popup is resized."""
+        """Refreshes the rounded boundary whenever the popup is resized."""
         try:
             event.Skip()
         except Exception:
@@ -3745,7 +3745,7 @@ class ModernChoicePopup(wx.Frame):
             self._refresh_rounded_window_boundary()
 
     def rebuild(self, owner, choices, selection):
-        """Rebuild text rows or the optional storage icon grid."""
+        """Rebuilds text rows or the optional storage icon grid."""
         old_buttons = list(self._buttons)
         self._buttons = []
         try:
@@ -3818,7 +3818,7 @@ class ModernChoicePopup(wx.Frame):
         self.Layout()
 
     def show_for(self, owner):
-        """Size, position, populate, and show the popup for one choice field."""
+        """Sizes, positions, populates, and shows the popup for one choice field."""
         choices = list(owner._choices)
         self.rebuild(owner, choices, owner.GetSelection())
 
@@ -3913,7 +3913,7 @@ class ModernChoicePopup(wx.Frame):
                 pass
 
     def Dismiss(self, notify_owner=True):
-        """Hide the dropdown once and synchronize the owning field."""
+        """Hides the dropdown once and synchronizes the owning field."""
         if self._closing:
             return
         self._closing = True
@@ -3933,7 +3933,7 @@ class ModernChoicePopup(wx.Frame):
             self._closing = False
 
     def _choose(self, index):
-        """Apply one popup selection and return focus to the owning field."""
+        """Applies one popup selection and returns focus to the owning field."""
         owner = self._owner_ref()
         if owner is not None:
             owner._select_from_popup(index)
@@ -3958,7 +3958,7 @@ class ModernChoicePopup(wx.Frame):
                 self.Dismiss()
 
     def _on_close(self, event):
-        # Allow native destruction, including application shutdown and Alt+F4,
+        # Allows native destruction, including application shutdown and Alt+F4,
         # while keeping the owning field's open state synchronized.
         if not self._dismiss_notified:
             self._dismiss_notified = True
@@ -3977,7 +3977,7 @@ class ModernChoicePopup(wx.Frame):
         event.Skip()
 
     def destroy_safely(self):
-        """Destroy the reusable frame without notifying an owner being deleted."""
+        """Destroys the reusable frame without notifying an owner being deleted."""
         try:
             self.Dismiss(notify_owner=False)
         except Exception:
@@ -4039,7 +4039,7 @@ class ModernChoice(wx.Panel):
         self.SetForegroundColour(BLOCKS_TO_STORAGE_THEME["text"])
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep the closed field compact while retaining comfortable hit space.
+        # Keeps the closed field compact while retaining comfortable hit space.
         self.SetMinSize((-1, _dip(self, 42)))
 
         initial_label = (
@@ -4061,7 +4061,7 @@ class ModernChoice(wx.Panel):
             child.SetBackgroundColour(self._fill)
             child.SetForegroundColour(BLOCKS_TO_STORAGE_THEME["text"])
             child.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keep a small left inset even when icons are disabled so the text never
+        # Keeps a small left inset even when icons are disabled so the text never
         # touches the rounded outline. When icons are enabled, the conditional
         # spacer reserves the remainder of the icon slot without changing the
         # label's established alignment.
@@ -4100,15 +4100,15 @@ class ModernChoice(wx.Panel):
         self._apply_visual_state()
 
     def GetIconPopupColumns(self):
-        """Return the configured number of columns for this icon popup."""
+        """Returns the configured number of columns for this icon popup."""
         return max(1, int(self._icon_columns))
 
     def GetIconPopupVisibleRows(self):
-        """Return the preferred visible row count, or None for automatic height."""
+        """Returns the preferred visible row count, or None for automatic height."""
         return self._icon_visible_rows
 
     def SetShowIcons(self, show_icons=True):
-        """Switch between the icon grid and the compact text-only list."""
+        """Switches between the icon grid and the compact text-only list."""
         requested = bool(show_icons)
         if requested == self._show_icons:
             self._refresh_selected_icon()
@@ -4120,7 +4120,7 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def UsesIconPopup(self):
-        """Return whether every displayed choice has usable local artwork."""
+        """Returns whether every displayed choice has usable local artwork."""
         provider = self._icon_provider
         if not self._show_icons or provider is None or not self._choices:
             return False
@@ -4136,7 +4136,7 @@ class ModernChoice(wx.Panel):
             return False
 
     def GetIconBitmap(self, choice, size, padding=0):
-        """Return a popup icon bitmap or wx.NullBitmap when unavailable."""
+        """Returns a popup icon bitmap or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4150,7 +4150,7 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def GetCompactIconBitmap(self, choice, size):
-        """Return a compact field icon or wx.NullBitmap when unavailable."""
+        """Returns a compact field icon or wx.NullBitmap when unavailable."""
         provider = self._icon_provider
         if provider is None:
             return wx.NullBitmap
@@ -4164,7 +4164,7 @@ class ModernChoice(wx.Panel):
         bitmap = wx.NullBitmap
         show = False
         if self._show_icons and choice:
-            # Render directly from the stored source. Reusing an already
+            # Renders directly from the stored source. Reusing an already
             # scaled bitmap can soften small texture details a second time.
             bitmap = self.GetCompactIconBitmap(choice, 34)
             try:
@@ -4184,14 +4184,14 @@ class ModernChoice(wx.Panel):
             pass
 
     def FindString(self, value):
-        """Return the index of a displayed value or wx.NOT_FOUND."""
+        """Returns the index of a displayed value or wx.NOT_FOUND."""
         try:
             return self._choices.index(str(value))
         except ValueError:
             return wx.NOT_FOUND
 
     def SetSelection(self, selection):
-        """Select one item by index without emitting a choice event."""
+        """Selects one item by index without emitting a choice event."""
         selection = int(selection)
         if 0 <= selection < len(self._choices):
             self._selection = selection
@@ -4205,11 +4205,11 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def GetSelection(self):
-        """Return the current item index or wx.NOT_FOUND."""
+        """Returns the current item index or wx.NOT_FOUND."""
         return self._selection
 
     def GetStringSelection(self):
-        """Return the selected display name or an empty string."""
+        """Returns the selected display name or an empty string."""
         if 0 <= self._selection < len(self._choices):
             return self._choices[self._selection]
         return ""
@@ -4302,7 +4302,7 @@ class ModernChoice(wx.Panel):
             _dip(self, self._radius),
         )
 
-        # Paint the selected artwork directly in the choice field. Keeping the
+        # Paints the selected artwork directly in the choice field. Keeping the
         # icon inside the field's own paint pass preserves clearance from the
         # rounded focus border around small or narrow selector artwork.
         bitmap = self._selected_icon_bitmap
@@ -4684,7 +4684,7 @@ class DarkActionPickerDialog(wx.Dialog):
         )
         card_sizer = wx.BoxSizer(wx.VERTICAL)
 
-        # Use the shared clipped viewport so every action row remains visible
+        # Uses the shared clipped viewport so every action row remains visible
         # and scrollable at the dialog's default size.
         self._scroll = ModernScrollViewport(
             list_card,
@@ -4765,7 +4765,7 @@ class DarkActionPickerDialog(wx.Dialog):
             self._sync_scroll_area()
 
     def _sync_scroll_area(self):
-        """Synchronize the action-list content height and custom thumb."""
+        """Synchronizes the action-list content height and custom thumb."""
         try:
             self._scroll._modern_sync_layout()
         except Exception:
@@ -4793,7 +4793,7 @@ class DarkActionPickerDialog(wx.Dialog):
                 pass
 
     def GetSelection(self):
-        """Return the selected action index or wx.NOT_FOUND."""
+        """Returns the selected action index or wx.NOT_FOUND."""
         return self._selection
 
     def _select(self, index):
@@ -4855,7 +4855,7 @@ class ModernTextField(RoundedPanel):
         except Exception:
             pass
         # Native Windows text controls paint their baseline slightly above the
-        # visual center. Keep the enlarged number one DPI-scaled pixel higher
+        # visual center. Keeps the enlarged number one DPI-scaled pixel higher
         # while preserving the outer field size.
         sizer.AddSpacer(_dip(self, 8))
         sizer.Add(
@@ -4864,7 +4864,7 @@ class ModernTextField(RoundedPanel):
             wx.EXPAND | wx.LEFT | wx.RIGHT,
             _dip(self, 4),
         )
-        # Leave the native editor clear of the painted lower border. Without
+        # Leaves the native editor clear of the painted lower border. Without
         # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
         # the rounded outline even though the outer field itself is tall enough.
         sizer.AddSpacer(_dip(self, 2))
@@ -4903,7 +4903,7 @@ class ModernTextField(RoundedPanel):
 # ---------------------------
 
 def _apply_rounded_window_shape(window, radius=10):
-    """Clip a portable top-level window to the shared rounded scanline mask.
+    """Clips a portable top-level window to the shared rounded scanline mask.
 
     Dropdown popups use this on Linux and macOS, while tooltips use it whenever
     their Windows per-pixel-alpha renderer is unavailable.
@@ -4953,7 +4953,7 @@ def _apply_rounded_window_shape(window, radius=10):
 
 
 def _apply_rounded_child_shape(window, radius=10):
-    """Clip a child panel so its opaque background cannot square off a card.
+    """Clips a child panel so its opaque background cannot square off a card.
 
     RoundedPanel controls normally rely on painting alone because they live
     inside an already opaque interface. Collapsible content is different: its
@@ -5102,7 +5102,7 @@ class _PortableAnchoredConsoleHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def show_for(self, anchor):
-        """Show beside the anchor without stealing keyboard focus."""
+        """Shows beside the anchor without stealing keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             anchor_origin = anchor.ClientToScreen((0, 0))
@@ -5225,7 +5225,7 @@ class _PortableCursorControlHint(wx.Frame):
             _apply_rounded_window_shape(self, self._shape_radius)
 
     def set_text(self, text):
-        """Update the bubble text and fit it to a bounded readable width."""
+        """Updates the bubble text and fits it to a bounded readable width."""
         try:
             self._label.SetLabel(str(text))
             self._label.Wrap(_dip(self._panel, 300))
@@ -5236,7 +5236,7 @@ class _PortableCursorControlHint(wx.Frame):
             pass
 
     def show_at_pointer(self, anchor):
-        """Show beside the current pointer without taking keyboard focus."""
+        """Shows beside the current pointer without taking keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             pointer = wx.GetMousePosition()
@@ -5349,7 +5349,7 @@ else:
 
 
 def _wx_colour_tuple(colour, alpha=255):
-    """Return one wx colour as an RGBA tuple."""
+    """Returns one wx colour as an RGBA tuple."""
     return (
         int(colour.Red()),
         int(colour.Green()),
@@ -5359,7 +5359,7 @@ def _wx_colour_tuple(colour, alpha=255):
 
 
 def _load_layered_tooltip_font(pixel_size):
-    """Load a normal Windows UI font for the layered tooltip bitmap."""
+    """Loads a normal Windows UI font for the layered tooltip bitmap."""
     if ImageFont is None:
         return None
 
@@ -5392,7 +5392,7 @@ def _load_layered_tooltip_font(pixel_size):
 
 
 def _pil_text_width(draw, text, font):
-    """Measure one Pillow text line while supporting older Pillow builds."""
+    """Measures one Pillow text line while supporting older Pillow builds."""
     try:
         return max(
             0,
@@ -5407,7 +5407,7 @@ def _pil_text_width(draw, text, font):
 
 
 def _wrap_pil_tooltip_text(draw, text, font, max_width):
-    """Wrap tooltip text to a bounded pixel width."""
+    """Wraps tooltip text to a bounded pixel width."""
     lines = []
     paragraphs = str(text).replace("\r\n", "\n").split("\n")
 
@@ -5431,7 +5431,7 @@ def _wrap_pil_tooltip_text(draw, text, font, max_width):
 
 
 def _premultiplied_bgra_bytes(image):
-    """Return a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
+    """Returns a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
     rgba = image.convert("RGBA").tobytes()
     output = bytearray(len(rgba))
 
@@ -5480,7 +5480,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             pass
 
     def _configure_layered_window(self):
-        """Add the native layered, no-activate, click-through styles."""
+        """Adds the native layered, no-activate, click-through styles."""
         if os.name != "nt":
             return False
         try:
@@ -5589,7 +5589,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _render_text(self, text):
-        """Render a supersampled transparent tooltip bitmap."""
+        """Renders a supersampled transparent tooltip bitmap."""
         if (
             Image is None
             or ImageDraw is None
@@ -5753,7 +5753,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _update_layered_window(self, x, y):
-        """Upload the current RGBA bitmap with per-pixel alpha."""
+        """Uploads the current RGBA bitmap with per-pixel alpha."""
         if (
             not self._layered_ready
             or self._rendered_image is None
@@ -5954,7 +5954,7 @@ class _WindowsLayeredAnchoredConsoleHint(
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        """Position and display the layered console hint beside its anchor."""
+        """Positions and displays the layered console hint beside its anchor."""
         try:
             anchor_origin = anchor.ClientToScreen((0, 0))
             anchor_size = anchor.GetClientSize()
@@ -6015,7 +6015,7 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        """Position and display the layered control hint beside the pointer."""
+        """Positions and displays the layered control hint beside the pointer."""
         try:
             pointer = wx.GetMousePosition()
             width, height = self._rendered_size
@@ -6434,7 +6434,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:glow_frame",
     }
 
-    # Fast direct chunk scan can expose older generic Minecraft Bedrock
+    # Fast direct chunk scan can expose older generic Minecraft Bedrock Edition
     # Edition block names.
     # These names are useful for counting but are sometimes not safe as item
     # names in inventories or item frames, so the scanner falls back to the
@@ -9230,9 +9230,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     # Block names in this set are skipped even when Include unusual blocks is
-    # enabled because they are not safe to write as item names. Keep this set
-    # available for additional edge cases, but add blocks only when they are
-    # known to create invalid storage or item-frame entries.
+    # enabled because they are not safe to write as item names. This set
+    # contains blocks known to create invalid storage or item-frame entries.
     KNOWN_UNSAFE_ITEM_BLOCKS = {
         "minecraft:piston_head",
         "minecraft:sticky_piston_head",
@@ -9302,7 +9301,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         world: "BaseLevel",
         options_path: str,
     ):
-        """Build the launcher, floating interface and unchanged operation state."""
+        """Builds the launcher, floating interface and operation state."""
         wx.Panel.__init__(self, parent)
         DefaultOperationUI.__init__(self, parent, canvas, world, options_path)
 
@@ -9426,7 +9425,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._show_plugin_window()
 
     def _build_launcher_ui(self):
-        """Build the compact compatibility host shown in Amulet's Operations tab."""
+        """Builds the compact compatibility host shown in Amulet's Operations tab."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
         margin = 6
@@ -9460,7 +9459,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.SetSize((150, 130))
 
     def _create_card(self, parent, title, subtitle=None):
-        """Create one rounded purple-tinted settings card."""
+        """Creates one rounded purple-tinted settings card."""
         card = RoundedPanel(
             parent,
             background=BLOCKS_TO_STORAGE_THEME["passive_surface"],
@@ -9493,7 +9492,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return card, sizer
 
     def _create_collapsible_card(self, parent, label, subtitle=None, expanded=True, parent_sizer=None):
-        """Create a rounded card whose content keeps a persisted expanded state."""
+        """Creates a rounded card whose content keeps a persisted expanded state."""
         card = RoundedPanel(
             parent,
             background=BLOCKS_TO_STORAGE_THEME["passive_surface"],
@@ -9524,7 +9523,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             )
         # A normal wx.Panel paints a square opaque background. When expanded,
         # that square background can cover the rounded card's lower corners.
-        # Use a borderless rounded child with the same fill as the card so its
+        # Uses a borderless rounded child with the same fill as the card so its
         # clipping and painting follow the outer geometry.
         content_fill = card.GetBackgroundColour()
         content_panel = RoundedPanel(
@@ -9536,7 +9535,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         # Painting a rounded rectangle is not enough for an opaque child window:
         # its native rectangular region can still cover the parent's smooth
-        # corners. Keep the actual child-window region rounded as it resizes.
+        # corners. The child-window region remains rounded as it resizes.
         def reshape_content_panel(event=None):
             _apply_rounded_child_shape(
                 content_panel,
@@ -9591,7 +9590,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return card, content_sizer
 
     def _build_labeled_choice(self, parent, sizer, label, choices, tooltip, icon_provider=None, show_icons=False):
-        """Build one labeled choice row and return its container and control."""
+        """Builds one labeled choice row and returns its container and control."""
         label_control = _make_text(parent, label, point_size=9, bold=True)
         self._set_control_tooltip(label_control, tooltip)
         sizer.Add(
@@ -9641,7 +9640,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return control
 
     def _sync_main_content_width(self):
-        """Center the responsive interface inside its configured width cap.
+        """Centers the responsive interface inside its configured width cap.
 
         The frame itself remains unrestricted. Below the cap, the content column
         follows the available client width. Above the cap, the horizontal root
@@ -9686,12 +9685,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _on_main_content_root_size(self, event):
-        """Update the centered content width when the frame client area changes."""
+        """Updates the centered content width when the frame client area changes."""
         self._sync_main_content_width()
         event.Skip()
 
     def _build_floating_ui(self):
-        """Build the complete purple Blocks to Storage floating interface."""
+        """Builds the complete purple Blocks to Storage floating interface."""
         owner = wx.GetTopLevelParent(self) or self
         self._plugin_window = BlocksToStorageWindow(owner, self)
         root = wx.Panel(
@@ -9703,7 +9702,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         root_sizer = wx.BoxSizer(wx.HORIZONTAL)
         root.SetSizer(root_sizer)
 
-        # Keep the complete interface centered inside a comfortable width while
+        # Keeps the complete interface centered inside a comfortable width while
         # allowing the outer frame to remain freely resizable.
         self._main_content_root = root
         self._main_content_panel = wx.Panel(
@@ -10641,7 +10640,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._sync_settings_viewport()
 
     def _bind_integer_slider_and_text(self, slider, text_box, minimum, maximum):
-        """Keep a ModernSlider and numeric ModernTextField synchronized."""
+        """Keeps a ModernSlider and numeric ModernTextField synchronized."""
         def from_slider(event=None):
             text_box.ChangeValue(str(slider.GetValue()))
             self._schedule_settings_config_save(event)
@@ -10676,7 +10675,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         text_box.Bind(wx.EVT_KILL_FOCUS, settle)
 
     def _show_plugin_window(self, _event=None):
-        """Show, restore, raise and focus the single floating window."""
+        """Shows, restores, raises and focuses the single floating window."""
         window = self._plugin_window
         if window is None or self._destroying:
             return
@@ -10696,7 +10695,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _position_plugin_window_at_amulet_edge(self):
-        """Position the window near Amulet's left edge while keeping it on-screen."""
+        """Positions the window near Amulet's left edge while keeping it on-screen."""
         window = self._plugin_window
         if window is None:
             return
@@ -10751,7 +10750,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._window_geometry_events_ready = False
 
     def _on_plugin_window_size(self, event):
-        """Persist the normal floating-window size after layout has settled."""
+        """Persists the normal floating-window size after layout has settled."""
         try:
             event.Skip()
         except Exception:
@@ -10796,7 +10795,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return list(self._last_normal_window_size)
 
     def _apply_saved_window_size(self, data):
-        """Restore the saved floating-window size within the current display bounds."""
+        """Restores the saved floating-window size within the current display bounds."""
         window = self._plugin_window
         if window is None or not isinstance(data, dict):
             return
@@ -10878,7 +10877,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return FLOATING_MIN_SIZE[0], minimum_height
 
     def _update_floating_minimum_size(self, resize_if_needed=False):
-        """Apply the correct minimum window size for the console visibility state."""
+        """Applies the correct minimum window size for the console visibility state."""
         window = self._plugin_window
         if window is None:
             return
@@ -10901,7 +10900,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _apply_saved_console_visibility(self, data):
-        """Restore the saved report-console visibility before final sizing."""
+        """Restores the saved report-console visibility before final sizing."""
         visible = True
         try:
             ui_data = data.get("ui", {}) if isinstance(data, dict) else {}
@@ -11070,7 +11069,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if self._destroying or generation != self._operation_ui_generation:
             return
         self._operation_running = False
-        # Remove any help window that may have been queued before Amulet took
+        # Removes any help window that may have been queued before Amulet took
         # over, then resume normal hover behavior only after processing ends.
         self._set_tooltips_suspended(True)
         try:
@@ -11214,7 +11213,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _set_tooltips_suspended(self, suspended):
-        """Suspend or resume all custom help bubbles.
+        """Suspends or resumes all custom help bubbles.
 
         Amulet's operation dialog and canvas worker can interrupt the normal
         pointer leave sequence. Hiding both tooltip types and rejecting pending
@@ -11236,7 +11235,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _hide_control_help(self, clear_anchor=True):
-        """Dismiss the current control tooltip and cancel delayed callbacks."""
+        """Dismisses the current control tooltip and cancels delayed callbacks."""
         self._cancel_control_help()
         window = self._control_help_window
         if window is not None:
@@ -11249,7 +11248,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._control_help_text = ""
 
     def _on_control_help_enter(self, event, anchor_ref, text):
-        """Schedule one reliable tooltip for a control and its child windows."""
+        """Schedules one reliable tooltip for a control and its child windows."""
         try:
             event.Skip()
         except Exception:
@@ -11305,7 +11304,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._control_help_call = None
 
     def _on_control_help_leave(self, event, anchor_ref):
-        """Hide only after the pointer has left the complete control tree."""
+        """Hides only after the pointer has left the complete control tree."""
         try:
             event.Skip()
         except Exception:
@@ -11324,7 +11323,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._hide_control_help_if_pointer_left(anchor_ref)
 
     def _hide_control_help_if_pointer_left(self, anchor_ref):
-        """Dismiss a tooltip only when its original root is no longer hovered."""
+        """Dismisses a tooltip only when its original root is no longer hovered."""
         try:
             current_anchor = (
                 self._control_help_anchor_ref()
@@ -11356,7 +11355,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._hide_control_help()
 
     def _show_control_help(self):
-        """Show a pending tooltip only while its complete control is hovered."""
+        """Shows a pending tooltip only while its complete control is hovered."""
         self._control_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -11428,7 +11427,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _on_console_help_enter(self, event):
-        """Schedule the console tooltip only while the plugin is idle."""
+        """Schedules the console tooltip only while the plugin is idle."""
         try:
             event.Skip()
         except Exception:
@@ -11468,7 +11467,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _show_console_help(self):
-        """Show the console hint only while it remains safe and unobtrusive."""
+        """Shows the console hint only while it remains safe and unobtrusive."""
         self._console_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -11502,7 +11501,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # explicit because ordinary in-file call searches cannot see framework-owned
     # entry points.
     def bind_events(self):
-        """Connect selection handlers when Amulet activates the operation."""
+        """Connects selection handlers when Amulet activates the operation."""
         super().bind_events()
         self._selection.bind_events()
         self._selection.enable()
@@ -11518,7 +11517,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # UI helpers
     # ---------------------------------------------------------------------
     def _configure_tooltips(self) -> None:
-        """Configure native fallback timing; primary help uses custom hints."""
+        """Configures native fallback timing; primary help uses custom hints."""
         try:
             wx.ToolTip.SetDelay(450)
             wx.ToolTip.SetAutoPop(28000)
@@ -12259,7 +12258,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             dialog.Destroy()
 
     def _update_option_visibility(self) -> None:
-        """Apply the established option dependencies to the modern controls."""
+        """Applies the established option dependencies to the modern controls."""
         container = self._get_selected_container()
         is_chest = container == self.CONTAINER_CHEST
         is_shulker = container == self.CONTAINER_SHULKER
@@ -12764,9 +12763,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Chooses the single-container facing direction.
 
-        Kept as a compatibility wrapper for older call sites. Facing is now
-        row-consistent and inward-facing instead of recalculating from both axes
-        for every individual chest.
+        Uses a consistent inward-facing direction across each storage row.
         """
         return self._get_single_storage_row_facing(x, z, bounds)
 
@@ -14460,7 +14457,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _settings_control_registry(self):
-        """Return the persisted setting names and their corresponding controls."""
+        """Returns the persisted setting names and their corresponding controls."""
         control_names = (
             "storage_choice",
             "show_storage_icons_cb",
@@ -14558,7 +14555,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return False
 
     def _collect_current_settings_config(self) -> dict:
-        """Collect current control values into the settings configuration structure."""
+        """Collects current control values into the settings configuration structure."""
         settings = {}
         for key, control in self._settings_control_registry().items():
             try:
@@ -14590,7 +14587,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._settings_defaults = self._collect_current_settings_config()
 
     def _load_settings_config_data(self, path: Path) -> Optional[dict]:
-        """Read and validate the active Blocks to Storage settings file."""
+        """Reads and validates the active Blocks to Storage settings file."""
         try:
             path = Path(path)
             if not path.is_file():
@@ -14623,7 +14620,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return None
 
     def _apply_settings_config_data(self, data: dict) -> None:
-        """Apply validated settings and interface state to the current controls."""
+        """Applies validated settings and interface state to the current controls."""
         self._settings_config_applying = True
         try:
             saved_settings = data.get("settings", {})
@@ -14657,7 +14654,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._settings_config_applying = False
 
     def _merge_settings_config_data(self, existing: Optional[dict]) -> dict:
-        """Merge current settings into saved data while preserving unknown keys."""
+        """Merges current settings into saved data while preserving unknown keys."""
         merged = dict(existing) if isinstance(existing, dict) else {}
         current = self._collect_current_settings_config()
         merged["format_version"] = self.SETTINGS_CONFIG_FORMAT_VERSION
@@ -14766,7 +14763,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._write_settings_config(create_if_missing=True)
 
     def _bind_settings_persistence_events(self) -> None:
-        """Bind controls that schedule automatic settings persistence."""
+        """Binds controls that schedule automatic settings persistence."""
         custom_handled = {
             id(self.storage_choice),
             id(self.show_storage_icons_cb),
@@ -14813,7 +14810,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._bind_settings_persistence_events()
 
     def _stop_pending_settings_save(self) -> None:
-        """Stop a queued automatic save before an explicit file action."""
+        """Stops a queued automatic save before an explicit file action."""
         pending = self._settings_config_save_call
         self._settings_config_save_call = None
         if pending is not None:
@@ -14823,7 +14820,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _reset_settings_to_defaults(self) -> bool:
-        """Apply current defaults and intentionally rewrite the active config."""
+        """Applies current defaults and intentionally rewrites the active config."""
         defaults = self._settings_defaults
         if not isinstance(defaults, dict):
             return False
@@ -15507,7 +15504,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         actions: Sequence[Tuple[str, str]],
     ) -> Optional[int]:
-        """Show the themed action dialog for managed plugin files."""
+        """Shows the themed action dialog for managed plugin files."""
         parent = wx.GetTopLevelParent(self) or self
         dialog = DarkActionPickerDialog(
             parent,
@@ -18244,7 +18241,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return
 
         try:
-            # Refresh only the alias map used by live fallback lookups.
+            # Refreshes only the alias map used by live fallback lookups.
             (
                 self._external_language_aliases,
                 _,
@@ -20622,10 +20619,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # Button / Amulet operation wrapper
     # ---------------------------------------------------------------------
     def _run_export(self, _):
-        """Validate warnings and start the unchanged Amulet operation wrapper."""
+        """Validates warnings and starts the Amulet operation."""
         if self._operation_running:
             return
-        # Dismiss any visible or delayed help bubble before Amulet changes
+        # Dismisses any visible or delayed help bubble before Amulet changes
         # focus, captures the pointer, or opens its operation progress UI.
         self._set_tooltips_suspended(True)
         self._clear_log()
@@ -20670,7 +20667,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._finish_operation_ui("Failed to start. Review the report.", generation)
 
     def _run_export_operation_guarded(self):
-        """Run the operation and restore the custom UI after preflight failures."""
+        """Runs the operation and restores the custom UI after preflight failures."""
         try:
             self._run_export_operation()
         except Exception as exc:
@@ -20704,7 +20701,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._reset_conversion_operation_state()
         self._reset_amulet_translator_capability_state()
 
-        # Capture hot-path options once. Reading wx controls and checking files
+        # Captures hot-path options once. Reading wx controls and checking files
         # for every selected block is unnecessary because operation settings do
         # not change while the Amulet worker is running.
         self._operation_include_unusual = bool(

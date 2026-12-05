@@ -9636,7 +9636,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             bold=True,
         )
         alias_tip = (
-            "Internal item alias omitted by the diagnostic simulation, for example "
+            "Item alias omitted by the diagnostic simulation, for example "
             "oak_log. Only one alias is supported."
         )
         self.simulated_missing_alias = ModernTextField(
