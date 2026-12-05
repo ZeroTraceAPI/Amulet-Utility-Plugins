@@ -21,37 +21,40 @@ Navigation:
 10. Plan validation, world writing and Amulet export
 """
 
-from __future__ import annotations
+from __future__ import annotations  # Allows type hints to be evaluated later.
 
-import ast
-import ctypes
-import heapq
-from collections import Counter
-import json
-import os
-import re
-import tempfile
-import weakref
-from dataclasses import dataclass, field
-from datetime import datetime
-from pathlib import Path
-from time import perf_counter
+import ast  # Reads Python-style settings values without executing code.
+import ctypes  # Provides Windows API access for custom dropdowns, tooltips and window behavior.
+import heapq  # Prioritizes water positions by how much unwatered farmland they can hydrate.
+from collections import Counter  # Counts planned crop types and growth stages for reports.
+import json  # Reads and writes local settings and related JSON data.
+import os  # Locates local files, identifies Windows and supports safe file replacement.
+import re  # Recognizes and repairs common settings formatting errors.
+import tempfile  # Creates temporary files for safe settings and data writes.
+import weakref  # Tracks windows and controls without keeping closed ones in memory.
+from dataclasses import dataclass, field  # Defines farm plans and their stored data, including default collections.
+from datetime import datetime  # Creates pattern seeds and timestamps for operation reports.
+from pathlib import Path  # Handles paths to settings, reports and local resources.
+from time import perf_counter  # Measures elapsed time for interface behavior and operation reports.
+# Describes the types of farm plans, block positions and other values.
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
-import wx
+import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont  # Loads or creates artwork, draws interface graphics and renders text.
 except Exception:
     Image = None
     ImageDraw = None
     ImageFont = None
 
-from amulet.api.block import Block
+from amulet.api.block import Block  # Represents Minecraft blocks and their saved properties.
+# Connects the plugin to Amulet block selections.
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
+# Provides Amulet's base operation panel.
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
-from amulet.utils import block_coords_to_chunk_coords
-from amulet_nbt import TAG_Int, TAG_String
+from amulet.utils import block_coords_to_chunk_coords  # Finds the chunk containing a block position.
+from amulet_nbt import TAG_Int, TAG_String  # Stores crop growth, farmland moisture, water levels and slab properties.
 
 Position = Tuple[int, int, int]
 BoxTuple = Tuple[int, int, int, int, int, int]

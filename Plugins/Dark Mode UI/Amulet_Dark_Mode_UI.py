@@ -3,6 +3,7 @@ import collections
 import ctypes
 import json
 import os
+import re
 import tempfile
 import weakref
 from time import monotonic, perf_counter

@@ -26,52 +26,55 @@ Navigation:
 15. Main operation wrapper and Amulet export registration
 """
 
-import ast
-import collections
-import ctypes
-import inspect
-import json
-import os
-import re
-import stat
-import tempfile
-import time
-from time import perf_counter
-import weakref
-from pathlib import Path
-from datetime import datetime
+import ast  # Reads Python-style settings values without executing code.
+import collections  # Counts blocks and items and groups conversion and scan information.
+import ctypes  # Provides Windows API access for custom dropdowns, tooltips and window behavior.
+import inspect  # Reads Amulet method signatures for capability reports.
+import json  # Reads and writes local settings and related JSON data.
+import os  # Locates local files, identifies Windows and supports safe file replacement.
+import re  # Matches item aliases, language entries and settings formatting.
+import stat  # Checks file write permission flags.
+import tempfile  # Creates temporary files for safe settings and data writes.
+import time  # Measures export, scan, clear and placement durations.
+from time import perf_counter  # Measures timing for custom selector interactions.
+import weakref  # Tracks windows and controls without keeping closed ones in memory.
+from pathlib import Path  # Handles paths to settings, reports and local resources.
+from datetime import datetime  # Adds timestamps to reports and report filenames.
+# Describes data types and loads world and canvas imports only for type checking.
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, Set
 
-import wx
+import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont  # Loads or creates artwork, draws interface graphics and renders text.
 except Exception:
     Image = None
     ImageDraw = None
     ImageFont = None
+# Connects the plugin to Amulet block selections.
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
+# Provides Amulet's base operation panel.
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 
-from amulet.api.block import Block
-from amulet.api.block_entity import BlockEntity
+from amulet.api.block import Block  # Represents Minecraft blocks and their saved properties.
+from amulet.api.block_entity import BlockEntity  # Associates storage and item-frame NBT with world positions.
 
 try:
-    from amulet.api.item import Item
+    from amulet.api.item import Item  # Creates an item for Amulet translator capability checks when supported.
 except Exception:  # pragma: no cover
     Item = None
 
 try:
     from amulet_nbt import (
-        NBTFile,
-        TAG_Byte,
-        TAG_Compound,
-        TAG_Int,
-        TAG_Float,
-        TAG_List,
-        TAG_Short,
-        TAG_String,
-        StringTag,
+        NBTFile,  # Wraps storage and item-frame NBT for Amulet.
+        TAG_Byte,  # Stores item slots, stack counts and other small numeric values.
+        TAG_Compound,  # Groups related NBT values into storage and item records.
+        TAG_Int,  # Stores integer properties such as paired chest coordinates and block versions.
+        TAG_Float,  # Stores item-frame rotation and drop chance.
+        TAG_List,  # Stores lists of items inside containers.
+        TAG_Short,  # Stores item damage or variant values.
+        TAG_String,  # Stores item identifiers and other text values.
+        StringTag,  # Creates text tags using the supported NBT compatibility type.
     )
 except Exception:  # pragma: no cover
     NBTFile = None
@@ -85,8 +88,8 @@ except Exception:  # pragma: no cover
     StringTag = None
 
 if TYPE_CHECKING:
-    from amulet.api.level import BaseLevel
-    from amulet_map_editor.programs.edit.api.canvas import EditCanvas
+    from amulet.api.level import BaseLevel  # Annotates the world supplied to the plugin.
+    from amulet_map_editor.programs.edit.api.canvas import EditCanvas  # Annotates the canvas supplied to the plugin.
 
 
 # =========================
@@ -10221,52 +10224,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             False,
             f"Scans the configured language file before each operation and atomically adds safe missing display-name entries to {self.FOUND_ENTRIES_FILENAME}.",
         )
-        self._add_checkbox(
-            display_card,
-            display_sizer,
-            "simulate_missing_display_name",
-            "Simulate missing embedded display-name entry",
-            False,
-            "Diagnostic simulation. Makes one item behave as though its embedded display-name entry is missing.",
-        )
         _add_checkbox_group_bottom_spacing(display_sizer)
-        self.simulated_missing_alias_row = wx.BoxSizer(wx.VERTICAL)
-        self.simulated_missing_alias_label = _make_text(
-            display_card,
-            "Entry alias to ignore",
-            point_size=9,
-            bold=True,
-        )
-        alias_tip = (
-            "Item alias omitted by the diagnostic simulation, for example "
-            "oak_log. Only one alias is supported."
-        )
-        self.simulated_missing_alias = ModernTextField(
-            display_card,
-            value="oak_log",
-            width=180,
-            center=False,
-            large=False,
-        )
-        self._set_control_tooltip(self.simulated_missing_alias_label, alias_tip)
-        self._set_control_tooltip(self.simulated_missing_alias, alias_tip)
-        self.simulated_missing_alias_row.Add(
-            self.simulated_missing_alias_label,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.simulated_missing_alias_row.Add(
-            self.simulated_missing_alias,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        self.simulated_missing_alias_row_item = display_sizer.Add(
-            self.simulated_missing_alias_row,
-            0,
-            wx.EXPAND,
-        )
         self.settings_sizer.Add(
             display_card,
             0,
@@ -10611,10 +10569,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.save_found_language_entries.Bind(
             wx.EVT_CHECKBOX,
             self._on_display_name_dependency_changed,
-        )
-        self.simulate_missing_display_name.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_simulate_missing_display_name_changed,
         )
         self.show_storage_icons_cb.Bind(
             wx.EVT_CHECKBOX,
@@ -12221,14 +12175,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._update_option_visibility()
         self._schedule_settings_config_save()
 
-    def _on_simulate_missing_display_name_changed(self, _) -> None:
-        """
-        Refreshes the simulated-missing-entry field when the diagnostic
-        simulation is enabled.
-        """
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
     def _browse_for_language_file(self, _) -> None:
         """
         Lets the user select a Minecraft Bedrock Edition en_US.lang file.
@@ -12323,15 +12269,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         external_language_enabled = bool(
             self.use_installed_language_data.GetValue()
         )
-        btsp_cache_enabled = bool(self.use_found_entries_cache.GetValue())
         automatic_detection_checked = bool(
             self.auto_detect_language_file.GetValue()
         )
         save_entries_checked = bool(
             self.save_found_language_entries.GetValue()
-        )
-        simulation_checked = bool(
-            self.simulate_missing_display_name.GetValue()
         )
         language_file_access_enabled = (
             external_language_enabled or save_entries_checked
@@ -12363,20 +12305,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         _set_window_sizer_item_visible(
             self.save_found_language_entries,
             True,
-        )
-        _set_window_sizer_item_visible(
-            self.simulate_missing_display_name,
-            btsp_cache_enabled
-            or external_language_enabled
-            or simulation_checked,
-        )
-        self._show_sizer_windows(
-            self.simulated_missing_alias_row,
-            simulation_checked,
-        )
-        _set_sizer_item_visible(
-            self.simulated_missing_alias_row_item,
-            simulation_checked,
         )
 
         if not separate_groups_enabled:
@@ -14481,8 +14409,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "auto_detect_language_file",
             "language_file_path",
             "save_found_language_entries",
-            "simulate_missing_display_name",
-            "simulated_missing_alias",
             "use_conversion_entries",
             "include_item_frame_audit",
             "include_display_name_audit",
@@ -14773,7 +14699,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             id(self.use_installed_language_data),
             id(self.auto_detect_language_file),
             id(self.save_found_language_entries),
-            id(self.simulate_missing_display_name),
             id(self.stack_height),
             id(self.group_spacing),
         }
@@ -18108,29 +18033,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
 
-    def _get_simulated_missing_item_alias(self) -> str:
-        """
-        Returns the one embedded item alias ignored by the diagnostic
-        simulation.
-        """
-        if not self.simulate_missing_display_name.GetValue():
-            return ""
-        return self._normalize_display_name_for_audit(
-            self.simulated_missing_alias.GetValue()
-        )
-
-    def _should_ignore_embedded_display_name(self, item_name: str) -> bool:
-        """
-        Returns whether the diagnostic simulation should skip embedded
-        resolution.
-        """
-        simulated_alias = self._get_simulated_missing_item_alias()
-        if not simulated_alias:
-            return False
-
-        item_alias = self._normalize_display_name_for_audit(item_name)
-        return item_alias == simulated_alias
-
     def _queue_found_entry(
         self,
         language_key: str,
@@ -18614,20 +18516,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return self._display_name_resolution_cache[item_name]
 
         candidates = self._get_language_display_candidates(item_name)
-        ignore_embedded = self._should_ignore_embedded_display_name(item_name)
 
-        if not ignore_embedded:
-            for candidate in candidates:
-                result = self.BEDROCK_EN_US_DISPLAY_NAMES.get(candidate)
-                if result is not None:
-                    language_key, display_name = result
-                    resolved = (
-                        str(display_name),
-                        str(language_key),
-                        candidate,
-                    )
-                    self._display_name_resolution_cache[item_name] = resolved
-                    return resolved
+        for candidate in candidates:
+            result = self.BEDROCK_EN_US_DISPLAY_NAMES.get(candidate)
+            if result is not None:
+                language_key, display_name = result
+                resolved = (
+                    str(display_name),
+                    str(language_key),
+                    candidate,
+                )
+                self._display_name_resolution_cache[item_name] = resolved
+                return resolved
 
         use_btsp_cache = self.use_found_entries_cache.GetValue()
         use_installed_language = self.use_installed_language_data.GetValue()
@@ -18662,11 +18562,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
             language_key, display_name = result
 
-            # External data fills missing embedded aliases only. It never
-            # replaces a trusted embedded entry outside the diagnostic
-            # simulation.
+            # External data fills missing embedded aliases without replacing
+            # trusted embedded display names.
             embedded_conflict = self.BEDROCK_EN_US_DISPLAY_NAMES.get(candidate)
-            if embedded_conflict is not None and not ignore_embedded:
+            if embedded_conflict is not None:
                 continue
 
             resolved = (
@@ -20805,7 +20704,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Keep Found Entries updated from installed language file: "
                 f"{self.save_found_language_entries.GetValue()}"
             )
-            self._log(f"Simulate missing display-name entry: {self.simulate_missing_display_name.GetValue()}")
             self._log(f"Conversion Entries rules enabled: {self.use_conversion_entries.GetValue()}")
             self._log(
                 f"Record conversion candidates: "
@@ -20815,11 +20713,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 "Record all resolved conversion observations: "
                 f"{self.record_all_conversion_observations.GetValue()}"
             )
-            if self.simulate_missing_display_name.GetValue():
-                self._log(
-                    f"Simulated missing alias: "
-                    f"{self._get_simulated_missing_item_alias() or '(empty)'}"
-                )
 
             container = self._get_selected_container()
             use_double_chests = container == self.CONTAINER_CHEST and self.use_double_chests.GetValue()

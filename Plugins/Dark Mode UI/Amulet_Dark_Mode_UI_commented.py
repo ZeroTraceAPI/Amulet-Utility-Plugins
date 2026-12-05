@@ -21,29 +21,33 @@ Navigation:
 7. Console, diagnostics, report export and Amulet registration
 """
 
-import ast
-import collections
-import ctypes
-import json
-import os
-import tempfile
-import weakref
-from time import monotonic, perf_counter
-from datetime import datetime
-from pathlib import Path
+import ast  # Reads Python-style settings values without executing code.
+import collections  # Counts control types in theme and interface reports.
+import ctypes  # Provides Windows API access for custom dropdowns, tooltips and window behavior.
+import json  # Reads and writes local settings and related JSON data.
+import os  # Locates local files, identifies Windows and supports safe file replacement.
+import re  # Recognizes and repairs common settings formatting errors.
+import tempfile  # Creates temporary files for safe settings and data writes.
+import weakref  # Tracks windows and controls without keeping closed ones in memory.
+from time import monotonic, perf_counter  # Measures theme-event delays and custom selector interaction timing.
+from datetime import datetime  # Adds timestamps to reports and report filenames.
+from pathlib import Path  # Handles paths to settings, local fonts and reports.
+# Describes theme settings, control collections and other values.
 from typing import Dict, Iterable, List, Optional, Tuple
 
-import wx
+import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont  # Creates and draws interface artwork and renders text.
 except Exception:
     Image = None
     ImageDraw = None
     ImageFont = None
+# Provides Amulet's base operation panel.
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 
 try:
+    # Recognizes and themes supported flat notebook tabs when available.
     import wx.lib.agw.flatnotebook as flatnotebook
 except Exception:
     flatnotebook = None

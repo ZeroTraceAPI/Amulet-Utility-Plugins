@@ -20,31 +20,33 @@ Navigation:
 11. Block construction, main operation and Amulet export
 """
 
-import ast
-import ctypes
-import json
-import os
-import re
-import tempfile
-import weakref
-from datetime import datetime
-from pathlib import Path
-from time import perf_counter
+import ast  # Reads Python-style settings values without executing code.
+import ctypes  # Provides Windows API access for custom dropdowns, tooltips and window behavior.
+import json  # Reads and writes local settings and related JSON data.
+import os  # Locates local files, identifies Windows and supports safe file replacement.
+import re  # Recognizes and repairs common settings formatting errors.
+import tempfile  # Creates temporary files for safe settings and data writes.
+import weakref  # Tracks windows and controls without keeping closed ones in memory.
+from datetime import datetime  # Adds timestamps to reports and report filenames.
+from pathlib import Path  # Handles paths to settings, reports and local resources.
+from time import perf_counter  # Measures elapsed time for interface behavior and operation reports.
 
-import wx
+import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw, ImageFont  # Loads or creates artwork, draws interface graphics and renders text.
 except Exception:
     Image = None
     ImageDraw = None
     ImageFont = None
 
-from amulet.api.block import Block
+from amulet.api.block import Block  # Represents Minecraft blocks and their saved properties.
+# Connects the plugin to Amulet block selections.
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
+# Provides Amulet's base operation panel.
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
-from amulet.utils import block_coords_to_chunk_coords
-from amulet_nbt import TAG_String, TAG_Byte
+from amulet.utils import block_coords_to_chunk_coords  # Finds the chunk containing a block position.
+from amulet_nbt import TAG_String, TAG_Byte  # Stores light-source direction, hanging and lit-state properties.
 
 
 # =========================
@@ -53,7 +55,7 @@ from amulet_nbt import TAG_String, TAG_Byte
 # This section is intentionally data-heavy. Centralizing light values keeps
 # Bedrock Edition version differences in one place for easier review.
 # Strength values are used for nearby-light detection and match Bedrock Edition
-# Edition block-light output. Variable sources are refined from their saved
+# block-light output. Variable sources are refined from their saved
 # block states below. Only blocks that can emit light should be listed here.
 # Conditional sources may be inactive in the saved world state and are handled
 # separately below.
