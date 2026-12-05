@@ -400,9 +400,31 @@ NON_SUPPORT_BLOCKS = {
     "double_plant", "snow_layer", "wheat", "carrots", "potatoes", "beetroot",
     "beetroots", "melon_stem", "pumpkin_stem", "attached_melon_stem", "attached_pumpkin_stem",
     "cocoa", "nether_wart", "pointed_dripstone", "shelf_mushroom",
+    "bed", "straw_bed", "anvil", "chipped_anvil", "damaged_anvil", "deprecated_anvil",
+    "cake", "cauldron", "composter", "decorated_pot", "conduit", "enchanting_table",
+    "grindstone", "lectern", "stonecutter", "stonecutter_block", "daylight_detector",
+    "daylight_detector_inverted", "frog_spawn", "frogspawn", "powder_snow", "web",
+    "cobweb", "frame", "glow_frame", "item_frame", "glow_item_frame", "skull",
+    "skeleton_skull", "wither_skeleton_skull", "turtle_egg", "sniffer_egg", "dried_ghast",
+    "chorus_plant", "pale_hanging_moss", "sculk_vein", "sculk_shrieker", "resin_clump",
+    "sulfur_spike", "potent_sulfur", "mangrove_roots",
+    "heavy_core", "mud", "bubble_column", "tripWire", "trip_wire",
+    "pistonArmCollision", "stickyPistonArmCollision", "piston_arm_collision", "sticky_piston_arm_collision",
+    "movingBlock", "moving_block", "structure_void", "info_update", "info_update2", "unknown",
+    "client_request_placeholder_block", "reserved6", "camera", "chemical_heat", "border_block", "format_version",
+    "barrier", "invisibleBedrock", "invisible_bedrock", "allow", "deny",
+}
+
+COLUMN_PLANT_DEPENDENTS = {
+    "cactus": {"cactus", "cactus_flower"},
+    "bamboo": {"bamboo"},
+    "kelp": {"kelp"},
+    "big_dripleaf": {"big_dripleaf", "big_dripleaf_stem"},
+    "big_dripleaf_stem": {"big_dripleaf", "big_dripleaf_stem"},
 }
 
 DOUBLE_HEIGHT_PLANTS = {
+    "double_plant",
     "tall_grass",
     "large_fern",
     "sunflower",
@@ -415,6 +437,17 @@ DOUBLE_HEIGHT_PLANTS = {
     "pitcher_plant",
     "pale_moss_carpet",
 }
+
+LEGACY_DOUBLE_PLANT_TYPES = {"sunflower", "syringa", "grass", "fern", "rose", "paeonia"}
+
+FULL_SUPPORT_EXCEPTIONS = {
+    "glass", "stained_glass", "tinted_glass", "hard_glass", "hard_stained_glass",
+    "redstone_block", "redstone_ore", "deepslate_redstone_ore", "observer", "barrel",
+    "furnace", "blast_furnace", "smoker",
+}
+
+LEGACY_SINGLE_SLABS = {"stone_slab2", "stone_slab3", "stone_slab4", "stone_block_slab2", "stone_block_slab3", "stone_block_slab4"}
+LEGACY_DOUBLE_SLABS = {"double_stone_slab2", "double_stone_slab3", "double_stone_slab4", "double_stone_block_slab2", "double_stone_block_slab3", "double_stone_block_slab4"}
 
 REPLACEABLE_LIGHT_SOURCES = REPLACEABLE_TARGET_BLOCKS & LIGHT_SOURCES
 
@@ -9208,23 +9241,50 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 return None
             raise
 
-    def _is_valid_support(self, block, cache=None):
+    def _is_valid_support(self, block, cache=None, face="top", placement_kind="torch"):
         name = block.base_name
+        key = (block, face, placement_kind)
+        if cache is not None and key in cache:
+            return cache[key]
 
-        if cache is not None and name in cache:
-            return cache[name]
-
-        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS or name in NON_SUPPORT_BLOCKS:
+        if block.namespace != "minecraft" or name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS or name in NON_SUPPORT_BLOCKS:
+            result = False
+        elif name == "hopper":
+            result = face == "top" and placement_kind == "torch"
+        elif name in ("farmland", "grass_path", "dirt_path"):
+            result = face == "bottom" and placement_kind == "lantern"
+        elif name in ("iron_bars", "glass_pane", "stained_glass_pane", "hard_glass_pane", "hard_stained_glass_pane") or name.endswith("_stained_glass_pane"):
+            result = face == "bottom" and placement_kind == "lantern"
+        elif name in FULL_SUPPORT_EXCEPTIONS or name.endswith("_stained_glass"):
+            result = True
+        elif name in LEGACY_DOUBLE_SLABS or ("double" in name.split("_") and name.endswith("_slab")):
+            result = True
+        elif name in LEGACY_SINGLE_SLABS or name.endswith("_slab"):
+            half = self._get_block_property(block, ("vertical_half",))
+            if half not in ("top", "bottom"):
+                top = self._state_bool(self._get_block_property(block, ("top_slot_bit",)))
+                half = None if top is None else ("top" if top else "bottom")
+            result = face == half
+        elif name.endswith("_stairs"):
+            upside_down = self._state_bool(self._get_block_property(block, ("upside_down_bit",)))
+            corner = self._get_block_property(block, ("corner",))
+            result = corner in (None, "none") and upside_down is not None and face == ("top" if upside_down else "bottom")
+        elif name == "fence" or name.endswith("_fence") or name.endswith("_wall"):
+            result = face == "top" and placement_kind == "torch"
+        elif name == "chain" or name.endswith("_chain"):
+            result = placement_kind == "lantern" and face == "bottom" and self._get_block_property(block, ("pillar_axis",)) == "y"
+        elif (
+            name.endswith(("_head", "_skull", "_shelf", "_statue", "_grate", "_bars", "_rod", "_cushion"))
+            or name == "coral" or ("coral" in name and not name.endswith("_block"))
+            or name.startswith("element_") or name.startswith("deprecated_")
+            or name in ("cushion", "iron_bars", "snow_layer")
+        ):
             result = False
         else:
-            result = True
-            for bad in NON_SOLID_KEYWORDS:
-                if bad in name:
-                    result = False
-                    break
+            result = not any(bad in name for bad in NON_SOLID_KEYWORDS)
 
         if cache is not None:
-            cache[name] = result
+            cache[key] = result
         return result
 
     def _is_firefly_support(self, block):
@@ -9232,18 +9292,30 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
     def _is_replaceable_target(self, block, cache=None):
         name = block.base_name
+        key = block if name == "double_plant" else block.namespaced_name
+        if cache is not None and key in cache:
+            return cache[key]
 
-        if cache is not None and name in cache:
-            return cache[name]
-
-        if name in AIR:
-            result = True
+        if block.namespace != "minecraft":
+            result = False
+        elif name == "double_plant":
+            result = (
+                self._get_block_property(block, ("double_plant_type",)) in LEGACY_DOUBLE_PLANT_TYPES
+                and self._state_bool(self._get_block_property(block, ("upper_block_bit",))) is not None
+            )
         else:
-            result = name in REPLACEABLE_TARGET_BLOCKS
+            result = name in AIR or name in REPLACEABLE_TARGET_BLOCKS
 
         if cache is not None:
-            cache[name] = result
+            cache[key] = result
         return result
+
+    def _supports_plant_above(self, x, y, z, dim, plat, ver, block, dimension_limits):
+        dependents = COLUMN_PLANT_DEPENDENTS.get(block.base_name)
+        if dependents is None or block.namespace != "minecraft":
+            return False
+        above = self._get_block_if_available(x, y + 1, z, dim, plat, ver, dimension_limits)
+        return above is not None and above.namespace == "minecraft" and above.base_name in dependents
 
     def _connected_plant_partner(
         self,
@@ -9298,12 +9370,22 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 continue
             if partner_block.namespaced_name != block.namespaced_name:
                 continue
+            if block.base_name == "double_plant":
+                if self._get_block_property(partner_block, ("double_plant_type",)) != self._get_block_property(block, ("double_plant_type",)):
+                    partner_upper = self._state_bool(self._get_block_property(partner_block, ("upper_block_bit",)))
+                    if partner_upper is not None and partner_upper != upper_value:
+                        return False, None
+                    continue
             if block.base_name == "seagrass":
                 if self._get_block_property(partner_block, ("sea_grass_type",)) != expected_grass_type:
                     continue
             elif upper_value is not None:
                 partner_upper = self._state_bool(self._get_block_property(partner_block, ("upper_block_bit",)))
                 if partner_upper is None or partner_upper == upper_value:
+                    continue
+            elif half is not None:
+                partner_half = self._get_block_property(partner_block, ("half",))
+                if (half_text in ("upper", "top") and partner_half not in ("lower", "bottom")) or (half_text in ("lower", "bottom") and partner_half not in ("upper", "top")):
                     continue
             if not self._position_in_boxes(partner_pos, selection_boxes):
                 return False, None
@@ -9579,7 +9661,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
             return None
 
-        if below is not None and self._is_valid_support(below, support_cache):
+        if below is not None and self._is_valid_support(below, support_cache, "top", placement_kind):
             if placement_kind == "torch" and allow_floor_torches:
                 return self._torch_block("top", base_block.base_name)
 
@@ -9601,7 +9683,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 if side_block is None:
                     continue
 
-                if self._is_valid_support(side_block, support_cache):
+                if self._is_valid_support(side_block, support_cache, "side", placement_kind):
                     return self._torch_block(facing, base_block.base_name)
 
         if placement_kind == "lantern" and allow_ceiling_lanterns:
@@ -9609,7 +9691,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 x, y + 1, z, dim, plat, ver, dimension_limits
             )
 
-            if above is not None and self._is_valid_support(above, support_cache):
+            if above is not None and self._is_valid_support(above, support_cache, "bottom", placement_kind):
                 return Block("minecraft", base_block.base_name, {"hanging": TAG_Byte(1)})
 
         return None
@@ -9828,6 +9910,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 "plants_replaced": 0,
                 "connected_plant_halves_removed": 0,
                 "connected_plant_boundary_skips": 0,
+                "plant_stem_skips": 0,
                 "unavailable_selection_chunks": 0,
                 "unavailable_selected_positions": 0,
                 "placed_sources_added": 0,
@@ -10125,6 +10208,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                             )
                             connected_partner = None
                             if replaceable_current:
+                                if self._supports_plant_above(
+                                    x, y, z, dim, plat, ver, current_block, dimension_limits
+                                ):
+                                    counters["plant_stem_skips"] += 1
+                                    continue
                                 (
                                     connected_replacement_safe,
                                     connected_partner,
@@ -10371,6 +10459,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         (
                             "Connected plants crossing selection skipped",
                             f"{counters['connected_plant_boundary_skips']:,}",
+                        ),
+                        (
+                            "Plant stems supporting another plant skipped",
+                            f"{counters['plant_stem_skips']:,}",
                         ),
                         ("Changed chunks", f"{len(changed_chunks):,}"),
                         (

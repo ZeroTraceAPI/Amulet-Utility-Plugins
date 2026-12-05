@@ -52,8 +52,7 @@ from amulet_nbt import TAG_String, TAG_Byte  # Stores light-source direction, ha
 # =========================
 # LIGHT SOURCE REFERENCE
 # =========================
-# This section is intentionally data-heavy. Centralizing light values keeps
-# Bedrock Edition version differences in one place for easier review.
+# This list keeps Minecraft Bedrock Edition light values in one place.
 # Strength values are used for nearby-light detection and match Bedrock Edition
 # block-light output. Variable sources are refined from their saved
 # block states below. Only blocks that can emit light should be listed here.
@@ -334,8 +333,7 @@ UNSTACKABLE_LIGHT_BASES = LIGHT_SOURCES - {"cauldron", "light_block", "light_blo
 # =========================
 # BASIC BLOCK GROUPS
 # =========================
-# These groups drive placement decisions without repeating long string checks
-# throughout the hot scan path.
+# These groups help Auto Light check placement without repeating long name checks.
 AIR = ("air", "cave_air", "void_air")
 
 TORCH_CHOICES = {
@@ -411,7 +409,7 @@ NON_SOLID_KEYWORDS = (
     "copper_bulb",
 )
 
-# Blocks that the replace-plants option may safely overwrite. The set includes
+# Blocks that the replace-plants option may overwrite. The set includes
 # current Bedrock Edition names plus a few older Amulet-translated aliases that may
 # still appear in existing worlds. Productive chain plants not already handled
 # by Auto Light remain outside this list unless they are explicitly included as
@@ -466,17 +464,38 @@ REPLACEABLE_TARGET_BLOCKS = {
     "leaf_litter", "wildflowers",
 }
 
-# Paired plants need both selected halves cleared so nothing remains floating.
-# Torchflower crops are intentionally excluded because they use a growth state,
-# not an upper / lower pair.
-# Kept crops, legacy paired plants, snow layers and other unsuitable blocks out of attachment checks.
+# These crops, paired plants, snow layers and partial blocks cannot support the selected lights.
 NON_SUPPORT_BLOCKS = {
     "double_plant", "snow_layer", "wheat", "carrots", "potatoes", "beetroot",
     "beetroots", "melon_stem", "pumpkin_stem", "attached_melon_stem", "attached_pumpkin_stem",
     "cocoa", "nether_wart", "pointed_dripstone", "shelf_mushroom",
+    "bed", "straw_bed", "anvil", "chipped_anvil", "damaged_anvil", "deprecated_anvil",
+    "cake", "cauldron", "composter", "decorated_pot", "conduit", "enchanting_table",
+    "grindstone", "lectern", "stonecutter", "stonecutter_block", "daylight_detector",
+    "daylight_detector_inverted", "frog_spawn", "frogspawn", "powder_snow", "web",
+    "cobweb", "frame", "glow_frame", "item_frame", "glow_item_frame", "skull",
+    "skeleton_skull", "wither_skeleton_skull", "turtle_egg", "sniffer_egg", "dried_ghast",
+    "chorus_plant", "pale_hanging_moss", "sculk_vein", "sculk_shrieker", "resin_clump",
+    "sulfur_spike", "potent_sulfur", "mangrove_roots",
+    "heavy_core", "mud", "bubble_column", "tripWire", "trip_wire",
+    "pistonArmCollision", "stickyPistonArmCollision", "piston_arm_collision", "sticky_piston_arm_collision",
+    "movingBlock", "moving_block", "structure_void", "info_update", "info_update2", "unknown",
+    "client_request_placeholder_block", "reserved6", "camera", "chemical_heat", "border_block", "format_version",
+    "barrier", "invisibleBedrock", "invisible_bedrock", "allow", "deny",
 }
 
+# Lower stems are left alone while another part of the plant sits above them.
+COLUMN_PLANT_DEPENDENTS = {
+    "cactus": {"cactus", "cactus_flower"},
+    "bamboo": {"bamboo"},
+    "kelp": {"kelp"},
+    "big_dripleaf": {"big_dripleaf", "big_dripleaf_stem"},
+    "big_dripleaf_stem": {"big_dripleaf", "big_dripleaf_stem"},
+}
+
+# These plants have separate upper / lower halves. Torchflower crops use a growth state instead.
 DOUBLE_HEIGHT_PLANTS = {
+    "double_plant",
     "tall_grass",
     "large_fern",
     "sunflower",
@@ -490,6 +509,18 @@ DOUBLE_HEIGHT_PLANTS = {
     "pale_moss_carpet",
 }
 
+# Older Bedrock Edition stores all six tall plant types under one block name.
+LEGACY_DOUBLE_PLANT_TYPES = {"sunflower", "syringa", "grass", "fern", "rose", "paeonia"}
+
+FULL_SUPPORT_EXCEPTIONS = {
+    "glass", "stained_glass", "tinted_glass", "hard_glass", "hard_stained_glass",
+    "redstone_block", "redstone_ore", "deepslate_redstone_ore", "observer", "barrel",
+    "furnace", "blast_furnace", "smoker",
+}
+
+LEGACY_SINGLE_SLABS = {"stone_slab2", "stone_slab3", "stone_slab4", "stone_block_slab2", "stone_block_slab3", "stone_block_slab4"}
+LEGACY_DOUBLE_SLABS = {"double_stone_slab2", "double_stone_slab3", "double_stone_slab4", "double_stone_block_slab2", "double_stone_block_slab3", "double_stone_block_slab4"}
+
 # A replaceable source at the candidate coordinate may ignore only its own
 # existing light contribution. Other nearby sources remain fully respected.
 REPLACEABLE_LIGHT_SOURCES = REPLACEABLE_TARGET_BLOCKS & LIGHT_SOURCES
@@ -498,9 +529,8 @@ REPLACEABLE_LIGHT_SOURCES = REPLACEABLE_TARGET_BLOCKS & LIGHT_SOURCES
 # =========================
 # CUSTOM UI FOUNDATION
 # =========================
-# These controls remain wxPython controls so they share Amulet's event loop,
-# focus handling and window ownership. They draw their own appearance and opt
-# out of Dark Mode UI through a shared semantic contract.
+# These wxPython controls use Amulet's events and window handling while
+# drawing their own appearance. Dark Mode UI leaves their colors alone.
 CUSTOM_UI_NAME_PREFIX = "AmuletUtilityCustomUI"
 CUSTOM_UI_THEME_OWNED_ATTR = "_amulet_utility_theme_owned"
 
@@ -1576,8 +1606,8 @@ def _make_wrapped_text(
         if layout_state["signature"] == layout_signature:
             return
 
-        # Record the signature before changing sizes. SetMinSize and Layout may
-        # synchronously produce another size event on some wxPython builds.
+        # The size and text are recorded first because SetMinSize and Layout may
+        # immediately trigger another size event.
         layout_state["signature"] = layout_signature
 
         try:
@@ -3877,12 +3907,10 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Makes the reserved popup-corner colour transparent on Windows.
+        """Makes the popup corners transparent on Windows.
 
-        A colour-keyed layered frame keeps the dropdown's ordinary interactive
-        child controls while removing the rectangular top-level window corners.
-        Unlike a shaped native region, this does not composite rounded edge
-        pixels against a temporary white backing surface.
+        The reserved corner color becomes transparent without changing the
+        dropdown controls or leaving white edges around the rounded corners.
         """
         if os.name != "nt":
             return False
@@ -4206,9 +4234,7 @@ class ModernChoicePopup(wx.Frame):
         except Exception:
             pass
         if not active and self.IsShown():
-            # Defer hiding until wx has finished delivering the activation
-            # change. This avoids changing top-level lifetime during the native
-            # event that caused the deactivation.
+            # The popup closes after wxPython finishes handling the loss of focus.
             try:
                 wx.CallAfter(self.Dismiss)
             except Exception:
@@ -5598,12 +5624,10 @@ def _premultiplied_bgra_bytes(image):
 
 
 class _WindowsLayeredTooltipFrame(wx.Frame):
-    """Per-pixel-alpha tooltip that bypasses wx shaped-window composition.
+    """Draws a Windows tooltip with transparent, smoothly rounded edges.
 
-    The complete bubble is rendered into a transparent 32-bit bitmap and sent
-    directly to UpdateLayeredWindow. Curved edge pixels therefore blend with
-    the real Amulet interface underneath rather than a temporary white wx
-    backing surface.
+    UpdateLayeredWindow displays a transparent 32-bit bitmap so the edges
+    blend with the Amulet interface underneath.
     """
 
     _SUPERSAMPLE = 4
@@ -8063,9 +8087,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 pass
         event.Skip()
 
-    # Amulet calls these lifecycle methods outside this module. They are
-    # intentionally retained even though ordinary static call searches do not
-    # show an in-file caller.
+    # Amulet calls these methods when the operation becomes active.
     def bind_events(self):
         """Connects selection handlers when Amulet activates the operation."""
         super().bind_events()
@@ -10002,27 +10024,58 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 return None
             raise
 
-    def _is_valid_support(self, block, cache=None):
-        """
-        Returns True when a block is solid enough to support a floor or wall light.
-        Uses an optional cache so repeated block names are only classified once.
+    def _is_valid_support(self, block, cache=None, face="top", placement_kind="torch"):
+        """Checks whether the chosen light can attach to the requested surface.
+        Saved check results include the block states, surface and light type.
+        This keeps upper slabs, lower slabs and wall attachments separate.
         """
         name = block.base_name
+        key = (block, face, placement_kind)
+        if cache is not None and key in cache:
+            return cache[key]
 
-        if cache is not None and name in cache:
-            return cache[name]
-
-        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS or name in NON_SUPPORT_BLOCKS:
+        if block.namespace != "minecraft" or name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS or name in NON_SUPPORT_BLOCKS:
+            result = False
+        # A hopper can hold a floor torch, but its other faces are not used.
+        elif name == "hopper":
+            result = face == "top" and placement_kind == "torch"
+        # These blocks can hold a hanging lantern but are not treated as full supports.
+        elif name in ("farmland", "grass_path", "dirt_path"):
+            result = face == "bottom" and placement_kind == "lantern"
+        elif name in ("iron_bars", "glass_pane", "stained_glass_pane", "hard_glass_pane", "hard_stained_glass_pane") or name.endswith("_stained_glass_pane"):
+            result = face == "bottom" and placement_kind == "lantern"
+        elif name in FULL_SUPPORT_EXCEPTIONS or name.endswith("_stained_glass"):
+            result = True
+        elif name in LEGACY_DOUBLE_SLABS or ("double" in name.split("_") and name.endswith("_slab")):
+            result = True
+        # A single slab only reaches one full horizontal face of its block space.
+        elif name in LEGACY_SINGLE_SLABS or name.endswith("_slab"):
+            half = self._get_block_property(block, ("vertical_half",))
+            if half not in ("top", "bottom"):
+                top = self._state_bool(self._get_block_property(block, ("top_slot_bit",)))
+                half = None if top is None else ("top" if top else "bottom")
+            result = face == half
+        elif name.endswith("_stairs"):
+            upside_down = self._state_bool(self._get_block_property(block, ("upside_down_bit",)))
+            corner = self._get_block_property(block, ("corner",))
+            result = corner in (None, "none") and upside_down is not None and face == ("top" if upside_down else "bottom")
+        elif name == "fence" or name.endswith("_fence") or name.endswith("_wall"):
+            result = face == "top" and placement_kind == "torch"
+        # Vertical chains can hold hanging lanterns; horizontal chains cannot.
+        elif name == "chain" or name.endswith("_chain"):
+            result = placement_kind == "lantern" and face == "bottom" and self._get_block_property(block, ("pillar_axis",)) == "y"
+        elif (
+            name.endswith(("_head", "_skull", "_shelf", "_statue", "_grate", "_bars", "_rod", "_cushion"))
+            or name == "coral" or ("coral" in name and not name.endswith("_block"))
+            or name.startswith("element_") or name.startswith("deprecated_")
+            or name in ("cushion", "iron_bars", "snow_layer")
+        ):
             result = False
         else:
-            result = True
-            for bad in NON_SOLID_KEYWORDS:
-                if bad in name:
-                    result = False
-                    break
+            result = not any(bad in name for bad in NON_SOLID_KEYWORDS)
 
         if cache is not None:
-            cache[name] = result
+            cache[key] = result
         return result
 
     def _is_firefly_support(self, block):
@@ -10032,23 +10085,36 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return block.namespace == "minecraft" and block.base_name in FIREFLY_SUPPORT_BLOCKS
 
     def _is_replaceable_target(self, block, cache=None):
-        """
-        Returns True if the current block is a safe plant-like block
-        that may be replaced when the option is enabled.
+        """Checks whether the block is air or an approved plant.
+        Older tall plants also need a recognized plant type and half. Custom
+        blocks with similar names are not treated as Minecraft plants.
         """
         name = block.base_name
+        key = block if name == "double_plant" else block.namespaced_name
+        if cache is not None and key in cache:
+            return cache[key]
 
-        if cache is not None and name in cache:
-            return cache[name]
-
-        if name in AIR:
-            result = True
+        if block.namespace != "minecraft":
+            result = False
+        elif name == "double_plant":
+            result = (
+                self._get_block_property(block, ("double_plant_type",)) in LEGACY_DOUBLE_PLANT_TYPES
+                and self._state_bool(self._get_block_property(block, ("upper_block_bit",))) is not None
+            )
         else:
-            result = name in REPLACEABLE_TARGET_BLOCKS
+            result = name in AIR or name in REPLACEABLE_TARGET_BLOCKS
 
         if cache is not None:
-            cache[name] = result
+            cache[key] = result
         return result
+
+    def _supports_plant_above(self, x, y, z, dim, plat, ver, block, dimension_limits):
+        """Checks whether replacing this stem would leave another part of its plant without support."""
+        dependents = COLUMN_PLANT_DEPENDENTS.get(block.base_name)
+        if dependents is None or block.namespace != "minecraft":
+            return False
+        above = self._get_block_if_available(x, y + 1, z, dim, plat, ver, dimension_limits)
+        return above is not None and above.namespace == "minecraft" and above.base_name in dependents
 
     def _connected_plant_partner(
         self,
@@ -10110,6 +10176,13 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 continue
             if partner_block.namespaced_name != block.namespaced_name:
                 continue
+            if block.base_name == "double_plant":
+                if self._get_block_property(partner_block, ("double_plant_type",)) != self._get_block_property(block, ("double_plant_type",)):
+                    # A mismatched older plant record is left alone rather than deleting the wrong half.
+                    partner_upper = self._state_bool(self._get_block_property(partner_block, ("upper_block_bit",)))
+                    if partner_upper is not None and partner_upper != upper_value:
+                        return False, None
+                    continue
             if block.base_name == "seagrass":
                 if self._get_block_property(partner_block, ("sea_grass_type",)) != expected_grass_type:
                     continue
@@ -10117,12 +10190,15 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 partner_upper = self._state_bool(self._get_block_property(partner_block, ("upper_block_bit",)))
                 if partner_upper is None or partner_upper == upper_value:
                     continue
+            elif half is not None:
+                partner_half = self._get_block_property(partner_block, ("half",))
+                if (half_text in ("upper", "top") and partner_half not in ("lower", "bottom")) or (half_text in ("lower", "bottom") and partner_half not in ("upper", "top")):
+                    continue
             if not self._position_in_boxes(partner_pos, selection_boxes):
                 return False, None
             return True, partner_pos
 
-        # An already-orphaned half is safe to replace because no connected
-        # selected or unselected partner remains to clean up.
+        # A plant half without a matching partner can be replaced on its own.
         return True, None
 
     def _clear_connected_plant_half(
@@ -10361,7 +10437,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
     def _get_selection_kind(self, choice):
         """
-        Returns a simple placement kind so the hot path does less string checking.
+        Groups the light types so the placement loop needs fewer name checks.
         """
         if choice == "Firefly Bush":
             return "firefly"
@@ -10436,7 +10512,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         # A missing floor does not prevent a wall or ceiling attachment.
         # Floor placement for torch-like or lantern-like blocks.
-        if below is not None and self._is_valid_support(below, support_cache):
+        if below is not None and self._is_valid_support(below, support_cache, "top", placement_kind):
             if placement_kind == "torch" and allow_floor_torches:
                 return self._torch_block("top", base_block.base_name)
 
@@ -10459,7 +10535,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 if side_block is None:
                     continue
 
-                if self._is_valid_support(side_block, support_cache):
+                if self._is_valid_support(side_block, support_cache, "side", placement_kind):
                     return self._torch_block(facing, base_block.base_name)
 
         # Ceiling lanterns only.
@@ -10468,7 +10544,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 x, y + 1, z, dim, plat, ver, dimension_limits
             )
 
-            if above is not None and self._is_valid_support(above, support_cache):
+            if above is not None and self._is_valid_support(above, support_cache, "bottom", placement_kind):
                 return Block("minecraft", base_block.base_name, {"hanging": TAG_Byte(1)})
 
         return None
@@ -10589,8 +10665,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             _show_dark_message("No selection!", "Error", wx.OK, self)
             return
 
-        # Snapshot the selection itself so changing it while the worker is
-        # running cannot alter this operation midway through.
+        # The operation keeps a copy of the selection so later selection changes
+        # do not affect its work.
         selection_box_tuples = tuple(
             self._normalize_box_tuple(box)
             for box in sel.selection_boxes
@@ -10618,7 +10694,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         restrict_to_air = bool(self.air_only.GetValue())
         replace_plants = bool(self.replace_plants_cb.GetValue())
 
-        # Snapshot every placement option before the worker operation begins.
+        # The placement options are saved before the operation starts.
         allow_floor_torches = bool(self.allow_floor_torches.GetValue())
         allow_wall_torches = bool(self.allow_walls.GetValue())
         allow_floor_lanterns = bool(self.allow_floor_lanterns.GetValue())
@@ -10711,6 +10787,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 "plants_replaced": 0,
                 "connected_plant_halves_removed": 0,
                 "connected_plant_boundary_skips": 0,
+                "plant_stem_skips": 0,
                 "unavailable_selection_chunks": 0,
                 "unavailable_selected_positions": 0,
                 "placed_sources_added": 0,
@@ -10929,8 +11006,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 replace_cache = {}
                 chunk_availability = {}
 
-                # Spacing stores only placed lights. Memory therefore grows
-                # with placements instead of excluded coordinate volume.
+                # Spacing records placed lights, not every position that was skipped.
+                # This reduces memory use in large selections.
                 placed_columns = {}
                 placed_spacing_buckets = {}
                 spacing_bucket_size = max(1, spacing_value)
@@ -11010,6 +11087,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                             )
                             connected_partner = None
                             if replaceable_current:
+                                # Replacing a lower stem could cause the plant above it to break in Minecraft.
+                                if self._supports_plant_above(
+                                    x, y, z, dim, plat, ver, current_block, dimension_limits
+                                ):
+                                    counters["plant_stem_skips"] += 1
+                                    continue
                                 (
                                     connected_replacement_safe,
                                     connected_partner,
@@ -11256,6 +11339,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         (
                             "Connected plants crossing selection skipped",
                             f"{counters['connected_plant_boundary_skips']:,}",
+                        ),
+                        (
+                            "Plant stems supporting another plant skipped",
+                            f"{counters['plant_stem_skips']:,}",
                         ),
                         ("Changed chunks", f"{len(changed_chunks):,}"),
                         (

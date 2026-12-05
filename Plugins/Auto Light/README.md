@@ -116,7 +116,9 @@ Additional controls appear when relevant:
 * **Only place on air**
 * **Replace plants / grass with lights**
 
-When plant replacement is enabled, Auto Light only replaces plants on its approved list, rather than clearing every kind of plant. Crops and other useful or unfamiliar plants are not automatically considered safe to replace. Tall seagrass and other supported two-block plants are left alone when only one half is selected.
+Torches and lanterns check the surface they will attach to. For example, a torch can stand on an upper slab, but not on a lower slab. Lanterns can hang from vertical chains. Some partial or unusual blocks are skipped when their support is uncertain.
+
+When plant replacement is enabled, Auto Light only replaces plants on its approved list, including short grass, dry grass, flowers, and older two-block plants. Most crops, saplings, and unfamiliar plants are left alone. Tall seagrass and other supported two-block plants are left alone when only one half is selected. Auto Light leaves lower cactus, bamboo, kelp, and big dripleaf stems alone when another part of the plant is above them. Replacing an approved underwater plant can also remove the water in that block.
 
 ## Settings and Reports
 
