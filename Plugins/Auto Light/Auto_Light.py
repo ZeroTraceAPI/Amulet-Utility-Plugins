@@ -324,18 +324,11 @@ FULL_BLOCK_CHOICES = {
     *COPPER_BULB_CHOICES,
 }
 
-FIREFLY_SUPPORT_KEYWORDS = (
-    "grass_block",
-    "dirt",
-    "coarse_dirt",
-    "rooted_dirt",
-    "podzol",
-    "mycelium",
-    "moss_block",
-    "mud",
-    "packed_mud",
-    "grass_path",
-)
+FIREFLY_SUPPORT_BLOCKS = {
+    "grass", "grass_block", "dirt", "coarse_dirt", "rooted_dirt", "dirt_with_roots",
+    "podzol", "mycelium", "farmland", "mud", "muddy_mangrove_roots", "moss_block",
+    "pale_moss_block",
+}
 
 NON_SOLID_KEYWORDS = (
 
@@ -365,11 +358,11 @@ NON_SOLID_KEYWORDS = (
 
 REPLACEABLE_TARGET_BLOCKS = {
 
-    "short_grass", "tall_grass",
+    "short_grass", "tall_grass", "tallgrass",
     "short_dry_grass", "tall_dry_grass",
     "fern", "large_fern",
 
-    "dandelion", "golden_dandelion",
+    "dandelion", "golden_dandelion", "yellow_flower", "red_flower",
     "poppy", "blue_orchid", "allium", "azure_bluet",
     "red_tulip", "orange_tulip", "white_tulip", "pink_tulip",
     "oxeye_daisy", "cornflower", "lily_of_the_valley",
@@ -378,7 +371,7 @@ REPLACEABLE_TARGET_BLOCKS = {
 
     "sunflower", "lilac", "rose_bush", "peony",
 
-    "bush", "firefly_bush", "sweet_berry_bush",
+    "bush", "red_shrub", "firefly_bush", "sweet_berry_bush",
     "azalea", "flowering_azalea",
 
     "crimson_fungus", "warped_fungus",
@@ -401,6 +394,12 @@ REPLACEABLE_TARGET_BLOCKS = {
     "pink_petals", "spore_blossom",
     "moss_carpet", "pale_moss_carpet",
     "leaf_litter", "wildflowers",
+}
+
+NON_SUPPORT_BLOCKS = {
+    "double_plant", "snow_layer", "wheat", "carrots", "potatoes", "beetroot",
+    "beetroots", "melon_stem", "pumpkin_stem", "attached_melon_stem", "attached_pumpkin_stem",
+    "cocoa", "nether_wart", "pointed_dripstone", "shelf_mushroom",
 }
 
 DOUBLE_HEIGHT_PLANTS = {
@@ -8946,6 +8945,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             )
         return columns
 
+    def _dimension_limits(self, dim):
+        minimum, maximum = self.world.bounds(dim).bounds
+        return (*minimum, *maximum)
+
     def _build_light_index(
         self,
         selection_boxes,
@@ -8956,6 +8959,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         vertical_radius,
         treat_inactive_as_lit,
     ):
+        limit_x0, limit_y0, limit_z0, limit_x1, limit_y1, limit_z1 = self._dimension_limits(dim)
         expanded_boxes = []
         for raw_box in selection_boxes:
             min_x, max_x, min_y, max_y, min_z, max_z = (
@@ -8963,12 +8967,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             )
             expanded_boxes.append(
                 (
-                    min_x - horizontal_radius,
-                    max_x + horizontal_radius,
-                    min_y - vertical_radius,
-                    max_y + vertical_radius,
-                    min_z - horizontal_radius,
-                    max_z + horizontal_radius,
+                    max(min_x - horizontal_radius, limit_x0),
+                    min(max_x + horizontal_radius, limit_x1),
+                    max(min_y - vertical_radius, limit_y0),
+                    min(max_y + vertical_radius, limit_y1),
+                    max(min_z - horizontal_radius, limit_z0),
+                    min(max_z + horizontal_radius, limit_z1),
                 )
             )
 
@@ -9060,6 +9064,18 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         )
         stats["sources_included"] = len(light_index)
         return light_index, stats
+
+    def _remove_existing_light(self, light_index, light_buckets, x, y, z):
+        position = (x, y, z)
+        if light_index.pop(position, None) is None or light_buckets is None:
+            return
+        key = self._light_bucket_key(x, y, z)
+        sources = light_buckets.get(key, ())
+        remaining = [source for source in sources if source[:3] != position or source[4]]
+        if remaining:
+            light_buckets[key] = remaining
+        else:
+            light_buckets.pop(key, None)
 
     @staticmethod
     def _has_legacy_nearby_light(
@@ -9171,7 +9187,13 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     def _is_missing_chunk_error(exc):
         return exc.__class__.__name__ == "ChunkDoesNotExist"
 
-    def _get_block_if_available(self, x, y, z, dim, plat, ver):
+    def _get_block_if_available(self, x, y, z, dim, plat, ver, dimension_limits=None):
+        if dimension_limits is None:
+            dimension_limits = self._dimension_limits(dim)
+        x0, y0, z0, x1, y1, z1 = dimension_limits
+        if not (x0 <= x < x1 and y0 <= y < y1 and z0 <= z < z1):
+            return None
+
         cx, cz = block_coords_to_chunk_coords(x, z)
         if not self.world.has_chunk(cx, cz, dim):
             return None
@@ -9192,7 +9214,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if cache is not None and name in cache:
             return cache[name]
 
-        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS:
+        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS or name in NON_SUPPORT_BLOCKS:
             result = False
         else:
             result = True
@@ -9206,15 +9228,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return result
 
     def _is_firefly_support(self, block):
-        name = block.base_name
-        if name in AIR:
-            return False
-
-        for key in FIREFLY_SUPPORT_KEYWORDS:
-            if key in name:
-                return True
-
-        return False
+        return block.namespace == "minecraft" and block.base_name in FIREFLY_SUPPORT_BLOCKS
 
     def _is_replaceable_target(self, block, cache=None):
         name = block.base_name
@@ -9242,10 +9256,18 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         block,
         selection_boxes,
     ):
-        if block.base_name not in DOUBLE_HEIGHT_PLANTS:
+        if block.base_name == "seagrass":
+            grass_type = self._get_block_property(block, ("sea_grass_type",))
+            if grass_type not in ("double_top", "double_bot"):
+                return True, None
+            candidates = [(x, y - 1 if grass_type == "double_top" else y + 1, z)]
+            expected_grass_type = "double_bot" if grass_type == "double_top" else "double_top"
+        elif block.base_name not in DOUBLE_HEIGHT_PLANTS:
             return True, None
+        else:
+            candidates = [(x, y + 1, z), (x, y - 1, z)]
+            expected_grass_type = None
 
-        candidates = [(x, y + 1, z), (x, y - 1, z)]
         upper_value = self._state_bool(
             self._get_block_property(block, ("upper_block_bit",))
         )
@@ -9274,8 +9296,15 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             )
             if partner_block is None:
                 continue
-            if partner_block.base_name != block.base_name:
+            if partner_block.namespaced_name != block.namespaced_name:
                 continue
+            if block.base_name == "seagrass":
+                if self._get_block_property(partner_block, ("sea_grass_type",)) != expected_grass_type:
+                    continue
+            elif upper_value is not None:
+                partner_upper = self._state_bool(self._get_block_property(partner_block, ("upper_block_bit",)))
+                if partner_upper is None or partner_upper == upper_value:
+                    continue
             if not self._position_in_boxes(partner_pos, selection_boxes):
                 return False, None
             return True, partner_pos
@@ -9443,11 +9472,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return Block("minecraft", base_name)
 
         if choice == "Firefly Bush":
-            return Block(
-                "minecraft",
-                "firefly_bush",
-                {"plant_type": TAG_String("firefly_bush")}
-            )
+            return Block("minecraft", "firefly_bush")
 
         if choice in COPPER_BULB_MAP:
             base_name = COPPER_BULB_MAP[choice]
@@ -9466,6 +9491,31 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         selection_name = choice or "<no selection>"
         raise ValueError(f"Unsupported light type: {selection_name}")
+
+    def _validate_selected_light(self, base_block, placement_kind, plat, ver):
+        name = base_block.base_name
+        try:
+            translator = self.world.translation_manager.get_version(plat, ver).block
+            specification = translator.get_specification(base_block.namespace, name)
+            if placement_kind == "torch":
+                variants = [self._torch_block(direction, name) for direction in ("top", "east", "west", "north", "south")]
+            elif placement_kind == "lantern":
+                variants = [Block(base_block.namespace, name, {"hanging": TAG_Byte(value)}) for value in (0, 1)]
+            else:
+                variants = [base_block]
+            for variant in variants:
+                universal, entity, _ = translator.to_universal(variant)
+                restored, restored_entity, _ = translator.from_universal(universal)
+                if entity is not None or restored_entity is not None or restored.namespaced_name != variant.namespaced_name:
+                    raise ValueError("The selected light changed during block translation.")
+                for key, value in variant.properties.items():
+                    if key not in specification.get("properties", {}) or restored.properties.get(key) != value:
+                        raise ValueError("The selected light state changed during block translation.")
+        except Exception as exc:
+            raise ValueError(
+                f"{name.replace('_', ' ').title()} is not supported by Amulet for this world version. "
+                "Choose another light type. No world changes were made."
+            ) from exc
 
     def _get_selection_kind(self, choice):
         if choice == "Firefly Bush":
@@ -9496,26 +9546,29 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         allow_floor_lanterns,
         allow_ceiling_lanterns,
         support_cache=None,
-        replace_cache=None
+        replace_cache=None,
+        dimension_limits=None,
     ):
 
         if placement_kind == "full":
             return base_block
 
+        if dimension_limits is None:
+            dimension_limits = self._dimension_limits(dim)
         below = self._get_block_if_available(
-            x, y - 1, z, dim, plat, ver
+            x, y - 1, z, dim, plat, ver, dimension_limits
         )
-        if below is None:
-            return None
 
-        if below.base_name in UNSTACKABLE_LIGHT_BASES or (
-            below.base_name in {"cauldron", "light_block"}
-            and self._estimate_light_strength(below) > 0
+        if below is not None and (
+            below.base_name in UNSTACKABLE_LIGHT_BASES or (
+                below.base_name in {"cauldron", "light_block"}
+                and self._estimate_light_strength(below) > 0
+            )
         ):
             return None
 
         if placement_kind == "firefly":
-            if not self._is_firefly_support(below):
+            if below is None or not self._is_firefly_support(below):
                 return None
 
             if current_block.base_name in AIR:
@@ -9526,7 +9579,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
             return None
 
-        if self._is_valid_support(below, support_cache):
+        if below is not None and self._is_valid_support(below, support_cache):
             if placement_kind == "torch" and allow_floor_torches:
                 return self._torch_block("top", base_block.base_name)
 
@@ -9543,7 +9596,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
             for (dx, dz), facing in directions.items():
                 side_block = self._get_block_if_available(
-                    x + dx, y, z + dz, dim, plat, ver
+                    x + dx, y, z + dz, dim, plat, ver, dimension_limits
                 )
                 if side_block is None:
                     continue
@@ -9553,7 +9606,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         if placement_kind == "lantern" and allow_ceiling_lanterns:
             above = self._get_block_if_available(
-                x, y + 1, z, dim, plat, ver
+                x, y + 1, z, dim, plat, ver, dimension_limits
             )
 
             if above is not None and self._is_valid_support(above, support_cache):
@@ -9705,6 +9758,20 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         try:
             base_block = self._get_selected_block()
             placement_kind = self._get_selection_kind(choice)
+            self._validate_selected_light(base_block, placement_kind, plat, ver)
+            dimension_limits = self._dimension_limits(dim)
+            x0, y0, z0, x1, y1, z1 = dimension_limits
+            for box in selection_box_tuples:
+                if self._box_volume(box) and not (
+                    x0 <= box[0] <= box[1] <= x1
+                    and y0 <= box[2] <= box[3] <= y1
+                    and z0 <= box[4] <= box[5] <= z1
+                ):
+                    raise ValueError(
+                        "The selection extends outside this dimension's build limits. "
+                        f"Valid Y levels: {y0} to {y1 - 1}. "
+                        "Adjust the selection and try again. No world changes were made."
+                    )
         except ValueError as exc:
             self._log("Auto Light Report")
             self._log(f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
@@ -10102,6 +10169,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 allow_ceiling_lanterns,
                                 support_cache,
                                 replace_cache,
+                                dimension_limits,
                             )
                             if not place:
                                 counters["no_valid_placement"] += 1
@@ -10183,6 +10251,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 None,
                             )
                             placed += 1
+                            self._remove_existing_light(light_index, light_buckets, x, y, z)
 
                             if use_smart_coverage:
                                 placed_strength = self._estimate_light_strength(

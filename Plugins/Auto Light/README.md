@@ -74,6 +74,8 @@ Supported light types:
 
 Copper lanterns and bulbs can optionally use waxed variants. Copper bulbs can also be placed in their lit state.
 
+Some lights are unavailable in older worlds. If Amulet cannot place the selected light correctly in your world version, Auto Light stops before making any changes.
+
 ## Detection Modes
 
 ### Legacy Light Radius
@@ -86,7 +88,7 @@ This remains the default mode and is useful when a predictable fixed-distance ru
 
 Calculated coverage estimates how light from recognized Minecraft Bedrock Edition light sources gets weaker with distance in open space. Stronger sources cover farther than weaker sources, supported active and inactive states are considered, and lights placed during the current operation contribute to later placement decisions.
 
-The strongest nearby source is used. Light values are not added together.
+The strongest nearby source is used. Light values are not added together. When Auto Light replaces an existing light, it no longer uses the old light for later placement decisions.
 
 Calculated coverage is an estimate, not a full Minecraft lighting simulation. It does not currently account for walls, slabs, stairs, or other blocks that reduce or block light. Use Legacy Light Radius when fixed and fully predictable spacing is more important than estimates based on brightness.
 
@@ -114,7 +116,7 @@ Additional controls appear when relevant:
 * **Only place on air**
 * **Replace plants / grass with lights**
 
-When plant replacement is enabled, Auto Light only replaces plants on its approved list, rather than clearing every kind of plant. Crops and other useful or unfamiliar plants are not automatically considered safe to replace.
+When plant replacement is enabled, Auto Light only replaces plants on its approved list, rather than clearing every kind of plant. Crops and other useful or unfamiliar plants are not automatically considered safe to replace. Tall seagrass and other supported two-block plants are left alone when only one half is selected.
 
 ## Settings and Reports
 
@@ -142,6 +144,7 @@ Use **Save Report** to save the latest report as a text file (UTF-8).
 * Auto Light is designed for Minecraft Bedrock Edition worlds.
 * Calculated coverage estimates recognized block light and should not be treated as an exact copy of Minecraft's complete lighting engine.
 * Unavailable selection or neighboring chunks are skipped safely and reported instead of stopping the entire operation.
+* If any part of your selection extends outside the build limits of the dimension, Auto Light stops before making changes. Light detection and support checks also stay within those limits.
 * When selection boxes overlap, the same block positions are not processed repeatedly.
 * Large selections may take time depending on world data, settings, and system performance.
 * Review the result in Amulet and keep the backup until you are satisfied with the changes.
