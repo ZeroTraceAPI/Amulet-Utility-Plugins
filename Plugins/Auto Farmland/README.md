@@ -1,21 +1,21 @@
 # Auto Farmland
 
-Auto Farmland is an Amulet Map Editor operation plugin for converting exposed terrain into farmland, planting crops, and planning safe irrigation across selected Minecraft Bedrock Edition world regions.
+Auto Farmland is an Amulet Map Editor operation plugin for turning exposed terrain into farmland, planting crops, and adding water safely in selected areas of Minecraft Bedrock Edition worlds.
 
 ## Main Features
 
-* Replaces eligible exposed grass blocks with farmland or creates a raised farmland layer above retained terrain.
+* Replaces suitable exposed grass blocks with farmland or adds a raised layer of farmland without removing the terrain underneath.
 * Supports farmland-only operations, one crop, alternating crop rows, assorted crops, and melon or pumpkin stem layouts.
-* Supports fixed growth states and deterministic random growth ranges.
-* Resolves automatic row direction separately for each selection box.
+* Supports a fixed crop growth stage or a repeatable random range of growth stages.
+* Chooses the automatic row direction separately for each selection box.
 * Detects existing water before planning new irrigation.
 * Adds open water or waterlogged upper-slab covers when safe positions are available.
 * Includes 100 selectable upper-slab types, including sulfur, cinnabar, poplar, wool and concrete variants. Available materials depend on the world version.
-* Protects block entities, productive plants, unsupported surfaces, and unfamiliar obstructions.
-* Validates the completed plan before writing and applies it as one undoable Amulet operation.
+* Protects blocks with stored data, such as chests, as well as crops and other useful plants, unsuitable surfaces, and unfamiliar obstacles.
+* Checks the completed farm plan before changing blocks. The changes can be undone as one Amulet operation.
 * Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
-* Includes optional crop and slab selectors using Amulet's cached Minecraft textures, with text-only fallback.
-* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and visual-selector preference.
+* Includes optional crop and slab selectors using Minecraft textures saved by Amulet. If the textures are unavailable, the selectors show text instead.
+* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and whether the visual selectors are enabled.
 * Saves settings automatically and includes a built-in operation report.
 
 ## Installation
@@ -32,20 +32,20 @@ Auto Farmland is an Amulet Map Editor operation plugin for converting exposed te
 
 ## Commented and Uncommented Files
 
-Some releases provide two versions of the plugin source:
+Some releases include two versions of the same plugin:
 
-* **Uncommented:** Recommended for normal use in Amulet. It contains the same plugin logic in a smaller, cleaner file with all comments and docstrings removed.
-* **Commented:** Intended for people who want to read, study, review, modify, or navigate the code more easily. It includes explanatory comments and docstrings, so the file is larger.
+* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
+* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
 
-Both versions work in Amulet and are intended to behave the same. Python ignores comments after reading the source, so the practical loading-speed difference is normally very small. The uncommented version mainly provides a smaller and cleaner normal-use file, while the commented version provides better code documentation.
+Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
 
-Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
+Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
 
 ## Basic Use
 
 1. Create a backup of the world before making any changes in case you change your mind.
 2. Open a Minecraft Bedrock Edition world in Amulet.
-3. Open **Auto Farmland** from the Operations tab. Its floating window opens automatically, and the compact launcher remains available for focusing or reopening it.
+3. Open **Auto Farmland** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
 4. Select the terrain and enough vertical space for the intended farmland and crops.
 5. Choose the farmland placement mode and crop layout.
 6. Configure growth, row direction, stem spacing, and irrigation.
@@ -58,7 +58,7 @@ Install only one version at a time. Installing both can create duplicate operati
 
 When **Replace grass blocks with farmland** is enabled, eligible exposed grass blocks become farmland at their current position. Existing farmland can also remain part of the plan.
 
-The plugin does not continue downward to buried grass when the top exposed block is ineligible. Each selected horizontal column uses its highest safe exposed candidate.
+The plugin does not dig down to buried grass if the top exposed block is unsuitable. It uses the highest safe exposed block in each selected column.
 
 ### Raised Farmland
 
@@ -66,16 +66,16 @@ When grass replacement is disabled, the original support block remains and farml
 
 Raised mode supports:
 
-* **Natural terrain only**, for a conservative list of natural-looking full supports.
-* **Any safe full block**, which allows more full blocks while still rejecting partial, fluid, interactive, plant-like, and block-entity supports.
+* **Natural terrain only**, which uses an approved list of full blocks that look like natural terrain.
+* **Any safe full block**, which allows more full blocks while still rejecting partial blocks, liquids, plants, interactive blocks, and blocks with stored data.
 
 **Skip isolated raised farmland** can prevent scattered single farmland blocks from appearing across rough terrain.
 
 ### Decorative Plants
 
-**Replace decorative plants above targets** allows a narrow approved list of grass, ferns, flowers, fungi, moss carpets, and similar decoration to be removed when required.
+**Replace decorative plants above targets** allows grass, ferns, flowers, mushrooms and other fungi, moss carpets, and similar decorations on the approved list to be removed when needed.
 
-Existing crops, saplings, berry bushes, cactus, bamboo, productive vines, unfamiliar plants, and other protected blocks are not cleared automatically. Supported paired plants are removed together only when the connected form passes the safety checks.
+Existing crops, saplings, berry bushes, cactus, bamboo, productive vines, unfamiliar plants, and other protected blocks are not cleared automatically. Both halves of supported two-block plants are removed together only when it is safe to remove the entire plant.
 
 ## Crop Layouts
 
@@ -92,8 +92,8 @@ Plants Wheat, Carrots, Potatoes, or Beetroot across all eligible farmland.
 Alternates the selected standard crops by row.
 
 * **Automatic** chooses the longer horizontal axis separately for each selection box.
-* **Along X** or **Along Z** applies one explicit direction and alignment across the selected area.
-* Earlier selection boxes keep ownership of overlapping columns so later boxes do not rewrite their row pattern.
+* **Along X** or **Along Z** uses the chosen direction and row alignment across the selected area.
+* When selections overlap, the earlier selection sets the row pattern in the shared columns.
 
 ### Assorted Crops
 
@@ -103,14 +103,14 @@ Distributes the selected standard crops using the saved pattern seed. The same s
 
 Creates dedicated stem rows with neighboring fruit lanes. **Blocks skipped between stems** controls stem spacing from 0 through 2 blocks.
 
-The planner reserves fruit positions and skips stems that do not have a safe neighboring fruit lane. Raised mode may retain farmland under reserved lanes, while replace mode avoids converting grass used only as fruit space.
+The plugin leaves space for melons and pumpkins to grow and skips stems without a safe space next to them. Raised mode may keep farmland under the fruit rows, while replace mode leaves grass used only for fruit unchanged.
 
 ## Growth Settings
 
 Standard crops support:
 
 * **Fixed growth state**, from state 0 through 7.
-* **Random growth range**, using deterministic values between the selected minimum and maximum.
+* **Random growth range**, choosing repeatable random values between the selected minimum and maximum.
 
 The pattern seed controls assorted crop choices and randomized growth. The same seed and coordinates produce the same result, which makes layouts repeatable.
 
@@ -120,14 +120,14 @@ Stem layouts use the selected fixed growth state.
 
 Auto Farmland checks for existing water within normal farmland hydration range before adding new sources.
 
-When **Add water sources where safely needed** is enabled, the planner selects safe source positions that cover the most remaining farmland. Water is not forced into positions that fail the surrounding-support checks or conflict with reserved fruit lanes.
+When **Add water sources where safely needed** is enabled, the plugin chooses safe positions that supply water to the most farmland still needing it. It does not force water into places without suitable surrounding blocks or into space reserved for fruit.
 
 New water can be placed as:
 
 * **Open Water**
 * **Waterlogged Upper Slab**
 
-Waterlogged covers use upper-half slabs with source water stored as an Amulet extra block layer. If a selected slab cannot be represented in the world version, Auto Farmland reports the unsupported material before writing the farm.
+Waterlogged covers use upper-half slabs with source water stored in the same block position. If a selected slab is needed for new covered irrigation but is not supported by the world version, Auto Farmland reports the problem before changing any blocks.
 
 Initial farmland moisture can be set to:
 
@@ -144,13 +144,13 @@ Auto Farmland plans first and writes afterward. Before applying the farm, it che
 The plugin also:
 
 * Requires farmland and crop positions to remain inside the selected height.
-* Protects block entities and unsupported top blocks.
-* Reads nearby boundary context without writing outside the selected farm.
+* Protects blocks with stored data and unsuitable top blocks.
+* Checks nearby blocks at the edges of the selection without changing blocks outside the selected farm.
 * Skips unavailable chunks safely.
-* Prevents later overlapping selection boxes from changing earlier layout ownership.
+* Keeps the earlier layout when selection boxes overlap.
 * Applies the completed farm as one undoable Amulet operation.
 
-If the selection is too short, obstructed, disconnected, or unsuitable for the chosen mode, some columns may be skipped and explained in the report.
+If the selection is too short, blocked, disconnected, or unsuitable for the chosen mode, some columns may be skipped. The report explains why.
 
 ## Settings and Reports
 
@@ -172,14 +172,14 @@ The built-in report includes:
 * Planning and write timing
 * Warnings and validation results
 
-Use **Save Report** to save the latest report as a UTF-8 text file.
+Use **Save Report** to save the latest report as a text file (UTF-8).
 
 ## Things to Consider
 
 * Auto Farmland is designed for Minecraft Bedrock Edition worlds.
 * Automatic row direction may differ between separate selection boxes by design.
-* Existing hydration is reused when possible, but safe placement rules can leave some farmland without newly added water.
-* Waterlogged slab covers depend on Minecraft Bedrock Edition extra-block data being preserved correctly by the target world and Amulet version.
+* Existing water sources are used when possible, but safe placement rules can leave some farmland without newly added water.
+* Waterlogged slab covers depend on the world and Amulet version correctly saving both the slab and the water in the same position.
 * Large or irregular selections may require more planning time.
 * Keep the backup until you are satisfied with the changes, even though the operation supports Amulet undo.
 

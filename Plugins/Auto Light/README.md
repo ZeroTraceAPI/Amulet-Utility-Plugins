@@ -5,16 +5,16 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 ## Main Features
 
 * Places torches, lanterns, copper lights, sea lanterns, or firefly bushes.
-* Supports fixed-distance detection through Legacy Light Radius.
-* Supports optional calculated coverage based on recognized Minecraft Bedrock Edition light-source strength and saved block state.
+* Can detect existing lights within a fixed distance using Legacy Light Radius.
+* Can estimate how far recognized Minecraft Bedrock Edition light sources reach, based on their brightness and saved state.
 * Includes spread placement and regular row / grid spacing.
 * Supports floor, wall, and ceiling attachment rules where appropriate.
 * Can replace approved grass, flowers, and other small decorative plants at placement positions.
 * Handles connected plant halves so supported tall plants are not left incomplete or floating.
 * Keeps block selection available while the floating window is open.
 * Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
-* Includes an optional visual light-source selector using Amulet's cached Minecraft textures, with text-only fallback.
-* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and visual-selector preference.
+* Includes an optional visual light-source selector using Minecraft textures saved by Amulet. If the textures are unavailable, the selector shows text instead.
+* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and whether the visual selector is enabled.
 * Saves settings automatically and includes local settings-management tools.
 * Includes a built-in operation report with warnings, timing, and placement details.
 
@@ -32,20 +32,20 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 
 ## Commented and Uncommented Files
 
-Some releases provide two versions of the plugin source:
+Some releases include two versions of the same plugin:
 
-* **Uncommented:** Recommended for normal use in Amulet. It contains the same plugin logic in a smaller, cleaner file with all comments and docstrings removed.
-* **Commented:** Intended for people who want to read, study, review, modify, or navigate the code more easily. It includes explanatory comments and docstrings, so the file is larger.
+* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
+* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
 
-Both versions work in Amulet and are intended to behave the same. Python ignores comments after reading the source, so the practical loading-speed difference is normally very small. The uncommented version mainly provides a smaller and cleaner normal-use file, while the commented version provides better code documentation.
+Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
 
-Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
+Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
 
 ## Basic Use
 
 1. Create a backup of the world before making any changes in case you change your mind.
 2. Open a Minecraft Bedrock Edition world in Amulet.
-3. Open **Auto Light** from the Operations tab. Its floating window opens automatically, and the compact launcher remains available for focusing or reopening it.
+3. Open **Auto Light** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
 4. Select the area that should be checked.
 5. Choose a light type and detection mode.
 6. Adjust spacing and the placement options shown for that light type.
@@ -84,17 +84,17 @@ This remains the default mode and is useful when a predictable fixed-distance ru
 
 ### Calculated Light Coverage
 
-Calculated coverage estimates open-space block-light decay from recognized Minecraft Bedrock Edition light sources. Stronger sources cover farther than weaker sources, supported active and inactive states are considered, and lights placed during the current operation contribute to later placement decisions.
+Calculated coverage estimates how light from recognized Minecraft Bedrock Edition light sources gets weaker with distance in open space. Stronger sources cover farther than weaker sources, supported active and inactive states are considered, and lights placed during the current operation contribute to later placement decisions.
 
 The strongest nearby source is used. Light values are not added together.
 
-Calculated coverage is an estimate, not a full Minecraft lighting simulation. It does not currently model walls, block opacity, slabs, stairs, or other light-blocking geometry. Use Legacy Light Radius when fixed and fully predictable spacing is more important than brightness-aware estimates.
+Calculated coverage is an estimate, not a full Minecraft lighting simulation. It does not currently account for walls, slabs, stairs, or other blocks that reduce or block light. Use Legacy Light Radius when fixed and fully predictable spacing is more important than estimates based on brightness.
 
 ### Inactive Light Sources
 
-**Treat inactive light sources as lit** is enabled by default. This helps prevent permanent lights from being placed next to lamps, bulbs, campfires, furnaces, candles, and other conditional sources that may be activated later.
+**Treat inactive light sources as lit** is enabled by default. This helps prevent permanent lights from being placed next to lamps, bulbs, campfires, furnaces, candles, and other light sources that may be turned on later.
 
-Disable it to use the current supported in-world state of those sources instead.
+Turn it off to use the current saved state of supported light sources instead.
 
 ## Placement and Spacing
 
@@ -114,7 +114,7 @@ Additional controls appear when relevant:
 * **Only place on air**
 * **Replace plants / grass with lights**
 
-When plant replacement is enabled, Auto Light uses a conservative approved list rather than clearing every plant-like block. Existing productive or unfamiliar plants are not treated as safe replacement targets automatically.
+When plant replacement is enabled, Auto Light only replaces plants on its approved list, rather than clearing every kind of plant. Crops and other useful or unfamiliar plants are not automatically considered safe to replace.
 
 ## Settings and Reports
 
@@ -124,7 +124,7 @@ Settings are saved automatically to:
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Auto Light.config
 ```
 
-**Manage Plugin Files...** can save, reset, repair, import, export, delete, or open the folder for the config file. Unknown settings entries are preserved where possible for compatibility.
+**Manage Plugin Files...** can save, reset, repair, import, export, delete, or open the folder for the config file. Settings the plugin does not recognize are kept where possible for compatibility.
 
 The built-in console reports:
 
@@ -135,14 +135,14 @@ The built-in console reports:
 * Warnings and operation timing
 * Performance information
 
-Use **Save Report** to save the latest report as a UTF-8 text file.
+Use **Save Report** to save the latest report as a text file (UTF-8).
 
 ## Things to Consider
 
 * Auto Light is designed for Minecraft Bedrock Edition worlds.
 * Calculated coverage estimates recognized block light and should not be treated as an exact copy of Minecraft's complete lighting engine.
 * Unavailable selection or neighboring chunks are skipped safely and reported instead of stopping the entire operation.
-* Overlapping selection boxes are deduplicated so the same coordinates are not processed repeatedly.
+* When selection boxes overlap, the same block positions are not processed repeatedly.
 * Large selections may take time depending on world data, settings, and system performance.
 * Review the result in Amulet and keep the backup until you are satisfied with the changes.
 

@@ -144,7 +144,7 @@ def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
 
     scope_mode = source.get("scope_mode")
     normalized["scope_mode"] = (
-        scope_mode if scope_mode in {"top", "all"} else defaults["scope_mode"]
+        scope_mode if isinstance(scope_mode, str) and scope_mode in {"top", "all"} else defaults["scope_mode"]
     )
 
     max_depth = source.get("max_depth")
@@ -237,15 +237,29 @@ def _find_top_window() -> Optional[wx.Window]:
         windows = list(wx.GetTopLevelWindows())
     except Exception:
         return None
+    candidates = []
     for window in windows:
         try:
-            title = str(window.GetTitle()) if hasattr(window, "GetTitle") else ""
-            cls = window.__class__.__module__ + "." + window.__class__.__name__
-            if "amulet" in title.lower() or "amulet" in cls.lower():
+            if not window or window.IsBeingDeleted() or not isinstance(window, wx.Frame):
+                continue
+            if window.GetParent() is not None:
+                continue
+            if getattr(window, CUSTOM_UI_THEME_OWNED_ATTR, False) or str(window.GetName() or "").startswith(CUSTOM_UI_NAME_PREFIX):
+                continue
+            cls = window.__class__
+            if cls.__module__.startswith("amulet_map_editor.") and cls.__name__ == "AmuletUI":
                 return window
+            if str(window.GetTitle() or "").strip().lower().startswith("amulet "):
+                candidates.append(window)
         except Exception:
             pass
-    return windows[0] if windows else None
+    try:
+        top = wx.GetApp().GetTopWindow()
+        if top in candidates:
+            return top
+    except Exception:
+        pass
+    return candidates[0] if candidates else None
 
 def _deactivate_replaced_controller(controller) -> None:
     if controller is None:
@@ -274,12 +288,26 @@ def _get_controller(top: wx.Window):
             return existing
     except Exception:
         existing = None
-    _deactivate_replaced_controller(existing)
     controller = DarkModeController(top)
+    was_active = bool(getattr(existing, "_theme_active", False))
+    if was_active:
+        for name in ("_original_colors", "_original_extra_state", "_semantic_roles"):
+            try:
+                getattr(controller, name).update(getattr(existing, name))
+            except Exception:
+                pass
+        for name in ("scope_mode", "skip_canvas", "try_flatnotebook", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
+            try:
+                setattr(controller, name, getattr(existing, name))
+            except Exception:
+                pass
+    _deactivate_replaced_controller(existing)
     try:
         setattr(top, CONTROLLER_ATTR_NAME, controller)
     except Exception:
         pass
+    if was_active:
+        controller.apply(quiet=True)
     return controller
 
 def _configure_controller(controller, config: Dict[str, object]) -> None:
@@ -504,6 +532,22 @@ class DarkModeController:
             current = self._safe_parent(current)
         return False
 
+    def _theme_target_allowed(self, window: wx.Window, allow_canvas=False) -> bool:
+        owner = self.owner_ref()
+        try:
+            if not owner or not window or owner.IsBeingDeleted() or window.IsBeingDeleted():
+                return False
+        except Exception:
+            return False
+        if self._is_within_theme_owned(window):
+            return False
+        root = self._top_level_for_window(window)
+        if root is None or self._is_transient_top_level(root):
+            return False
+        if self.scope_mode != "all" and not self._is_owned_by_window(root, owner):
+            return False
+        return allow_canvas or not self.skip_canvas or not self._looks_like_canvas(window)
+
     def _safe_size(self, window: wx.Window) -> str:
         try:
             size = window.GetSize()
@@ -573,7 +617,7 @@ class DarkModeController:
                 if (
                     window is not None
                     and not self._is_transient_top_level(window)
-                    and not self._is_theme_owned(window)
+                    and self._theme_target_allowed(window)
                 )
             ]
         except Exception:
@@ -582,12 +626,12 @@ class DarkModeController:
         if self.scope_mode == "all":
             if top_levels:
                 return top_levels
-            return [owner] if owner is not None else []
+            return [owner] if self._theme_target_allowed(owner) else []
 
         if owner is None:
             return []
 
-        targets = [owner]
+        targets = [owner] if self._theme_target_allowed(owner) else []
         seen = {id(owner)}
         for window in top_levels:
             if id(window) in seen:
@@ -608,7 +652,7 @@ class DarkModeController:
             nonlocal truncated
             if window is None or truncated:
                 return
-            if self._is_theme_owned(window):
+            if not self._theme_target_allowed(window, allow_canvas=True):
                 return
             marker = id(window)
             if marker in seen:
@@ -679,7 +723,7 @@ class DarkModeController:
             return False
 
     def _repaint_secondary_dialog(self, root: wx.Window) -> None:
-        if not self._is_secondary_top_level(root):
+        if not self._is_secondary_top_level(root) or not self._theme_target_allowed(root):
             return
 
         try:
@@ -724,7 +768,7 @@ class DarkModeController:
         unique = []
         seen = set()
         for window in windows:
-            if window is None or id(window) in seen:
+            if not self._theme_target_allowed(window) or id(window) in seen:
                 continue
             try:
                 if window.IsBeingDeleted():
@@ -765,17 +809,21 @@ class DarkModeController:
         except Exception:
             pass
         try:
-            if window not in self._original_extra_state:
+            if self.try_flatnotebook and window not in self._original_extra_state:
                 state = {}
                 if flatnotebook is not None and isinstance(window, flatnotebook.FlatNotebook):
-                    for getter_name in ("GetActiveTabColour", "GetActiveTabTextColour", "GetNonActiveTabTextColour", "GetTabAreaColour"):
+                    for getter_name in ("GetActiveTabColour", "GetActiveTabTextColour", "GetNonActiveTabTextColour", "GetTabAreaColour", "GetGradientColourFrom", "GetGradientColourTo", "GetGradientColourBorder"):
                         getter = getattr(window, getter_name, None)
-                        if getter:
+                        setter = getattr(window, "Set" + getter_name[3:], None)
+                        if callable(getter) and callable(setter):
                             try:
-                                state[getter_name] = getter()
+                                color = wx.Colour(getter())
+                                if color.IsOk():
+                                    state[getter_name] = color
                             except Exception:
                                 pass
-                self._original_extra_state[window] = state
+                if state:
+                    self._original_extra_state[window] = state
         except Exception:
             pass
 
@@ -903,7 +951,7 @@ class DarkModeController:
         if self._is_button_like(window):
             return self.DARK_DISABLED_BUTTON_BG, self.DARK_DISABLED_BUTTON_TEXT
         try:
-            if isinstance(window, (wx.TextCtrl, wx.Choice, wx.ComboBox, wx.ListBox, wx.ListCtrl, wx.TreeCtrl, wx.SpinCtrl, wx.SpinCtrlDouble, wx.SpinButton)):
+            if isinstance(window, (wx.TextCtrl, wx.SearchCtrl, wx.Choice, wx.ComboBox, wx.ListBox, wx.ListCtrl, wx.TreeCtrl, wx.SpinCtrl, wx.SpinCtrlDouble, wx.SpinButton)):
                 return self.DARK_DISABLED_INPUT_BG, self.DARK_DISABLED_INPUT_TEXT
         except Exception:
             pass
@@ -923,7 +971,7 @@ class DarkModeController:
 
         class_name = self._safe_class_name(window).lower()
 
-        if isinstance(window, wx.TextCtrl):
+        if isinstance(window, (wx.TextCtrl, wx.SearchCtrl)):
             return self.DARK_INPUT_BG, self.DARK_TEXT
 
         if isinstance(window, wx.BitmapButton):
@@ -968,20 +1016,24 @@ class DarkModeController:
             "SetTabAreaColour": self.DARK_WINDOW_BG,
             "SetGradientColourFrom": self.DARK_PANEL_BG,
             "SetGradientColourTo": self.DARK_PANEL_BG,
-            "SetBorderColour": self.DARK_BORDER,
+            "SetGradientColourBorder": self.DARK_BORDER,
         }
         for method_name, value in calls.items():
             try:
                 method = getattr(window, method_name, None)
-                if method is not None:
-                    method(value)
-                    touched = True
+                getter_name = "Get" + method_name[3:]
+                original = self._original_extra_state.get(window, {})
+                getter = getattr(window, getter_name, None)
+                if method is not None and getter is not None and getter_name in original:
+                    if not self._colors_equal(getter(), value):
+                        method(value)
+                        touched = True
             except Exception:
                 pass
         return touched
 
     def _bind_button_hover_readability(self, window: wx.Window) -> None:
-        if not self.button_hover_safe or not self._is_button_like(window) or not self._safe_is_enabled(window):
+        if wx.Platform != "__WXMSW__" or not self.button_hover_safe or not self._is_button_like(window) or not self._safe_is_enabled(window):
             return
         try:
             if window in self._hover_bound_windows:
@@ -991,7 +1043,8 @@ class DarkModeController:
             return
 
         def on_enter(event):
-            if not self._theme_active:
+            if not self._theme_active or not self.button_hover_safe or not self._theme_target_allowed(window) or not self._safe_is_enabled(window):
+                self._currently_hovered_buttons.discard(window)
                 try:
                     event.Skip()
                 except Exception:
@@ -1016,21 +1069,15 @@ class DarkModeController:
                 pass
 
         def on_leave(event):
-            if not self._theme_active:
+            self._currently_hovered_buttons.discard(window)
+            if not self._theme_active or not self.button_hover_safe or not self._theme_target_allowed(window):
                 try:
                     event.Skip()
                 except Exception:
                     pass
                 return
             try:
-                self._currently_hovered_buttons.discard(window)
-                semantic = self._semantic_dark_colors(window)
-                if semantic is not None:
-                    bg, fg = semantic
-                elif isinstance(window, wx.BitmapButton):
-                    bg, fg = self.DARK_BITMAP_BUTTON_BG, self.DARK_BUTTON_NORMAL_TEXT
-                else:
-                    bg, fg = self.DARK_BUTTON_BG, self.DARK_BUTTON_NORMAL_TEXT
+                bg, fg = self._choose_dark_colors(window)
                 self._set_window_colors(window, bg, fg)
             except Exception:
                 pass
@@ -1052,26 +1099,43 @@ class DarkModeController:
         roots_override: Optional[Iterable[wx.Window]] = None,
     ) -> Dict[str, object]:
         self._theme_active = True
+        settings_restore_failed = 0
+        if not from_watcher:
+            if not self.button_hover_safe:
+                self._currently_hovered_buttons.clear()
+            if not self.watch_new_controls:
+                self._cancel_pending_rethemes()
+            for window in list(self._original_colors):
+                if not self._theme_target_allowed(window):
+                    _, errors = self._restore_tracked_window(window)
+                    settings_restore_failed += errors
+            if not self.try_flatnotebook:
+                for window, state in list(self._original_extra_state.items()):
+                    if state:
+                        _, errors = self._restore_tracked_window(window, restore_colors=False)
+                        settings_restore_failed += errors
         roots = (
             self._deduplicate_theme_roots(roots_override)
             if roots_override is not None
             else self.get_targets()
         )
-        roots = [root for root in roots if root is not None]
+        roots = [root for root in roots if self._theme_target_allowed(root)]
 
         controls, truncated = self.walk_windows(roots, include_hidden=False)
-        themed = changed = unchanged = skipped = failed = 0
+        themed = changed = unchanged = skipped = 0
+        failed = settings_restore_failed
         flatnotebook_touched = 0
 
         for _depth, window in controls:
-            if self._is_within_theme_owned(window):
-                skipped += 1
-                continue
-            if self.skip_canvas and self._looks_like_canvas(window):
+            if self._theme_target_allowed(window):
+                self._remember_original_state(window)
+
+        for _depth, window in controls:
+            if not self._theme_target_allowed(window):
                 skipped += 1
                 continue
             try:
-                if quiet and self._is_button_like(window) and window in self._currently_hovered_buttons:
+                if quiet and self.button_hover_safe and self._is_button_like(window) and window in self._currently_hovered_buttons:
                     skipped += 1
                     continue
             except Exception:
@@ -1146,9 +1210,7 @@ class DarkModeController:
         target_root_ids = {id(root) for root in self.get_targets() if root is not None}
 
         for _depth, window in controls:
-            if window is None or self._is_within_theme_owned(window) or (
-                self.skip_canvas and self._looks_like_canvas(window)
-            ):
+            if not self._theme_target_allowed(window):
                 continue
 
             try:
@@ -1192,7 +1254,7 @@ class DarkModeController:
     def _schedule_settle_retheme(self, window: Optional[wx.Window]) -> None:
         if window is None or not self._theme_active or not self.watch_new_controls:
             return
-        if self._is_within_theme_owned(window):
+        if not self._theme_target_allowed(window):
             return
         root = self._top_level_for_window(window)
         if root is None or self._is_transient_top_level(root):
@@ -1234,7 +1296,7 @@ class DarkModeController:
                     root = self._top_level_for_window(event_object)
             except Exception:
                 root = None
-        if root is None or self._is_within_theme_owned(root):
+        if not self._theme_target_allowed(root):
             return
 
         now = monotonic()
@@ -1289,9 +1351,7 @@ class DarkModeController:
 
         window = self._event_window(event)
         if window is not None:
-            if self._is_within_theme_owned(window):
-                return
-            if self.skip_canvas and self._looks_like_canvas(window):
+            if not self._theme_target_allowed(window):
                 return
             target = self._event_theme_target(window)
             try:
@@ -1317,7 +1377,8 @@ class DarkModeController:
     def _event_retheme_once(self) -> None:
         self._event_retheme_call = None
         self._event_retheme_pending = False
-        if not self._theme_active:
+        if not self._theme_active or not self.watch_new_controls:
+            self._pending_theme_windows.clear()
             return
 
         pending = list(self._pending_theme_windows)
@@ -1358,6 +1419,7 @@ class DarkModeController:
     def _settle_retheme_once(self) -> None:
         self._settle_retheme_call = None
         if not self._theme_active or not self.watch_new_controls:
+            self._pending_settle_roots.clear()
             return
 
         pending = list(self._pending_settle_roots)
@@ -1392,8 +1454,7 @@ class DarkModeController:
         except Exception as exc:
             self.log(f"Settle re-theme failed: {exc}")
 
-    def restore(self) -> Dict[str, int]:
-        self._theme_active = False
+    def _cancel_pending_rethemes(self) -> None:
         self._event_retheme_pending = False
         for call_name in ("_event_retheme_call", "_settle_retheme_call"):
             pending_call = getattr(self, call_name, None)
@@ -1403,40 +1464,55 @@ class DarkModeController:
                     pending_call.Stop()
                 except Exception:
                     pass
-        try:
-            self._currently_hovered_buttons.clear()
-            self._pending_theme_windows.clear()
-            self._pending_settle_roots.clear()
-        except Exception:
-            pass
+        self._pending_theme_windows.clear()
+        self._pending_settle_roots.clear()
 
+    def _restore_tracked_window(self, window, restore_colors=True) -> Tuple[int, int]:
         restored = failed = 0
-        for window, colors in list(self._original_colors.items()):
+        if not window or self._is_within_theme_owned(window):
+            self._original_colors.pop(window, None)
+            self._original_extra_state.pop(window, None)
+            return restored, failed
+        if restore_colors and window in self._original_colors:
             try:
-                bg, fg = colors
+                bg, fg = self._original_colors[window]
                 window.SetBackgroundColour(bg)
                 window.SetForegroundColour(fg)
                 window.Refresh(False)
                 restored += 1
+                self._original_colors.pop(window, None)
+                self._semantic_roles.pop(window, None)
+                self._currently_hovered_buttons.discard(window)
             except Exception:
                 failed += 1
-        for window, state in list(self._original_extra_state.items()):
+        if window in self._original_extra_state:
+            state = self._original_extra_state[window]
             try:
-                if flatnotebook is None or not isinstance(window, flatnotebook.FlatNotebook):
-                    continue
-                reverse_calls = {
-                    "GetActiveTabColour": "SetActiveTabColour",
-                    "GetActiveTabTextColour": "SetActiveTabTextColour",
-                    "GetNonActiveTabTextColour": "SetNonActiveTabTextColour",
-                    "GetTabAreaColour": "SetTabAreaColour",
-                }
-                for getter_name, setter_name in reverse_calls.items():
-                    if getter_name in state:
-                        setter = getattr(window, setter_name, None)
-                        if setter is not None:
-                            setter(state[getter_name])
+                for getter_name, value in state.items():
+                    setter = getattr(window, "Set" + getter_name[3:], None)
+                    if setter is None:
+                        raise AttributeError(getter_name)
+                    setter(value)
+                if state:
+                    window.Refresh(False)
+                self._original_extra_state.pop(window, None)
             except Exception:
-                pass
+                failed += 1
+        return restored, failed
+
+    def restore(self) -> Dict[str, int]:
+        self._theme_active = False
+        self._cancel_pending_rethemes()
+        self._currently_hovered_buttons.clear()
+        restored = failed = 0
+        windows = list(dict.fromkeys(list(self._original_colors) + list(self._original_extra_state)))
+        for window in windows:
+            count, errors = self._restore_tracked_window(window)
+            restored += count
+            failed += errors
+        self._semantic_roles.clear()
+        self._known_target_roots.clear()
+        self._root_activity_last_queued.clear()
         for root in self.get_targets():
             try:
                 root.Layout()
@@ -6834,21 +6910,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _get_controller(self) -> DarkModeController:
-        top = self.GetTopLevelParent()
-        existing = None
-        try:
-            existing = getattr(top, CONTROLLER_ATTR_NAME, None)
-            if isinstance(existing, DarkModeController):
-                return existing
-        except Exception:
-            existing = None
-        _deactivate_replaced_controller(existing)
-        controller = DarkModeController(top)
-        try:
-            setattr(top, CONTROLLER_ATTR_NAME, controller)
-        except Exception:
-            pass
-        return controller
+        return _get_controller(self.GetTopLevelParent())
 
     @staticmethod
     def _validated_manage_dialog_size(value):

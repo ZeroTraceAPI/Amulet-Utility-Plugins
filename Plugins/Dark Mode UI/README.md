@@ -1,20 +1,21 @@
 # Dark Mode UI
 
-Dark Mode UI is an Amulet Map Editor operation plugin that applies a reversible dark theme to Amulet's wxPython interface. It changes interface colors only and does not edit the opened world.
+Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme to Amulet. You can restore the original colors whenever you want. It changes interface colors only and does not edit the opened world.
 
 ## Main Features
 
-* Applies a dark palette to supported Amulet windows and controls.
+* Applies dark colors to supported Amulet windows and controls.
 * Keeps the theme active when switching operations when the saved settings allow it.
-* Can theme newly created or newly shown controls and secondary windows.
-* Supports either the current Amulet window or all top-level wxPython windows.
+* Can apply dark colors to newly opened panels and windows, including supported block and biome search fields.
+* Protects the custom floating interfaces and child dialogs of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI.
+* Can apply the theme to the current Amulet window or to other supported windows as well.
 * Can preserve Amulet selection value colors and optionally color coordinate labels.
-* Skips OpenGL and canvas-like controls by default to avoid disturbing the 3D viewport.
-* Includes button-hover and notebook / tab compatibility options.
+* Leaves the 3D world view and similar drawing areas alone by default.
+* Includes options to improve button text when hovering and to color supported tabs.
 * Preserves the intended black background and green text of supported plugin consoles.
 * Uses a resizable matte-black floating window with a compact launcher in Amulet's Operations panel.
 * Remembers the main-window size, Manage Plugin Files window size, and log-console visibility.
-* Includes status, UI scanning, logging, and config-file tools for troubleshooting.
+* Includes status reports, UI scanning, logs, and settings-file tools to help troubleshoot problems.
 
 ## Installation
 
@@ -30,19 +31,19 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a reversible 
 
 ## Commented and Uncommented Files
 
-Some releases provide two versions of the plugin source:
+Some releases include two versions of the same plugin:
 
-* **Uncommented:** Recommended for normal use in Amulet. It contains the same plugin logic in a smaller, cleaner file with all comments and docstrings removed.
-* **Commented:** Intended for people who want to read, study, review, modify, or navigate the code more easily. It includes explanatory comments and docstrings, so the file is larger.
+* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
+* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
 
-Both versions work in Amulet and are intended to behave the same. Python ignores comments after reading the source, so the practical loading-speed difference is normally very small. The uncommented version mainly provides a smaller and cleaner normal-use file, while the commented version provides better code documentation.
+Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
 
-Install only one version at a time. Installing both can create duplicate operation entries because each file registers the same plugin.
+Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
 
 ## Basic Use
 
-1. Open **Dark Mode UI** from the Operations tab. Its floating window opens automatically, and the compact launcher remains available for focusing or reopening it.
-2. Choose the target scope and appearance options.
+1. Open **Dark Mode UI** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
+2. Choose which windows to theme and how they should look.
 3. Select **Apply Dark Mode**.
 4. Use **Save Settings** to keep the current configuration.
 5. Select **Restore Saved Colors** when the dark theme should be removed.
@@ -53,59 +54,59 @@ Depending on the saved settings, the theme can remain active after leaving the D
 
 ### Target Scope
 
-* **This Amulet window** themes the main Amulet window and related dialogs owned by it.
-* **All top-level wx windows** also targets separate wxPython windows such as World Select.
+* **This Amulet window** applies dark colors to the main Amulet window and its related dialogs.
+* **All top-level wx windows** also applies dark colors to separate wxPython windows, such as World Select.
 
-The broader option can improve consistency across secondary windows but affects more windows.
+The second option can make more Amulet windows match the dark theme. Switching back to **This Amulet window** restores the original colors of windows and controls that are no longer covered. Both options leave the custom interfaces of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI unchanged.
 
 ### Apply Dark Mode When Editor Loads
 
-Applies the saved theme after Amulet has loaded enough of the editor and plugin system for the controls to exist.
+Applies the saved theme automatically once Amulet has loaded the editor and the controls are ready.
 
-This is not true earliest-startup theming. Some interface elements may appear in their normal colors briefly before the editor finishes loading and the theme is applied.
+Some parts of Amulet may briefly show their normal colors while the editor loads, before the dark theme is applied.
 
 ### Watch Newly Shown Panels
 
-Automatically themes supported controls that appear after the first theme application, including newly shown operation panels and dialogs.
+Automatically applies dark colors to supported panels and dialogs that open after dark mode is applied.
 
-This option avoids constant full-interface rescanning during ordinary focus or resize activity.
+The plugin does not need to check the entire interface every time you switch focus or resize a window.
 
 ### Skip OpenGL / Canvas-Like Controls
 
-Enabled by default. This avoids recoloring controls that appear to be part of the 3D viewport or another canvas surface.
+Enabled by default. This leaves Amulet's 3D world view and similar drawing areas alone. Other controls in the same part of the editor, such as the File panel and operation tools, can still use the dark theme.
 
 ### Button Hover Readability Fix
 
-Improves text readability when Windows forces a lighter native hover state on buttons.
+Makes button text easier to read when Windows gives a button a lighter background as you move the mouse over it.
 
 ### Preserve / Darken Selection Value Colors
 
-Keeps Amulet's selection coordinate fields and Move Point buttons visually distinct instead of converting them into ordinary dark inputs.
+Keeps Amulet's selection coordinate fields and Move Point buttons easy to distinguish from other dark input fields.
 
 ### Color Coordinate Labels
 
-Optionally colors the `x1 / y1 / z1` and `x2 / y2 / z2` labels. This can be useful when selection value colors are not being preserved.
+Optionally colors the `x1 / y1 / z1` and `x2 / y2 / z2` labels. This can help when the usual selection value colors are turned off.
 
 ### Try Notebook / Tab Colors
 
-Attempts additional dark styling for supported notebook and tab controls. Some native or custom tab implementations may still retain operating-system colors.
+Tries to apply dark colors to supported tabs, including their borders and shaded backgrounds. Turning this option off restores the saved tab colors. Some tabs may still use colors set by Windows or by the control itself.
 
 ### Max Depth and Max Controls
 
-These limits control how much of the interface is checked while applying the theme. Increase them only when controls are being missed in unusually deep or large interfaces.
+These limits control how much of the interface is checked while applying the theme. Increase these limits only if parts of a large interface, or controls inside several layers of panels, are not being themed.
 
 ## Controls and Diagnostics
 
-* **Apply Dark Mode** applies the current settings and keeps automatic theming active for supported interface changes.
-* **Restore Saved Colors** restores colors captured before theming and stops automatic theming until dark mode is applied again.
-* **Save Settings** writes the current configuration.
-* **Theme Status** reports theme state, target windows, and automatic theme activity.
-* **Scan UI** records information about the current target controls to help troubleshoot Amulet or wxPython compatibility problems.
+* **Apply Dark Mode** applies the current settings and keeps automatic theming active when enabled.
+* **Restore Saved Colors** restores the saved original colors and stops automatic theming until dark mode is applied again.
+* **Save Settings** saves the current settings.
+* **Theme Status** shows whether dark mode is active, which windows it applies to, and whether automatic theming is enabled.
+* **Scan UI** records information about the controls in the selected windows to help troubleshoot theme problems.
 * **Save Log** saves the current log.
 * **Manage Plugin Files** opens the plugin and settings folders and provides reset, repair, import, export, and config-deletion actions.
 * **Clear Log** clears the visible diagnostic log.
 
-UI scanning and status tools are diagnostic only. They do not modify world data.
+UI scanning and status tools only collect information. They do not modify your world.
 
 ## Settings Location
 
@@ -119,18 +120,19 @@ Deleting the config file resets saved behavior the next time the plugin loads. *
 
 ## Supported Plugin Consoles
 
-Dark Mode UI recognizes the shared console naming used by Amulet Utility Plugins and preserves their intended black background and green text instead of treating them as normal text inputs.
+Dark Mode UI recognizes the report consoles used by Amulet Utility Plugins and keeps their black backgrounds and green text. The custom floating windows, their controls, and their dialogs keep their own appearance. The small launcher panels in Amulet's Operations tab can match the editor theme, while their custom controls keep their original appearance.
 
-The legacy console name is also recognized for compatibility.
+Consoles using the older name are also recognized.
 
 ## Things to Consider
 
 * Dark Mode UI is currently tested and supported on Windows.
-* Some native Windows or wxPython controls may remain partly light because their appearance is controlled by the operating system or the native widget implementation.
-* Amulet or wxPython interface changes can require theme adjustments.
-* Newly created interfaces may need a brief follow-up before every supported control is themed.
-* Restoring colors depends on the colors captured before or during the current dark-mode session.
-* Applying the theme to all top-level wx windows can affect secondary wxPython windows outside the main editor surface.
+* Some controls may remain partly light because Windows or wxPython controls their appearance.
+* Updates to Amulet or wxPython may require changes to the dark theme.
+* Newly opened windows or panels may take a moment to become fully dark.
+* Restoring colors uses the original colors saved before or during the current dark-mode session. After the colors have been restored successfully, the plugin saves the original colors again the next time you apply dark mode.
+* Refreshing the plugin while dark mode is active keeps the original colors that were saved. Restart Amulet after upgrading from an older version so the plugin can save the original colors correctly.
+* The **All top-level wx windows** option can also change the colors of separate windows outside the main editor.
 * The plugin changes UI colors only and does not edit the world.
 
 ## Screenshots
@@ -139,7 +141,7 @@ Screenshots and preview media are available in [`Media/Dark-Mode-UI`](../../Medi
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Dark Mode UI version, Amulet version, Windows version, target scope, affected control or window, and a saved Scan UI log when relevant.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Dark Mode UI version, Amulet version, Windows version, which Target Scope option you used, the affected control or window, and a saved Scan UI log when relevant.
 
 If you do not want to create a GitHub account, contact the maintainer at `ZeroTraceAPI@proton.me`. Email support is not guaranteed, but reasonable project-related messages are welcome.
 

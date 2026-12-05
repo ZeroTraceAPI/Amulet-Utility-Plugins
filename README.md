@@ -2,7 +2,7 @@
 
 A collection of free utility plugins for Amulet Map Editor and optional companion tools for Minecraft Bedrock Edition. The project focuses on practical world-editing automation, cleanup, interface improvements, quality-of-life features, and reducing repetitive manual work.
 
-Some tools are broadly useful, while others are designed for specific workflows, niche tasks, or unusual edge cases. Each is intended to save time, improve usability, or make tedious and awkward editing tasks easier to manage.
+Some tools are broadly useful, while others are designed for specific workflows, specialized tasks, or uncommon situations. Each is intended to save time, improve usability, or make tedious and awkward editing tasks easier to manage.
 
 The collection is designed for map creators, builders, technical players, testers, world editors, and anyone who regularly works with Amulet or Minecraft Bedrock Edition. Bug reports, feature requests, testing notes, documentation improvements, and new ideas are welcome.
 
@@ -10,19 +10,19 @@ The collection is designed for map creators, builders, technical players, tester
 
 ### [Auto Light](Plugins/Auto%20Light)
 
-Places selected light sources across Minecraft Bedrock Edition world regions using fixed-radius or optional brightness-aware coverage. It supports configurable spacing, attachment rules, conservative plant replacement, persistent settings, and operation reports.
+Places selected light sources across Minecraft Bedrock Edition world regions using a fixed distance or an estimate based on light-source brightness. It supports configurable spacing, attachment rules, safe plant replacement, saved settings, and operation reports.
 
 ### [Auto Farmland](Plugins/Auto%20Farmland)
 
-Converts eligible exposed terrain into farmland and can plant single crops, alternating rows, assorted crops, or melon and pumpkin stem layouts. It also supports repeatable growth patterns, existing-hydration detection, safe irrigation, and 100 selectable waterlogged upper-slab covers.
+Converts suitable exposed terrain into farmland and can plant single crops, alternating rows, assorted crops, or melon and pumpkin stem layouts. It also supports repeatable growth patterns, checks for existing water, safe irrigation, and 100 selectable waterlogged upper-slab covers.
 
 ### [Blocks to Storage](Plugins/Blocks%20to%20Storage)
 
-Collects blocks from selected regions and stores the resulting items instead of discarding them. It supports several container layouts, separated and labeled groups, nested shulker packing, Minecraft Bedrock Edition item conversion, persistent settings, and detailed export reports.
+Collects blocks from selected regions and stores the resulting items instead of discarding them. It supports several container layouts, separated and labeled groups, packing items into shulker boxes inside storage, Minecraft Bedrock Edition item conversion, saved settings, and detailed export reports.
 
 ### [Dark Mode UI](Plugins/Dark%20Mode%20UI)
 
-Applies a reversible dark theme to Amulet's wxPython interface, including newly shown panels and supported plugin consoles. It changes interface colors only and does not modify the world.
+Applies a dark theme to Amulet, including newly opened panels. The original colors can be restored, and supported plugin consoles keep their intended appearance. It changes interface colors only and does not modify the world.
 
 ## Optional Companion Tool
 

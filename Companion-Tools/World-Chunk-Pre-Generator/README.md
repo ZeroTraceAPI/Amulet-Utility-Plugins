@@ -26,7 +26,7 @@ Import and activation steps may differ on other Minecraft Bedrock Edition platfo
 
 World Chunk Pre-Generator includes:
 
-* A reliable mode with the most movement overlap.
+* A reliable mode that covers more of the same area between movements.
 * A faster mode that stays close to the requested area size.
 * A batch mode that processes 4 x 4 chunk areas for much faster large runs.
 * Five shared speed presets ranging from 5 ticks to 1 tick per cycle.
@@ -50,9 +50,9 @@ World Chunk Pre-Generator:
 * Moves the player back and forth in rows until the selected area is complete.
 * Keeps the requested area centered on the starting position.
 * Causes Minecraft to generate and save chunks encountered during the run.
-* Briefly waits at important boundaries so nearby chunks can finish generating and saving.
+* Waits briefly at certain points so nearby chunks can finish generating and saving.
 * Returns the player after completion or safe cancellation.
-* Briefly protects airborne return positions so creative players have time to resume flying.
+* Briefly protects players who return to a position in the air, giving them time to start flying again in Creative mode.
 * Removes temporary data after the operation finishes.
 * Allows only one active pre-generation session at a time.
 * Avoids replacing existing non-air blocks at temporary movement positions.
