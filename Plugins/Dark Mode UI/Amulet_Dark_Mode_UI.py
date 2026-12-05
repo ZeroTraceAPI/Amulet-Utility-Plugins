@@ -4375,7 +4375,8 @@ class ModernTextField(RoundedPanel):
         except Exception:
             pass
 
-        sizer.AddSpacer(_dip(self, 8))
+        vertical_offset = _dip(self, 2)
+        sizer.AddSpacer(_dip(self, 8) - vertical_offset)
         sizer.Add(
             self._text,
             1,
@@ -4383,7 +4384,7 @@ class ModernTextField(RoundedPanel):
             _dip(self, 4),
         )
 
-        sizer.AddSpacer(_dip(self, 2))
+        sizer.AddSpacer(_dip(self, 2) + vertical_offset)
         self.SetSizer(sizer)
         self._text.Bind(wx.EVT_SET_FOCUS, self._on_focus_change)
         self._text.Bind(wx.EVT_KILL_FOCUS, self._on_focus_change)

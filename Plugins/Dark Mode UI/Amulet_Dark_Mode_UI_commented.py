@@ -4864,10 +4864,10 @@ class ModernTextField(RoundedPanel):
             self._text.SetFont(font)
         except Exception:
             pass
-        # Native Windows text controls paint their baseline slightly above the
-        # visual center. This asymmetric spacing centers the enlarged number
-        # without changing the outer field size.
-        sizer.AddSpacer(_dip(self, 8))
+        # Moves the number upward while preserving the total vertical padding
+        # and the size of the native editor at each display scale.
+        vertical_offset = _dip(self, 2)
+        sizer.AddSpacer(_dip(self, 8) - vertical_offset)
         sizer.Add(
             self._text,
             1,
@@ -4877,7 +4877,7 @@ class ModernTextField(RoundedPanel):
         # Leaves the native editor clear of the painted lower border. Without
         # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
         # the rounded outline even though the outer field itself is tall enough.
-        sizer.AddSpacer(_dip(self, 2))
+        sizer.AddSpacer(_dip(self, 2) + vertical_offset)
         self.SetSizer(sizer)
         self._text.Bind(wx.EVT_SET_FOCUS, self._on_focus_change)
         self._text.Bind(wx.EVT_KILL_FOCUS, self._on_focus_change)

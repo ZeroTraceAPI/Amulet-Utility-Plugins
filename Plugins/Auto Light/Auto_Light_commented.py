@@ -77,6 +77,7 @@ LIGHT_STRENGTH = {
     "soul_lantern": 10,
 
     "sea_lantern": 15,
+    "seaLantern": 15,
     "glowstone": 15,
     "shroomlight": 15,
     "jack_o_lantern": 15,
@@ -85,11 +86,23 @@ LIGHT_STRENGTH = {
     "lit_redstone_lamp": 15,
     "beacon": 15,
     "lava": 15,
+    "flowing_lava": 15,
+    "cauldron": 15,
+    "fire": 15,
+    "soul_fire": 10,
+    "portal": 11,
+    "end_portal": 15,
+    "end_gateway": 15,
 
     "campfire": 15,
     "soul_campfire": 10,
 
     "end_rod": 14,
+    "cave_vines_body_with_berries": 14,
+    "cave_vines_head_with_berries": 14,
+    "underwater_torch": 14,
+    "colored_torch_bp": 14,
+    "colored_torch_rg": 14,
 
     "candle": 12,
     "white_candle": 12,
@@ -133,6 +146,11 @@ LIGHT_STRENGTH = {
     "ochre_froglight": 15,
 
     "crying_obsidian": 10,
+    "glowingobsidian": 12,
+    "lit_redstone_ore": 9,
+    "lit_deepslate_redstone_ore": 9,
+    "vault": 12,
+    "trial_spawner": 8,
 
     "enchanting_table": 7,
     "ender_chest": 7,
@@ -178,9 +196,17 @@ LIGHT_STRENGTH = {
     "waxed_oxidized_copper_bulb": 4,
 
     "firefly_bush": 2,
+    "light_block": 15,
+    **{f"light_block_{level}": level for level in range(16)},
 }
 
 LIGHT_SOURCES = set(LIGHT_STRENGTH.keys())
+
+# These sources do not serve as attachment supports for placed lights.
+NON_SUPPORT_LIGHT_BLOCKS = {
+    "fire", "soul_fire", "portal", "end_portal", "end_gateway", "light_block", "seaLantern",
+    *(f"light_block_{level}" for level in range(16)),
+}
 
 # Smart Coverage uses Minecraft-style light decay without adding overlapping
 # source values together. A level-15 source can contribute positive light for
@@ -244,8 +270,6 @@ CONDITIONAL_LIGHT_SOURCES = {
     "black_candle_cake",
     "sea_pickle",
     "respawn_anchor",
-    "sculk_sensor",
-    "calibrated_sculk_sensor",
     "copper_bulb",
     "exposed_copper_bulb",
     "weathered_copper_bulb",
@@ -255,6 +279,7 @@ CONDITIONAL_LIGHT_SOURCES = {
     "waxed_weathered_copper_bulb",
     "waxed_oxidized_copper_bulb",
     "unlit_redstone_torch",
+    "trial_spawner",
 }
 
 # Legacy Bedrock Edition identities encode the active state directly in the block name.
@@ -304,7 +329,7 @@ CANDLE_LIGHT_NAMES = {
 
 # These are used for stacking prevention and are treated as recognized
 # light-source bases even when a conditional source is currently inactive.
-UNSTACKABLE_LIGHT_BASES = set(LIGHT_SOURCES)
+UNSTACKABLE_LIGHT_BASES = LIGHT_SOURCES - {"cauldron", "light_block", "light_block_0"}
 
 # =========================
 # BASIC BLOCK GROUPS
@@ -5065,10 +5090,10 @@ class ModernTextField(RoundedPanel):
             self._text.SetFont(font)
         except Exception:
             pass
-        # Native Windows text controls paint their baseline slightly above the
-        # visual center. Keeps the enlarged number one DPI-scaled pixel higher
-        # while preserving the outer field size.
-        sizer.AddSpacer(_dip(self, 8))
+        # Moves the number upward while preserving the total vertical padding
+        # and the size of the native editor at each display scale.
+        vertical_offset = _dip(self, 2)
+        sizer.AddSpacer(_dip(self, 8) - vertical_offset)
         sizer.Add(
             self._text,
             1,
@@ -5078,7 +5103,7 @@ class ModernTextField(RoundedPanel):
         # Leaves the native editor clear of the painted lower border. Without
         # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
         # the rounded outline even though the outer field itself is tall enough.
-        sizer.AddSpacer(_dip(self, 2))
+        sizer.AddSpacer(_dip(self, 2) + vertical_offset)
         self.SetSizer(sizer)
         self._text.Bind(wx.EVT_SET_FOCUS, self._on_focus_change)
         self._text.Bind(wx.EVT_KILL_FOCUS, self._on_focus_change)
@@ -9354,6 +9379,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 )
             ) is True
 
+        if name == "trial_spawner":
+            state = self._state_int(self._get_block_property(block, ("trial_spawner_state",)))
+            return state in (1, 2, 3, 4)
+
         if name == "respawn_anchor":
             charge = self._state_int(
                 self._get_block_property(
@@ -9362,16 +9391,6 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 )
             )
             return charge is not None and charge > 0
-
-        if name in {"sculk_sensor", "calibrated_sculk_sensor"}:
-            phase = self._get_block_property(
-                block,
-                ("sculk_sensor_phase", "phase", "sensor_phase"),
-            )
-            if phase is None:
-                return False
-            phase_text = str(self._tag_to_python_value(phase)).strip().lower()
-            return "active" in phase_text and "inactive" not in phase_text
 
         return name not in CONDITIONAL_LIGHT_SOURCES
 
@@ -9388,6 +9407,34 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if strength <= 0:
             return 0
 
+        # Older worlds store the invisible Light block level as a property.
+        # Newer worlds encode the level in its block name. Neither is a toggle.
+        if name == "light_block":
+            level = self._state_int(self._get_block_property(block, ("block_light_level", "light_level", "level")))
+            return level if level is not None and 0 <= level <= 15 else 0
+        # Only a cauldron containing lava emits light.
+        if name == "cauldron":
+            liquid = self._get_block_property(block, ("cauldron_liquid",))
+            fill = self._state_int(self._get_block_property(block, ("fill_level",)))
+            return strength if liquid == "lava" and fill is not None and fill > 0 else 0
+        # Vaults emit light even when inactive, so their saved state sets the strength.
+        if name == "vault":
+            state = self._get_block_property(block, ("vault_state",))
+            return strength if state in {"active", "unlocking", "ejecting"} else 6
+        # Trial spawners emit different amounts of light while waiting, fighting
+        # or giving rewards. Inactive spawners and those on cooldown emit none.
+        if name == "trial_spawner":
+            if treat_inactive_as_lit:
+                return strength
+            state = self._state_int(self._get_block_property(block, ("trial_spawner_state",)))
+            return {1: 4, 2: 8, 3: 8, 4: 8}.get(state, 0)
+        # A snowlogged firefly bush does not emit light. Amulet stores the
+        # snow layer as an additional block at the same position.
+        if name == "firefly_bush" and any(
+            extra.namespace == "minecraft" and extra.base_name == "snow_layer"
+            for extra in getattr(block, "extra_blocks", ())
+        ):
+            return 0
         if name in CANDLE_LIGHT_NAMES:
             strength = min(15, self._get_candle_count(block) * 3)
         elif name == "sea_pickle":
@@ -9938,7 +9985,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if cache is not None and name in cache:
             return cache[name]
 
-        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS:
+        if name in AIR or name in REPLACEABLE_TARGET_BLOCKS or name in NON_SUPPORT_LIGHT_BLOCKS:
             result = False
         else:
             result = True
@@ -10307,7 +10354,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return None
 
         # Placement avoids existing light sources.
-        if below.base_name in UNSTACKABLE_LIGHT_BASES:
+        if below.base_name in UNSTACKABLE_LIGHT_BASES or (
+            below.base_name in {"cauldron", "light_block"}
+            and self._estimate_light_strength(below) > 0
+        ):
             return None
 
         # Firefly bush is handled as a special ground-plant style light.
