@@ -141,6 +141,8 @@ The plugin includes handling for many families such as slabs, stairs, walls, doo
 
 Double slabs normally export as two matching slab items when unusual blocks are disabled. With unusual blocks enabled, supported double-slab block identities can be retained instead.
 
+Ordinary signs, hanging signs, banners, and straw beds are packed in stacks of up to 16 items. Regular beds and shulker boxes occupy one slot per item. The head and foot of a straw bed are counted using the same paired-block rule as regular beds.
+
 Some blocks are skipped deliberately to avoid empty, ghost, malformed, or unsafe item entries. The report separates intentional safety skips from unknown or unsupported conversions.
 
 ## Optional Display-Name and Conversion Files
@@ -194,6 +196,8 @@ The built-in console reports:
 * Fast-path results and fallback information
 
 Use **Save Report** to save the latest report as a text file.
+
+When the Amulet conversion comparison audit is enabled, the report separates the final storage plan (including unresolved item counts and skipped positions) from earlier block classification and translator observations. The final scan counts describe planned inventory contents, not a verification of saved items.
 
 Normal users can leave **Debug and Diagnostics** and **Advanced Diagnostics** collapsed and disabled. Those options are intended for difficult conversion troubleshooting, item-frame audits, translator checks, comparison reports, and investigation of unresolved writes.
 

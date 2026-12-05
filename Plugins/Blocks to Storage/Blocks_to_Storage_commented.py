@@ -6627,6 +6627,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # special block states before deciding which item to create.
     STATE_SENSITIVE_SCAN_BLOCKS = {
         "minecraft:bed",
+        "minecraft:straw_bed",
         "minecraft:lilac",
         "minecraft:peony",
         "minecraft:rose_bush",
@@ -6843,6 +6844,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:bamboo_standing_sign": "minecraft:bamboo_sign",
         "minecraft:crimson_standing_sign": "minecraft:crimson_sign",
         "minecraft:warped_standing_sign": "minecraft:warped_sign",
+        "minecraft:pale_oak_standing_sign": "minecraft:pale_oak_sign",
+        "minecraft:pale_oak_wall_sign": "minecraft:pale_oak_sign",
+        "minecraft:pale_oak_wall_hanging_sign": "minecraft:pale_oak_hanging_sign",
+        "minecraft:poplar_standing_sign": "minecraft:poplar_sign",
+        "minecraft:poplar_wall_sign": "minecraft:poplar_sign",
+        "minecraft:poplar_wall_hanging_sign": "minecraft:poplar_hanging_sign",
     }
 
     # Double slab blocks normally represent two regular slab items. When
@@ -7012,6 +7019,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "bamboo": "minecraft:bamboo_door",
         "crimson": "minecraft:crimson_door",
         "warped": "minecraft:warped_door",
+        "pale_oak": "minecraft:pale_oak_door",
+        "poplar": "minecraft:poplar_door",
         "iron": "minecraft:iron_door",
     }
 
@@ -7029,6 +7038,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "crimson": "minecraft:crimson_sign",
         "warped": "minecraft:warped_sign",
         "pale_oak": "minecraft:pale_oak_sign",
+        "poplar": "minecraft:poplar_sign",
     }
 
     HANGING_SIGN_ITEM_BY_TYPE = {
@@ -7045,6 +7055,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "crimson": "minecraft:crimson_hanging_sign",
         "warped": "minecraft:warped_hanging_sign",
         "pale_oak": "minecraft:pale_oak_hanging_sign",
+        "poplar": "minecraft:poplar_hanging_sign",
     }
 
     BARS_ITEM_BY_TYPE = {
@@ -8957,6 +8968,132 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
  'yellow_flower_dandelion': ('tile.yellow_flower.dandelion.name', 'Dandelion'),
  'yellow_harness': ('item.yellow_harness.name', 'Yellow Harness')}
 
+    # Display names for newer blocks and items support alphabetical sorting without changing conversion rules.
+    BEDROCK_EN_US_DISPLAY_NAMES.update({
+        'black_concrete_double_slab': ('tile.black_concrete_double_slab.name', 'Black Concrete Double Slab'),
+        'black_concrete_slab': ('tile.black_concrete_slab.name', 'Black Concrete Slab'),
+        'black_concrete_stairs': ('tile.black_concrete_stairs.name', 'Black Concrete Stairs'),
+        'black_wool_double_slab': ('tile.black_wool_double_slab.name', 'Black Wool Double Slab'),
+        'black_wool_slab': ('tile.black_wool_slab.name', 'Black Wool Slab'),
+        'black_wool_stairs': ('tile.black_wool_stairs.name', 'Black Wool Stairs'),
+        'blue_concrete_double_slab': ('tile.blue_concrete_double_slab.name', 'Blue Concrete Double Slab'),
+        'blue_concrete_slab': ('tile.blue_concrete_slab.name', 'Blue Concrete Slab'),
+        'blue_concrete_stairs': ('tile.blue_concrete_stairs.name', 'Blue Concrete Stairs'),
+        'blue_wool_double_slab': ('tile.blue_wool_double_slab.name', 'Blue Wool Double Slab'),
+        'blue_wool_slab': ('tile.blue_wool_slab.name', 'Blue Wool Slab'),
+        'blue_wool_stairs': ('tile.blue_wool_stairs.name', 'Blue Wool Stairs'),
+        'brown_concrete_double_slab': ('tile.brown_concrete_double_slab.name', 'Brown Concrete Double Slab'),
+        'brown_concrete_slab': ('tile.brown_concrete_slab.name', 'Brown Concrete Slab'),
+        'brown_concrete_stairs': ('tile.brown_concrete_stairs.name', 'Brown Concrete Stairs'),
+        'brown_wool_double_slab': ('tile.brown_wool_double_slab.name', 'Brown Wool Double Slab'),
+        'brown_wool_slab': ('tile.brown_wool_slab.name', 'Brown Wool Slab'),
+        'brown_wool_stairs': ('tile.brown_wool_stairs.name', 'Brown Wool Stairs'),
+        'cyan_concrete_double_slab': ('tile.cyan_concrete_double_slab.name', 'Cyan Concrete Double Slab'),
+        'cyan_concrete_slab': ('tile.cyan_concrete_slab.name', 'Cyan Concrete Slab'),
+        'cyan_concrete_stairs': ('tile.cyan_concrete_stairs.name', 'Cyan Concrete Stairs'),
+        'cyan_wool_double_slab': ('tile.cyan_wool_double_slab.name', 'Cyan Wool Double Slab'),
+        'cyan_wool_slab': ('tile.cyan_wool_slab.name', 'Cyan Wool Slab'),
+        'cyan_wool_stairs': ('tile.cyan_wool_stairs.name', 'Cyan Wool Stairs'),
+        'gray_concrete_double_slab': ('tile.gray_concrete_double_slab.name', 'Gray Concrete Double Slab'),
+        'gray_concrete_slab': ('tile.gray_concrete_slab.name', 'Gray Concrete Slab'),
+        'gray_concrete_stairs': ('tile.gray_concrete_stairs.name', 'Gray Concrete Stairs'),
+        'gray_wool_double_slab': ('tile.gray_wool_double_slab.name', 'Gray Wool Double Slab'),
+        'gray_wool_slab': ('tile.gray_wool_slab.name', 'Gray Wool Slab'),
+        'gray_wool_stairs': ('tile.gray_wool_stairs.name', 'Gray Wool Stairs'),
+        'green_concrete_double_slab': ('tile.green_concrete_double_slab.name', 'Green Concrete Double Slab'),
+        'green_concrete_slab': ('tile.green_concrete_slab.name', 'Green Concrete Slab'),
+        'green_concrete_stairs': ('tile.green_concrete_stairs.name', 'Green Concrete Stairs'),
+        'green_wool_double_slab': ('tile.green_wool_double_slab.name', 'Green Wool Double Slab'),
+        'green_wool_slab': ('tile.green_wool_slab.name', 'Green Wool Slab'),
+        'green_wool_stairs': ('tile.green_wool_stairs.name', 'Green Wool Stairs'),
+        'light_blue_concrete_double_slab': ('tile.light_blue_concrete_double_slab.name', 'Light Blue Concrete Double Slab'),
+        'light_blue_concrete_slab': ('tile.light_blue_concrete_slab.name', 'Light Blue Concrete Slab'),
+        'light_blue_concrete_stairs': ('tile.light_blue_concrete_stairs.name', 'Light Blue Concrete Stairs'),
+        'light_blue_wool_double_slab': ('tile.light_blue_wool_double_slab.name', 'Light Blue Wool Double Slab'),
+        'light_blue_wool_slab': ('tile.light_blue_wool_slab.name', 'Light Blue Wool Slab'),
+        'light_blue_wool_stairs': ('tile.light_blue_wool_stairs.name', 'Light Blue Wool Stairs'),
+        'light_gray_concrete_double_slab': ('tile.light_gray_concrete_double_slab.name', 'Light Gray Concrete Double Slab'),
+        'light_gray_concrete_slab': ('tile.light_gray_concrete_slab.name', 'Light Gray Concrete Slab'),
+        'light_gray_concrete_stairs': ('tile.light_gray_concrete_stairs.name', 'Light Gray Concrete Stairs'),
+        'light_gray_wool_double_slab': ('tile.light_gray_wool_double_slab.name', 'Light Gray Wool Double Slab'),
+        'light_gray_wool_slab': ('tile.light_gray_wool_slab.name', 'Light Gray Wool Slab'),
+        'light_gray_wool_stairs': ('tile.light_gray_wool_stairs.name', 'Light Gray Wool Stairs'),
+        'lime_concrete_double_slab': ('tile.lime_concrete_double_slab.name', 'Lime Concrete Double Slab'),
+        'lime_concrete_slab': ('tile.lime_concrete_slab.name', 'Lime Concrete Slab'),
+        'lime_concrete_stairs': ('tile.lime_concrete_stairs.name', 'Lime Concrete Stairs'),
+        'lime_wool_double_slab': ('tile.lime_wool_double_slab.name', 'Lime Wool Double Slab'),
+        'lime_wool_slab': ('tile.lime_wool_slab.name', 'Lime Wool Slab'),
+        'lime_wool_stairs': ('tile.lime_wool_stairs.name', 'Lime Wool Stairs'),
+        'magenta_concrete_double_slab': ('tile.magenta_concrete_double_slab.name', 'Magenta Concrete Double Slab'),
+        'magenta_concrete_slab': ('tile.magenta_concrete_slab.name', 'Magenta Concrete Slab'),
+        'magenta_concrete_stairs': ('tile.magenta_concrete_stairs.name', 'Magenta Concrete Stairs'),
+        'magenta_wool_double_slab': ('tile.magenta_wool_double_slab.name', 'Magenta Wool Double Slab'),
+        'magenta_wool_slab': ('tile.magenta_wool_slab.name', 'Magenta Wool Slab'),
+        'magenta_wool_stairs': ('tile.magenta_wool_stairs.name', 'Magenta Wool Stairs'),
+        'orange_concrete_double_slab': ('tile.orange_concrete_double_slab.name', 'Orange Concrete Double Slab'),
+        'orange_concrete_slab': ('tile.orange_concrete_slab.name', 'Orange Concrete Slab'),
+        'orange_concrete_stairs': ('tile.orange_concrete_stairs.name', 'Orange Concrete Stairs'),
+        'orange_poplar_leaves': ('tile.orange_poplar_leaves.name', 'Orange Poplar Leaves'),
+        'orange_wool_double_slab': ('tile.orange_wool_double_slab.name', 'Orange Wool Double Slab'),
+        'orange_wool_slab': ('tile.orange_wool_slab.name', 'Orange Wool Slab'),
+        'orange_wool_stairs': ('tile.orange_wool_stairs.name', 'Orange Wool Stairs'),
+        'pink_concrete_double_slab': ('tile.pink_concrete_double_slab.name', 'Pink Concrete Double Slab'),
+        'pink_concrete_slab': ('tile.pink_concrete_slab.name', 'Pink Concrete Slab'),
+        'pink_concrete_stairs': ('tile.pink_concrete_stairs.name', 'Pink Concrete Stairs'),
+        'pink_wool_double_slab': ('tile.pink_wool_double_slab.name', 'Pink Wool Double Slab'),
+        'pink_wool_slab': ('tile.pink_wool_slab.name', 'Pink Wool Slab'),
+        'pink_wool_stairs': ('tile.pink_wool_stairs.name', 'Pink Wool Stairs'),
+        'poplar_button': ('tile.poplar_button.name', 'Poplar Button'),
+        'poplar_door': ('item.poplar_door.name', 'Poplar Door'),
+        'poplar_double_slab': ('tile.poplar_double_slab.name', 'Poplar Double Slab'),
+        'poplar_fence': ('tile.poplar_fence.name', 'Poplar Fence'),
+        'poplar_fence_gate': ('tile.poplar_fence_gate.name', 'Poplar Fence Gate'),
+        'poplar_hanging_sign': ('item.poplar_hanging_sign.name', 'Poplar Hanging Sign'),
+        'poplar_log': ('tile.poplar_log.name', 'Poplar Log'),
+        'poplar_planks': ('tile.poplar_planks.name', 'Poplar Planks'),
+        'poplar_pressure_plate': ('tile.poplar_pressure_plate.name', 'Poplar Pressure Plate'),
+        'poplar_sapling': ('tile.poplar_sapling.name', 'Poplar Sapling'),
+        'poplar_shelf': ('tile.poplar_shelf.name', 'Poplar Shelf'),
+        'poplar_sign': ('item.poplar_sign.name', 'Poplar Sign'),
+        'poplar_slab': ('tile.poplar_slab.name', 'Poplar Slab'),
+        'poplar_stairs': ('tile.poplar_stairs.name', 'Poplar Stairs'),
+        'poplar_standing_sign': ('tile.poplar_standing_sign.name', 'Poplar Sign'),
+        'poplar_trapdoor': ('tile.poplar_trapdoor.name', 'Poplar Trapdoor'),
+        'poplar_wall_sign': ('tile.poplar_wall_sign.name', 'Poplar Wall Sign'),
+        'poplar_wood': ('tile.poplar_wood.name', 'Poplar Wood'),
+        'purple_concrete_double_slab': ('tile.purple_concrete_double_slab.name', 'Purple Concrete Double Slab'),
+        'purple_concrete_slab': ('tile.purple_concrete_slab.name', 'Purple Concrete Slab'),
+        'purple_concrete_stairs': ('tile.purple_concrete_stairs.name', 'Purple Concrete Stairs'),
+        'purple_wool_double_slab': ('tile.purple_wool_double_slab.name', 'Purple Wool Double Slab'),
+        'purple_wool_slab': ('tile.purple_wool_slab.name', 'Purple Wool Slab'),
+        'purple_wool_stairs': ('tile.purple_wool_stairs.name', 'Purple Wool Stairs'),
+        'red_concrete_double_slab': ('tile.red_concrete_double_slab.name', 'Red Concrete Double Slab'),
+        'red_concrete_slab': ('tile.red_concrete_slab.name', 'Red Concrete Slab'),
+        'red_concrete_stairs': ('tile.red_concrete_stairs.name', 'Red Concrete Stairs'),
+        'red_poplar_leaves': ('tile.red_poplar_leaves.name', 'Red Poplar Leaves'),
+        'red_shrub': ('tile.red_shrub.name', 'Red Shrub'),
+        'red_wool_double_slab': ('tile.red_wool_double_slab.name', 'Red Wool Double Slab'),
+        'red_wool_slab': ('tile.red_wool_slab.name', 'Red Wool Slab'),
+        'red_wool_stairs': ('tile.red_wool_stairs.name', 'Red Wool Stairs'),
+        'shelf_mushroom': ('tile.shelf_mushroom.name', 'Shelf Mushroom'),
+        'straw_bed': ('item.straw_bed.name', 'Straw Bed'),
+        'stripped_poplar_log': ('tile.stripped_poplar_log.name', 'Stripped Poplar Log'),
+        'stripped_poplar_wood': ('tile.stripped_poplar_wood.name', 'Stripped Poplar Wood'),
+        'white_concrete_double_slab': ('tile.white_concrete_double_slab.name', 'White Concrete Double Slab'),
+        'white_concrete_slab': ('tile.white_concrete_slab.name', 'White Concrete Slab'),
+        'white_concrete_stairs': ('tile.white_concrete_stairs.name', 'White Concrete Stairs'),
+        'white_wool_double_slab': ('tile.white_wool_double_slab.name', 'White Wool Double Slab'),
+        'white_wool_slab': ('tile.white_wool_slab.name', 'White Wool Slab'),
+        'white_wool_stairs': ('tile.white_wool_stairs.name', 'White Wool Stairs'),
+        'yellow_concrete_double_slab': ('tile.yellow_concrete_double_slab.name', 'Yellow Concrete Double Slab'),
+        'yellow_concrete_slab': ('tile.yellow_concrete_slab.name', 'Yellow Concrete Slab'),
+        'yellow_concrete_stairs': ('tile.yellow_concrete_stairs.name', 'Yellow Concrete Stairs'),
+        'yellow_poplar_leaves': ('tile.yellow_poplar_leaves.name', 'Yellow Poplar Leaves'),
+        'yellow_wool_double_slab': ('tile.yellow_wool_double_slab.name', 'Yellow Wool Double Slab'),
+        'yellow_wool_slab': ('tile.yellow_wool_slab.name', 'Yellow Wool Slab'),
+        'yellow_wool_stairs': ('tile.yellow_wool_stairs.name', 'Yellow Wool Stairs'),
+    })
+
     # Newer Minecraft Bedrock Edition sulfur and cinnabar block names
     # verified from the
     # installed en_US.lang file and runtime-verified across direct blocks,
@@ -9186,6 +9323,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:bamboo_hanging_sign",
         "minecraft:crimson_hanging_sign",
         "minecraft:warped_hanging_sign",
+        "minecraft:pale_oak_sign",
+        "minecraft:pale_oak_hanging_sign",
+        "minecraft:poplar_sign",
+        "minecraft:poplar_hanging_sign",
+        "minecraft:straw_bed",
         "minecraft:candle",
         "minecraft:white_candle",
         "minecraft:orange_candle",
@@ -9208,6 +9350,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:carpet",
     }
 
+    # Signs, banners and straw beds use smaller stacks than ordinary blocks.
+    SIXTEEN_STACK_ITEMS = frozenset(SIGN_ITEM_BY_TYPE.values()) | frozenset(
+        HANGING_SIGN_ITEM_BY_TYPE.values()
+    ) | {"minecraft:sign", "minecraft:banner", "minecraft:straw_bed"}
+
     NON_STACKABLE_ITEMS = {
         "minecraft:bed",
         "minecraft:shulker_box",
@@ -9218,6 +9365,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # export as one item. The upper half is ignored during counting.
     DOUBLE_HEIGHT_DEDUP_BLOCKS = {
         "minecraft:bed",
+        "minecraft:straw_bed",
         "minecraft:lilac",
         "minecraft:peony",
         "minecraft:rose_bush",
@@ -12951,6 +13099,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if key not in self.DOUBLE_HEIGHT_DEDUP_BLOCKS and key != "minecraft:door" and not str(key).endswith("_door"):
             return False
 
+        # Tall seagrass uses a separate property for its upper and lower halves.
+        if key in ("minecraft:seagrass", "minecraft:tall_seagrass"):
+            seagrass_type = self._get_block_property(block, ("sea_grass_type",))
+            if seagrass_type is not None:
+                return self._normalize_state_text(seagrass_type) == "double_top"
+
         upper_value = self._get_block_property(
             block,
             (
@@ -14028,7 +14182,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return 1
 
-    def _record_export_count(self, counts: Dict[str, int], item_name: str, amount: int = 1) -> None:
+    def _record_export_count(
+        self,
+        counts: Dict[str, int],
+        item_name: str,
+        amount: int = 1,
+        audit_source: Optional[Tuple[str, str]] = None,
+    ) -> None:
         """
         Adds an exported item count and preserves first-seen scan order.
         """
@@ -14051,12 +14211,23 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 amount *= 2
 
         if not self._is_safe_item_key(item_name):
+            if audit_source is not None:
+                self._record_final_scan_conversion(
+                    audit_source, item_name, "Rejected item counts", amount,
+                )
             return
 
         if counts[item_name] == 0:
             self._scan_order.append(item_name)
 
         counts[item_name] += amount
+        if audit_source is not None:
+            outcome = (
+                "Planned unresolved items"
+                if item_name in self.GENERIC_UNSAFE_ITEM_BLOCKS
+                else "Planned items"
+            )
+            self._record_final_scan_conversion(audit_source, item_name, outcome, amount)
 
     def _universal_string(self, value: str):
         """
@@ -16671,6 +16842,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Releases per-operation Amulet translator references and probe results.
         """
+        self._final_scan_audit_totals = collections.Counter()
+        self._final_scan_audit_details = {}
+        self._final_scan_audit_omitted = collections.Counter()
         self._amulet_translator_capabilities.clear()
         self._amulet_translator_version_object = None
         self._amulet_translator_version_source = ""
@@ -17250,7 +17424,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         self._log(f"Plugin-reviewed conversion fallback enabled: {enabled}")
         self._log(
-            f"Reviewed Amulet normalizations used: "
+            f"Reviewed Amulet normalizations selected during classification: "
             f"{sum(self._reviewed_amulet_normalizations_used.values()):,}"
         )
 
@@ -17265,7 +17439,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._reviewed_amulet_normalization_failures.values()
         )
         self._log(
-            f"Reviewed Amulet normalization fallbacks: {failure_count:,}"
+            f"Reviewed Amulet normalization fallbacks during classification: {failure_count:,}"
         )
         for reason, count in sorted(
             self._reviewed_amulet_normalization_failures.items()
@@ -17566,8 +17740,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             0,
         )
 
-        self._log("Conversion decision summary:")
-        self._log(f"  Reviewed normalizations used: {reviewed_used:,}")
+        self._log("Classification-stage comparison summary:")
+        self._log(f"  Reviewed normalizations selected: {reviewed_used:,}")
         self._log(
             f"  Unresolved candidates: {unresolved_candidates:,}"
         )
@@ -17576,11 +17750,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             f"{unresolved_without_candidate:,}"
         )
         self._log(
-            f"  Confirmed plugin conversions: {plugin_confirmations:,}"
+            f"  Classification comparisons with matching or expected conversions: {plugin_confirmations:,}"
         )
         self._log(f"  True plugin / Amulet differences: {true_differences:,}")
         self._log(
-            f"  Confirmed safe identities: {identity_confirmations:,}"
+            f"  Matching block identities: {identity_confirmations:,}"
         )
         self._log(
             f"  Identity differences after translation: "
@@ -17588,14 +17762,49 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         self._log(f"  Not exportable: {not_exportable:,}")
 
+    def _record_final_scan_conversion(self, source, item_name: str, outcome: str, amount: int) -> None:
+        """Counts the final scan decisions, with a bounded list of source-to-item details."""
+        self._final_scan_audit_totals[outcome] += amount
+        raw_key, selected_key = source
+        key = (outcome, raw_key or "(unknown)", selected_key or "(unknown)", item_name)
+        if (
+            key not in self._final_scan_audit_details
+            and len(self._final_scan_audit_details) >= self.MAX_AMULET_CONVERSION_AUDIT_ENTRIES
+        ):
+            self._final_scan_audit_omitted[outcome] += amount
+            return
+        self._final_scan_audit_details[key] = self._final_scan_audit_details.get(key, 0) + amount
+
+    def _log_final_scan_conversion_audit(self) -> None:
+        """Reports the planned inventory counts separately from translator observations."""
+        self._log("Final scan conversion decisions:")
+        self._log(
+            "  Counts reflect the storage plan after safe lookup, item conversion and safety checks, "
+            "not confirmation of saved inventory contents."
+        )
+        self._log("  Air and ignored paired-block halves are not listed as skipped items.")
+        totals = self._final_scan_audit_totals
+        self._log(f"  Total planned items: {totals['Planned items'] + totals['Planned unresolved items']:,}")
+        self._log(f"  Planned unresolved items: {totals['Planned unresolved items']:,}")
+        self._log(f"  Total skipped positions: {totals['Skipped positions'] + totals['Skipped unresolved positions']:,}")
+        self._log(f"  Skipped unresolved positions: {totals['Skipped unresolved positions']:,}")
+        self._log(f"  Rejected item counts: {totals['Rejected item counts']:,}")
+        for (outcome, raw_key, selected_key, item_name), amount in sorted(self._final_scan_audit_details.items()):
+            self._log(f"  {raw_key} -> {selected_key} -> {item_name} [{outcome}: {amount:,}]")
+        for outcome, amount in sorted(self._final_scan_audit_omitted.items()):
+            self._log(f"  Additional {outcome.lower()} omitted from details by limit: {amount:,}")
+
     def _log_amulet_conversion_comparison_audit(self) -> None:
         """
         Logs bounded resolver-source and Amulet normalization comparisons.
         """
-        self._log("Amulet conversion comparison audit:")
+        self._log_final_scan_conversion_audit()
+        self._log("")
+        self._log("Amulet conversion comparison audit (classification-stage observations):")
         self._log(
-            "  Purpose: report-only comparison of unique scanned conversions; "
-            "exported items are not changed."
+            "  Purpose: report-only comparison of classification results and translator hints. "
+            "These observations may precede safe lookup and final item counting; "
+            "see Final scan conversion decisions for the storage plan."
         )
         self._log_amulet_conversion_decision_summary()
         self._log("")
@@ -17650,11 +17859,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
                     if resolver_source == "reviewed Amulet normalization":
                         self._log(
-                            "    Candidate status: reviewed and used for export"
+                            "    Candidate status: reviewed and selected during classification"
                         )
                     else:
                         self._log(
-                            "    Candidate status: review only; not used for export"
+                            "    Candidate status: not selected during this classification"
                         )
 
         self._log(
@@ -18970,8 +19179,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Returns the maximum stack size for an exported item.
 
-        Most block items stack to 64, but some converted items such as beds
-        and shulker boxes should stay as one item per slot.
+        Most block items stack to 64. Signs, banners and straw beds stack to 16,
+        while regular beds and shulker boxes occupy one slot per item.
         """
         item_name = self.ITEM_NAME_OVERRIDES.get(str(item_name), str(item_name))
         actual_name, _damage_value = self._get_item_nbt_name_damage(item_name)
@@ -18984,6 +19193,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         if self._is_shulker_item_name(item_name):
             return 1
+
+        if actual_name in self.SIXTEEN_STACK_ITEMS:
+            return 16
 
         return self.ITEM_STACK_LIMIT
 
@@ -19330,6 +19542,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         skipped_by_reason: Dict[str, Dict[str, int]] = collections.defaultdict(lambda: collections.defaultdict(int))
         protected_positions: Set[Tuple[int, int, int]] = set()
 
+        self._final_scan_audit_totals = collections.Counter()
+        self._final_scan_audit_details = {}
+        self._final_scan_audit_omitted = collections.Counter()
+        final_scan_audit_enabled = getattr(self, "_operation_conversion_audit_enabled", False)
         self._scan_order = []
         self._fast_scan_failed = False
         self._fast_scan_fail_reason = ""
@@ -19495,14 +19711,24 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ):
                 protected_positions.add((x, y, z))
 
+            # Records the source and selected block only after any safe lookup or identity recovery.
+            audit_source = (raw_scan_key, scan_block_key) if final_scan_audit_enabled else None
+
             if skipped_key is not None:
+                if audit_source is not None:
+                    outcome = (
+                        "Skipped unresolved positions"
+                        if skipped_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
+                        else "Skipped positions"
+                    )
+                    self._record_final_scan_conversion(audit_source, skipped_key, outcome, 1)
                 skipped_reason = self._get_skipped_block_reason(skipped_key)
                 skipped_counts[skipped_key] += 1
                 skipped_by_reason[skipped_reason][skipped_key] += 1
                 if extra_export_items:
                     exportable_source_blocks += 1
                 for extra_item_name, extra_amount in extra_export_items:
-                    self._record_export_count(counts, extra_item_name, extra_amount)
+                    self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
                 continue
 
             if export_key is not None:
@@ -19520,7 +19746,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             export_key,
                         )
                     )
-                self._record_export_count(counts, export_key, export_amount)
+                self._record_export_count(counts, export_key, export_amount, audit_source)
 
                 if (
                     export_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
@@ -19529,7 +19755,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     self._unresolved_write_attempt_counts[export_key] += export_amount
 
             for extra_item_name, extra_amount in extra_export_items:
-                self._record_export_count(counts, extra_item_name, extra_amount)
+                self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
 
         if min_x is None:
             return (
