@@ -1,8 +1,6 @@
-> You may delete any part of this template if you want to start from a blank pull request description, except the **Contribution agreement** section.
+> You may shorten or replace this template, but you must keep the **Contribution agreement** section or provide an equivalent acknowledgement.
 >
-> The **Contribution agreement** section should remain in the pull request. If you remove it, you must still clearly acknowledge that you have read, understand, and agree to the contribution terms in `CONTRIBUTING.md`.
->
-> Pull requests that do not include this acknowledgement may not be merged.
+> Pull requests without clear acknowledgement of the applicable terms in `CONTRIBUTING.md` may not be merged.
 
 ## Summary
 
@@ -71,11 +69,10 @@ Leave boxes unchecked when they do not apply, and explain any testing that could
 
 By submitting this pull request, I confirm that:
 
-* [ ] I have read, understand, and agree to the contribution terms in [CONTRIBUTING.md](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/blob/main/CONTRIBUTING.md).
-* [ ] I have the right to submit this contribution.
-* [ ] This contribution is my own work, or I have permission to submit it.
-* [ ] This contribution does not knowingly include code, text, media, assets, or other material that I do not have permission to share.
-* [ ] I understand that this contribution may be used, modified, distributed, and licensed according to the terms in `CONTRIBUTING.md`.
+* [ ] I have read, understand, and agree to the contribution terms in [CONTRIBUTING.md](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/blob/main/CONTRIBUTING.md), and grant the permissions described in the agreement, including use of this contribution under future public Project licenses (including custom licenses), as described in Section 5.
+* [ ] I have the necessary rights and permissions to submit this contribution and grant the permissions described in the agreement. I have identified any third-party material and applicable licensing conditions, or confirmed that none are included.
+
+Any requested licensing exceptions or additional permissions (if any):
 
 ---
 
