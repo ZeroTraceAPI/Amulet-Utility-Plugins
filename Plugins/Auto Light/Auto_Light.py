@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 
+import numpy
 import wx
 
 try:
@@ -19,6 +20,7 @@ except Exception:
     ImageFont = None
 
 from amulet.api.block import Block
+from amulet.api.level import BaseLevel
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 from amulet.utils import block_coords_to_chunk_coords
@@ -8982,6 +8984,129 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         minimum, maximum = self.world.bounds(dim).bounds
         return (*minimum, *maximum)
 
+    def _scan_light_strength(self, block, count, treat_inactive_as_lit, stats):
+        name = block.base_name
+        if name not in LIGHT_SOURCES:
+            return 0
+
+        potential = self._estimate_light_strength(block, True)
+        if potential <= 0:
+            return 0
+
+        stats["light_capable_sources_found"] += count
+        actual = (
+            self._estimate_light_strength(block, False)
+            if name in CONDITIONAL_LIGHT_SOURCES
+            else potential
+        )
+        if actual > 0:
+            stats["active_sources_found"] += count
+        elif treat_inactive_as_lit:
+            stats["inactive_sources_treated_as_lit"] += count
+        else:
+            stats["inactive_sources_ignored"] += count
+
+        return potential if treat_inactive_as_lit else actual
+
+    def _scan_light_region(self, region, dim, plat, ver, treat_inactive_as_lit, stats, light_index):
+        _, _cx, _cz, min_x, max_x, min_y, max_y, min_z, max_z = region
+        volume = (max_x - min_x) * (max_y - min_y) * (max_z - min_z)
+        if (
+            volume >= 64
+            and plat == "bedrock"
+            and getattr(self.world, "sub_chunk_size", None) == 16
+            and getattr(self.world.get_version_block, "__func__", None) is BaseLevel.get_version_block
+            and self._scan_light_palette(region, dim, plat, ver, treat_inactive_as_lit, stats, light_index)
+        ):
+            return
+
+        for x in range(min_x, max_x):
+            for y in range(min_y, max_y):
+                for z in range(min_z, max_z):
+                    stats["positions_scanned"] += 1
+                    block, _ = self.world.get_version_block(x, y, z, dim, (plat, ver))
+                    strength = self._scan_light_strength(block, 1, treat_inactive_as_lit, stats)
+                    if strength > 0:
+                        light_index[(x, y, z)] = strength
+
+    def _scan_light_palette(self, region, dim, plat, ver, treat_inactive_as_lit, stats, light_index):
+        _, cx, cz, min_x, max_x, min_y, max_y, min_z, max_z = region
+        shape = (max_x - min_x, max_y - min_y, max_z - min_z)
+        chunk = self.world.get_chunk(cx, cz, dim)
+        array = numpy.asarray(chunk.blocks[
+            min_x - cx * 16:max_x - cx * 16,
+            min_y:max_y,
+            min_z - cz * 16:max_z - cz * 16,
+        ])
+        if array.shape != shape or array.dtype.kind not in "ui":
+            return False
+
+        flat = array.ravel()
+        translator = self.world.translation_manager.get_version(plat, ver).block
+        get_block = self.world.get_version_block
+
+        def position(index):
+            x, remainder = divmod(int(index), shape[1] * shape[2])
+            y, z = divmod(remainder, shape[2])
+            return min_x + x, min_y + y, min_z + z
+
+        entity_offsets = [
+            ((x - min_x) * shape[1] + y - min_y) * shape[2] + z - min_z
+            for x, y, z in chunk.block_entities.keys()
+            if min_x <= x < max_x and min_y <= y < max_y and min_z <= z < max_z
+        ]
+        ordinary_offsets = None
+        if entity_offsets:
+            mask = numpy.ones(flat.size, dtype=bool)
+            mask[entity_offsets] = False
+            ordinary_offsets = numpy.flatnonzero(mask)
+            ordinary = flat[ordinary_offsets]
+        else:
+            ordinary = flat
+
+        ids, first, inverse, counts = numpy.unique(
+            ordinary, return_index=True, return_inverse=True, return_counts=True
+        )
+        inverse = inverse.ravel()
+        strengths = numpy.zeros(len(ids), dtype=numpy.uint8)
+        individual_groups = numpy.zeros(len(ids), dtype=bool)
+        for group, (palette_id, first_offset, count) in enumerate(zip(ids, first, counts)):
+            stored_block = chunk.block_palette[int(palette_id)]
+            parts = stored_block.block_tuple
+            translated, _, needs_context = translator.from_universal(parts[0])
+            if (
+                needs_context
+                or not isinstance(translated, Block)
+                or any(translator.from_universal(part)[2] for part in parts[1:])
+            ):
+                individual_groups[group] = True
+                continue
+
+            offset = first_offset if ordinary_offsets is None else ordinary_offsets[first_offset]
+            block, _ = get_block(*position(offset), dim, (plat, ver))
+            strengths[group] = self._scan_light_strength(block, int(count), treat_inactive_as_lit, stats)
+
+        resolved = numpy.zeros(flat.size, dtype=numpy.uint8)
+        if ordinary_offsets is None:
+            resolved[:] = strengths[inverse]
+        else:
+            resolved[ordinary_offsets] = strengths[inverse]
+
+        offsets = numpy.flatnonzero(individual_groups[inverse])
+        if ordinary_offsets is not None:
+            offsets = ordinary_offsets[offsets]
+        for offset in offsets:
+            block, _ = get_block(*position(offset), dim, (plat, ver))
+            resolved[offset] = self._scan_light_strength(block, 1, treat_inactive_as_lit, stats)
+        for offset in entity_offsets:
+            block, _ = get_block(*position(offset), dim, (plat, ver))
+            resolved[offset] = self._scan_light_strength(block, 1, treat_inactive_as_lit, stats)
+
+        stats["positions_scanned"] += flat.size
+        for offset in numpy.flatnonzero(resolved):
+            light_index[position(offset)] = int(resolved[offset])
+        return True
+
     def _build_light_index(
         self,
         selection_boxes,
@@ -9048,45 +9173,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             if not available:
                 continue
 
-            for x in range(min_x, max_x):
-                for y in range(min_y, max_y):
-                    for z in range(min_z, max_z):
-                        stats["positions_scanned"] += 1
-                        block, _ = self.world.get_version_block(
-                            x, y, z, dim, (plat, ver)
-                        )
-                        name = block.base_name
-                        if name not in LIGHT_SOURCES:
-                            continue
-
-                        potential_strength = self._estimate_light_strength(
-                            block,
-                            True,
-                        )
-                        if potential_strength <= 0:
-                            continue
-
-                        stats["light_capable_sources_found"] += 1
-                        is_conditional = name in CONDITIONAL_LIGHT_SOURCES
-                        actual_strength = (
-                            self._estimate_light_strength(block, False)
-                            if is_conditional
-                            else potential_strength
-                        )
-                        if actual_strength > 0:
-                            stats["active_sources_found"] += 1
-
-                        if treat_inactive_as_lit:
-                            strength = potential_strength
-                            if is_conditional and actual_strength <= 0:
-                                stats["inactive_sources_treated_as_lit"] += 1
-                        else:
-                            strength = actual_strength
-                            if is_conditional and actual_strength <= 0:
-                                stats["inactive_sources_ignored"] += 1
-
-                        if strength > 0:
-                            light_index[(x, y, z)] = strength
+            self._scan_light_region(
+                region, dim, plat, ver, treat_inactive_as_lit, stats, light_index
+            )
 
         stats["chunks_checked"] = len(chunk_availability)
         stats["available_chunks"] = sum(
@@ -9118,7 +9207,30 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         light_index,
         radius,
         ignored_existing_source=None,
+        light_buckets=None,
     ):
+        if not light_index:
+            return False
+
+        if light_buckets is not None and radius >= 2:
+            size = SMART_LIGHT_BUCKET_SIZE
+            nearby = [
+                light_buckets.get((bx, by, bz), ())
+                for bx in range((x - radius) // size, (x + radius) // size + 1)
+                for by in range((y - 1) // size, (y + 1) // size + 1)
+                for bz in range((z - radius) // size, (z + radius) // size + 1)
+            ]
+            if sum(map(len, nearby)) <= (2 * radius + 1) ** 2:
+                radius_squared = radius * radius
+                for sources in nearby:
+                    for sx, sy, sz, _strength, is_placed in sources:
+                        if is_placed or abs(sy - y) > 1:
+                            continue
+                        dx, dz = sx - x, sz - z
+                        if dx * dx + dz * dz <= radius_squared and (sx, sy, sz) != ignored_existing_source:
+                            return True
+                return False
+
         for dx in range(-radius, radius + 1):
             for dz in range(-radius, radius + 1):
                 if dx * dx + dz * dz > radius * radius:
@@ -9163,28 +9275,33 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         z,
         light_buckets,
         ignored_existing_source=None,
+        prune_dense=False,
     ):
-        bucket_x, bucket_y, bucket_z = self._light_bucket_key(x, y, z)
-        bucket_radius = (
-            SMART_LIGHT_MAX_DISTANCE + SMART_LIGHT_BUCKET_SIZE - 1
-        ) // SMART_LIGHT_BUCKET_SIZE
+        if not light_buckets:
+            return 0, False
+
+        size = SMART_LIGHT_BUCKET_SIZE
+        distance_limit = SMART_LIGHT_MAX_DISTANCE
         strongest = 0
         strongest_is_placed = False
 
-        for offset_x in range(-bucket_radius, bucket_radius + 1):
-            for offset_y in range(-bucket_radius, bucket_radius + 1):
-                for offset_z in range(-bucket_radius, bucket_radius + 1):
-                    sources = light_buckets.get(
-                        (
-                            bucket_x + offset_x,
-                            bucket_y + offset_y,
-                            bucket_z + offset_z,
-                        ),
-                        (),
-                    )
+        for bx in range((x - distance_limit) // size, (x + distance_limit) // size + 1):
+            for by in range((y - distance_limit) // size, (y + distance_limit) // size + 1):
+                for bz in range((z - distance_limit) // size, (z + distance_limit) // size + 1):
+                    sources = light_buckets.get((bx, by, bz), ())
+                    if prune_dense and len(sources) >= 8:
+                        dx = max(bx * size - x, x - (bx + 1) * size + 1, 0)
+                        dy = max(by * size - y, y - (by + 1) * size + 1, 0)
+                        dz = max(bz * size - z, z - (bz + 1) * size + 1, 0)
+                        possible = distance_limit + 1 - dx - dy - dz
+                        if possible <= 0 or possible < strongest or (possible == strongest and not strongest_is_placed):
+                            continue
                     for source in sources:
-                        source_x, source_y, source_z, strength = source[:4]
-                        is_placed = bool(source[4]) if len(source) > 4 else False
+                        if len(source) == 5:
+                            source_x, source_y, source_z, strength, is_placed = source
+                        else:
+                            source_x, source_y, source_z, strength = source[:4]
+                            is_placed = source[4] if len(source) > 4 else False
                         if (
                             ignored_existing_source is not None
                             and not is_placed
@@ -9210,7 +9327,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                             )
                         ):
                             strongest = effective
-                            strongest_is_placed = is_placed
+                            strongest_is_placed = bool(is_placed)
                             if strongest >= 15:
                                 return 15, strongest_is_placed
 
@@ -9220,18 +9337,72 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     def _is_missing_chunk_error(exc):
         return exc.__class__.__name__ == "ChunkDoesNotExist"
 
-    def _get_block_if_available(self, x, y, z, dim, plat, ver, dimension_limits=None):
+    def _make_placement_reader(self, dim, plat, ver):
+        world = self.world
+        native_read = world.get_version_block
+        version = (plat, ver)
+
+        def read_native(x, y, z):
+            return native_read(x, y, z, dim, version)[0]
+
+        if (
+            plat != "bedrock"
+            or getattr(world, "sub_chunk_size", None) != 16
+            or getattr(native_read, "__func__", None) is not BaseLevel.get_version_block
+        ):
+            return read_native
+
+        translator = world.translation_manager.get_version(plat, ver).block
+        translated_states = {}
+        individual_states = set()
+
+        def read_block(x, y, z):
+            cx, cz = x // 16, z // 16
+            chunk = world.get_chunk(cx, cz, dim)
+            if (x, y, z) in chunk.block_entities:
+                return read_native(x, y, z)
+
+            stored = chunk.get_block(x - cx * 16, y, z - cz * 16)
+            cached = translated_states.get(stored)
+            if cached is not None:
+                return cached
+            if stored in individual_states:
+                return read_native(x, y, z)
+
+            parts = stored.block_tuple
+            translated, extra, needs_context = translator.from_universal(parts[0])
+            if (
+                needs_context
+                or extra is not None
+                or not isinstance(translated, Block)
+                or any(translator.from_universal(part)[2] for part in parts[1:])
+            ):
+                if len(individual_states) < 4096:
+                    individual_states.add(stored)
+                return read_native(x, y, z)
+
+            block, extra = native_read(x, y, z, dim, version)
+            if isinstance(block, Block) and extra is None and len(translated_states) < 4096:
+                translated_states[stored] = block
+            return block
+
+        return read_block
+
+    def _get_block_if_available(self, x, y, z, dim, plat, ver, dimension_limits=None, read_block=None, known_chunk=None):
         if dimension_limits is None:
             dimension_limits = self._dimension_limits(dim)
         x0, y0, z0, x1, y1, z1 = dimension_limits
         if not (x0 <= x < x1 and y0 <= y < y1 and z0 <= z < z1):
             return None
 
-        cx, cz = block_coords_to_chunk_coords(x, z)
-        if not self.world.has_chunk(cx, cz, dim):
-            return None
+        if known_chunk is None or (x // 16, z // 16) != known_chunk:
+            cx, cz = block_coords_to_chunk_coords(x, z)
+            if not self.world.has_chunk(cx, cz, dim):
+                return None
 
         try:
+            if read_block is not None:
+                return read_block(x, y, z)
             block, _ = self.world.get_version_block(
                 x, y, z, dim, (plat, ver)
             )
@@ -9630,6 +9801,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         support_cache=None,
         replace_cache=None,
         dimension_limits=None,
+        read_block=None,
+        known_chunk=None,
+        previous_below=None,
     ):
 
         if placement_kind == "full":
@@ -9637,9 +9811,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         if dimension_limits is None:
             dimension_limits = self._dimension_limits(dim)
-        below = self._get_block_if_available(
-            x, y - 1, z, dim, plat, ver, dimension_limits
-        )
+        below = previous_below
+        if below is None:
+            below = self._get_block_if_available(
+                x, y - 1, z, dim, plat, ver, dimension_limits, read_block, known_chunk
+            )
 
         if below is not None and (
             below.base_name in UNSTACKABLE_LIGHT_BASES or (
@@ -9678,7 +9854,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
             for (dx, dz), facing in directions.items():
                 side_block = self._get_block_if_available(
-                    x + dx, y, z + dz, dim, plat, ver, dimension_limits
+                    x + dx, y, z + dz, dim, plat, ver, dimension_limits, read_block, known_chunk
                 )
                 if side_block is None:
                     continue
@@ -9688,7 +9864,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         if placement_kind == "lantern" and allow_ceiling_lanterns:
             above = self._get_block_if_available(
-                x, y + 1, z, dim, plat, ver, dimension_limits
+                x, y + 1, z, dim, plat, ver, dimension_limits, read_block, known_chunk
             )
 
             if above is not None and self._is_valid_support(above, support_cache, "bottom", placement_kind):
@@ -9735,6 +9911,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 for placed_y in placed_columns.get((x, z), ())
             )
 
+        if not placed_spacing_buckets:
+            return False
+
         bucket_x, bucket_z = self._spacing_bucket_key(
             x,
             z,
@@ -9759,6 +9938,31 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         return True
 
         return False
+
+    def _column_spacing_conflicts(
+        self, x, z, min_y, max_y, use_row_spacing, spacing_value,
+        placed_columns, placed_spacing_buckets, spacing_bucket_size,
+    ):
+        blocked = set()
+        if use_row_spacing:
+            for placed_y in placed_columns.get((x, z), ()):
+                blocked.update(range(max(min_y, placed_y - 2), min(max_y, placed_y + 3)))
+            return blocked
+
+        if not placed_spacing_buckets:
+            return blocked
+
+        bucket_x, bucket_z = self._spacing_bucket_key(x, z, spacing_bucket_size)
+        bucket_radius = (spacing_value + spacing_bucket_size - 1) // spacing_bucket_size
+        spacing_squared = spacing_value * spacing_value
+        for bx in range(bucket_x - bucket_radius, bucket_x + bucket_radius + 1):
+            for bz in range(bucket_z - bucket_radius, bucket_z + bucket_radius + 1):
+                for px, py, pz in placed_spacing_buckets.get((bx, bz), ()):
+                    if py < min_y - 2 or py > max_y + 1:
+                        continue
+                    if (x - px) ** 2 + (z - pz) ** 2 <= spacing_squared:
+                        blocked.update(range(max(min_y, py - 2), min(max_y, py + 3)))
+        return blocked
 
     def _record_placed_spacing_position(
         self,
@@ -10052,9 +10256,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 )
                 light_buckets = (
                     self._build_light_buckets(light_index)
-                    if use_smart_coverage
+                    if use_smart_coverage or (radius >= 2 and len(light_index) <= 65536)
                     else None
                 )
+                prune_dense_coverage = use_smart_coverage and len(light_index) >= 256
                 initial_light_bucket_count = (
                     len(light_buckets) if light_buckets is not None else 0
                 )
@@ -10125,6 +10330,19 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         grid_origin_z,
                     )
 
+                read_block = self._make_placement_reader(dim, plat, ver)
+                reuse_chunk_check = (
+                    plat == "bedrock"
+                    and getattr(self.world, "sub_chunk_size", None) == 16
+                    and getattr(self.world.has_chunk, "__func__", None) is BaseLevel.has_chunk
+                    and getattr(self.world.get_chunk, "__func__", None) is BaseLevel.get_chunk
+                    and getattr(self.world.get_version_block, "__func__", None) is BaseLevel.get_version_block
+                )
+                floor_support_only = (
+                    (placement_kind == "torch" and not allow_wall_torches)
+                    or (placement_kind == "lantern" and not allow_ceiling_lanterns)
+                    or placement_kind == "firefly"
+                )
                 support_cache = {}
                 replace_cache = {}
                 chunk_availability = {}
@@ -10159,6 +10377,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         )
                         continue
 
+                    known_chunk = (cx, cz) if reuse_chunk_check and max_y - min_y >= 16 else None
+                    reuse_previous_below = known_chunk is not None and placement_kind != "full"
                     columns = self._ordered_region_columns(
                         min_x,
                         max_x,
@@ -10178,25 +10398,34 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                             )
                             continue
 
+                        blocked_heights = None
+                        if max_y - min_y >= 16:
+                            blocked_heights = self._column_spacing_conflicts(
+                                x, z, min_y, max_y, use_row_spacing, spacing_value,
+                                placed_columns, placed_spacing_buckets, spacing_bucket_size,
+                            )
+
+                        previous_y = min_y - 2
+                        previous_block = None
                         for y in range(min_y, max_y):
                             counters["candidate_positions_checked"] += 1
 
-                            if self._has_placed_spacing_conflict(
-                                x,
-                                y,
-                                z,
-                                use_row_spacing,
-                                spacing_value,
-                                placed_columns,
-                                placed_spacing_buckets,
-                                spacing_bucket_size,
+                            if (
+                                y in blocked_heights if blocked_heights is not None
+                                else self._has_placed_spacing_conflict(
+                                    x, y, z, use_row_spacing, spacing_value,
+                                    placed_columns, placed_spacing_buckets, spacing_bucket_size,
+                                )
                             ):
                                 counters["spacing_skips"] += 1
                                 continue
 
-                            current_block, _ = self.world.get_version_block(
-                                x, y, z, dim, (plat, ver)
-                            )
+                            current_block = read_block(x, y, z)
+                            previous_below = None
+                            if reuse_previous_below:
+                                if previous_y == y - 1:
+                                    previous_below = previous_block
+                                previous_y, previous_block = y, current_block
 
                             replaceable_current = (
                                 replace_plants
@@ -10240,6 +10469,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                     counters["target_restriction_skips"] += 1
                                     continue
 
+                            if (
+                                previous_below is not None
+                                and floor_support_only
+                                and previous_below.base_name in AIR
+                            ):
+                                counters["no_valid_placement"] += 1
+                                continue
+
                             place = self._try_place(
                                 x,
                                 y,
@@ -10258,6 +10495,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 support_cache,
                                 replace_cache,
                                 dimension_limits,
+                                read_block,
+                                known_chunk,
+                                previous_below,
                             )
                             if not place:
                                 counters["no_valid_placement"] += 1
@@ -10285,6 +10525,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                     z,
                                     light_buckets,
                                     ignored_existing_source,
+                                    prune_dense_coverage,
                                 )
                                 if calculated_level > 0:
                                     if source_is_placed:
@@ -10299,6 +10540,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 light_index,
                                 radius,
                                 ignored_existing_source,
+                                light_buckets,
                             ):
                                 counters["existing_coverage_skips"] += 1
                                 continue
@@ -10338,6 +10580,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 place,
                                 None,
                             )
+                            previous_block = None
                             placed += 1
                             self._remove_existing_light(light_index, light_buckets, x, y, z)
 
@@ -10364,6 +10607,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 placed_spacing_buckets,
                                 spacing_bucket_size,
                             )
+                            if blocked_heights is not None:
+                                blocked_heights.update(range(y + 1, min(max_y, y + 3)))
                             changed_chunks.add((cx, cz))
 
                 placement_time = perf_counter() - placement_start
