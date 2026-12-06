@@ -9,6 +9,7 @@ Auto Farmland is an Amulet Map Editor operation plugin for turning exposed terra
 * Supports a fixed crop growth stage or a repeatable random range of growth stages.
 * Chooses the automatic row direction separately for each selection box.
 * Detects existing water before planning new irrigation.
+* Combines nearby planned water sources when one safe source can cover the same farmland without displacing more crops or requiring more dirt floors.
 * Adds open water or waterlogged upper-slab covers when safe positions are available.
 * Includes 100 selectable upper-slab types, including sulfur, cinnabar, poplar, wool and concrete variants. Available materials depend on the world version.
 * Protects blocks with stored data, such as chests, as well as crops and other useful plants, unsuitable surfaces, and unfamiliar obstacles.
@@ -28,11 +29,11 @@ Auto Farmland is an Amulet Map Editor operation plugin for turning exposed terra
 ```
 
 3. Restart Amulet Editor.
-4. Open a world, open the Operations tab, and refresh the plugin list if needed.
+4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
 
 ## Commented and Uncommented Files
 
-Some releases include two versions of the same plugin:
+The repository includes two editions of Auto Farmland. Release assets contain only the uncommented edition:
 
 * **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
 * **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
@@ -67,7 +68,7 @@ When grass replacement is disabled, the original support block remains and farml
 Raised mode supports:
 
 * **Natural terrain only**, which uses an approved list of full blocks that look like natural terrain.
-* **Any safe full block**, which allows more full blocks while still rejecting partial blocks, liquids, plants, interactive blocks, and blocks with stored data.
+* **Any safe full block**, which uses recognized full blocks, including double slabs, while rejecting single slabs, other partial blocks, liquids, plants, interactive blocks, unfamiliar blocks, and blocks with stored data.
 
 **Skip isolated raised farmland** can prevent scattered single farmland blocks from appearing across rough terrain.
 
@@ -75,7 +76,7 @@ Raised mode supports:
 
 **Replace decorative plants above targets** allows grass, ferns, flowers, mushrooms and other fungi, moss carpets, and similar decorations on the approved list to be removed when needed.
 
-Existing crops, saplings, berry bushes, cactus, bamboo, productive vines, unfamiliar plants, and other protected blocks are not cleared automatically. Both halves of supported two-block plants are removed together only when it is safe to remove the entire plant.
+Existing crops, saplings, berry bushes, cactus, bamboo, productive vines, unfamiliar plants, and other protected blocks are not cleared automatically. Both halves of supported two-block plants, including older tall flowers and double-height grass, are removed together only when their saved states match and the entire plant can be safely removed. Waterlogged plants and other water-bearing blocks are protected so clearing vegetation does not remove irrigation water.
 
 ## Crop Layouts
 
@@ -120,7 +121,9 @@ Stem layouts use the selected fixed growth state.
 
 Auto Farmland checks for existing water within normal farmland hydration range before adding new sources.
 
-When **Add water sources where safely needed** is enabled, the plugin chooses safe positions that supply water to the most farmland still needing it. It does not force water into places without suitable surrounding blocks or into space reserved for fruit.
+When **Add water sources where safely needed** is enabled, the plugin chooses safe positions that supply water to the most farmland still needing it. New water requires suitable surrounding ground and a solid floor, such as a recognized full block or an upper slab. The plugin does not place water in space reserved for fruit. Nearby planned sources can be combined when one source provides the required coverage without reducing crop space or requiring more dirt floors.
+
+**Add dirt floors beneath new water sources** is optional and off by default. When enabled, the plugin can fill air or replace a dry lower slab or stair with ordinary dirt directly beneath a new water source, provided that position is inside the selection. Suitable existing floors are preferred when they provide the same hydration coverage. Waterlogged blocks, blocks with stored data and other unsuitable materials are not replaced. Only the floors needed by the final water placements are changed. Include the block layer below the intended water sources in the selection if you want the plugin to add dirt there.
 
 New water can be placed as:
 
@@ -139,13 +142,14 @@ Forced moisture values may later change normally when the world runs in Minecraf
 
 ## Safety and Selection Behavior
 
-Auto Farmland plans first and writes afterward. Before applying the farm, it checks that the relevant source blocks still match the plan.
+Auto Farmland plans first and writes afterward. Before applying the farm, it checks that the relevant source blocks still match the plan. This includes the floors and surrounding ground of new water sources, and existing water used when irrigation is enabled.
 
 The plugin also:
 
 * Requires farmland and crop positions to remain inside the selected height.
+* Rejects selections outside the dimension's build limits before scanning, so the operation does not place blocks that cannot be saved.
 * Protects blocks with stored data and unsuitable top blocks.
-* Checks nearby blocks at the edges of the selection without changing blocks outside the selected farm.
+* Checks nearby blocks at the edges of the selection within the dimension's build limits, without changing blocks outside the selected farm.
 * Skips unavailable chunks safely.
 * Keeps the earlier layout when selection boxes overlap.
 * Applies the completed farm as one undoable Amulet operation.

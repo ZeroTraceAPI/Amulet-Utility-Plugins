@@ -40,17 +40,17 @@ Preview media is available in the [`Media`](Media) folder, with separate folders
 
 ## Plugin Installation and Compatibility
 
-1. Download any plugin `.py` file you want to use.
-2. Move it into:
+1. Download one `.py` file for each plugin you want to use from its folder or the repository's [Releases](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/releases) page.
+2. Move the files into:
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\plugins\operations
 ```
 
 3. Restart Amulet Editor.
-4. Open the Operations tab and refresh the plugin list if needed.
+4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
 
-Create the folders manually if they do not already exist.
+Create the folders manually if they do not already exist. Release assets contain only the uncommented editions. Install only one edition of each plugin at a time.
 
 The plugins are currently tested on Windows 11. Linux and macOS may also work but are not currently verified, so testing, compatibility reports, and contributions for those platforms are welcome. World Chunk Pre-Generator is designed for Minecraft Bedrock Edition, and its import and activation steps may differ by platform.
 
@@ -62,7 +62,7 @@ The official source is the [Amulet Utility Plugins GitHub repository](https://gi
 
 Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for details. Use GitHub Issues or GitHub Discussions for public questions, bug reports, requests, compatibility reports, and testing notes when possible.
 
-If you do not want to create a GitHub account, contact the maintainer at:
+If you do not want to create a GitHub account, or a message should not be public, contact the maintainer at:
 
 `ZeroTraceAPI@proton.me`
 

@@ -30,11 +30,11 @@ The plugin scans and counts the selection, converts supported placed blocks into
 ```
 
 3. Restart Amulet Editor.
-4. Open a world, open the Operations tab, and refresh the plugin list if needed.
+4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
 
 ## Commented and Uncommented Files
 
-Some releases include two versions of the same plugin:
+The repository includes two editions of Blocks to Storage. Release assets contain only the uncommented edition:
 
 * **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
 * **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.

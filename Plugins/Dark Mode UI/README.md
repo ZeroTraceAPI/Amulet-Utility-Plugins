@@ -27,11 +27,11 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 ```
 
 3. Restart Amulet Editor.
-4. Open a world, open the Operations tab, and refresh the plugin list if needed.
+4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
 
 ## Commented and Uncommented Files
 
-Some releases include two versions of the same plugin:
+The repository includes two editions of Dark Mode UI. Release assets contain only the uncommented edition:
 
 * **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
 * **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
