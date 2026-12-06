@@ -4,7 +4,7 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 
 ## Main Features
 
-* Places torches, lanterns, copper lights, sea lanterns, or firefly bushes.
+* Places torches, lanterns, copper lights, decorative light blocks, End Rods, invisible Light Blocks, or firefly bushes.
 * Can detect existing lights within a fixed distance using Legacy Light Radius.
 * Can estimate how far recognized Minecraft Bedrock Edition light sources reach, based on their brightness and saved state.
 * Includes spread placement and regular row / grid spacing.
@@ -71,8 +71,17 @@ Supported light types:
 * Oxidized Copper Bulb
 * Sea Lantern
 * Firefly Bush
+* Glowstone
+* Shroomlight
+* Ochre Froglight
+* Verdant Froglight
+* Pearlescent Froglight
+* Crying Obsidian
+* Jack o'Lantern
+* End Rod
+* Light Block
 
-Copper lanterns and bulbs can optionally use waxed variants. Copper bulbs can also be placed in their lit state.
+Copper lanterns and bulbs can optionally use waxed variants. Copper bulbs can also be placed in their lit state. Froglights are placed upright, and Jack o'Lanterns face north. End Rods emit light level 14 and can point away from floors, walls or ceilings. Light Blocks provide invisible lighting with a brightness slider from 1 to 15 (15 by default). Their icon reflects the selected brightness when the texture is available.
 
 Some lights are unavailable in older worlds. If Amulet cannot place the selected light correctly in your world version, Auto Light stops before making any changes.
 
@@ -111,12 +120,17 @@ Additional controls appear when relevant:
 * **Allow wall torches**
 * **Allow floor lanterns**
 * **Allow ceiling lanterns**
+* **Allow floor End Rods**
+* **Allow wall End Rods**
+* **Allow ceiling End Rods**
 * **Waxed copper variants**
 * **Lit copper bulbs**
 * **Only place on air**
 * **Replace plants / grass with lights**
 
-Torches and lanterns check the surface they will attach to. For example, a torch can stand on an upper slab, but not on a lower slab. Lanterns can hang from vertical chains. Some partial or unusual blocks are skipped when their support is uncertain.
+Torches, lanterns and End Rods check the surface they will attach to. End Rods prefer floors, then walls, then ceilings when multiple enabled surfaces are suitable. For example, a torch can stand on an upper slab, but not on a lower slab. Lanterns can hang from vertical chains. Some partial or unusual blocks are skipped when their support is uncertain.
+
+Light Blocks are placed only in air, regardless of the two replacement options. They do not replace plants, liquids, existing Light Blocks or other blocks.
 
 When plant replacement is enabled, Auto Light only replaces plants on its approved list, including short grass, dry grass, flowers, and older two-block plants. Most crops, saplings, and unfamiliar plants are left alone. Tall seagrass and other supported two-block plants are left alone when only one half is selected. Auto Light leaves lower cactus, bamboo, kelp, and big dripleaf stems alone when another part of the plant is above them. Replacing an approved underwater plant can also remove the water in that block.
 

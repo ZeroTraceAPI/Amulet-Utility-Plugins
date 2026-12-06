@@ -24,7 +24,7 @@ from amulet.api.level import BaseLevel
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 from amulet.utils import block_coords_to_chunk_coords
-from amulet_nbt import TAG_String, TAG_Byte
+from amulet_nbt import TAG_String, TAG_Byte, TAG_Int
 
 LIGHT_STRENGTH = {
     "torch": 14,
@@ -321,8 +321,19 @@ COPPER_LANTERN_CHOICES = set(COPPER_LANTERN_MAP.keys())
 COPPER_BULB_CHOICES = set(COPPER_BULB_MAP.keys())
 COPPER_VARIANT_CHOICES = COPPER_LANTERN_CHOICES | COPPER_BULB_CHOICES
 
+DECORATIVE_LIGHT_MAP = {
+    "Glowstone": "glowstone",
+    "Shroomlight": "shroomlight",
+    "Ochre Froglight": "ochre_froglight",
+    "Verdant Froglight": "verdant_froglight",
+    "Pearlescent Froglight": "pearlescent_froglight",
+    "Crying Obsidian": "crying_obsidian",
+    "Jack o'Lantern": "lit_pumpkin",
+}
+
 FULL_BLOCK_CHOICES = {
     "Sea Lantern",
+    *DECORATIVE_LIGHT_MAP,
     *COPPER_BULB_CHOICES,
 }
 
@@ -1051,6 +1062,9 @@ LIGHT_ICON_ITEM_IDS = {
     "Oxidized Copper Bulb": "oxidized_copper_bulb",
     "Sea Lantern": "sea_lantern",
     "Firefly Bush": "firefly_bush",
+    **DECORATIVE_LIGHT_MAP,
+    "End Rod": "end_rod",
+    "Light Block": "light_15",
 }
 
 LIGHT_ICON_FALLBACK_SPECS = {
@@ -1069,6 +1083,16 @@ LIGHT_ICON_FALLBACK_SPECS = {
     "Oxidized Copper Bulb": ("cube_all", "minecraft:block/oxidized_copper_bulb"),
     "Sea Lantern": ("cube_all", "minecraft:block/sea_lantern"),
     "Firefly Bush": ("generated", "minecraft:item/firefly_bush"),
+    "Glowstone": ("cube_all", "minecraft:block/glowstone"),
+    "Shroomlight": ("cube_all", "minecraft:block/shroomlight"),
+    "Crying Obsidian": ("cube_all", "minecraft:block/crying_obsidian"),
+    **{
+        choice: ("cube_faces", (f"minecraft:block/{name}_top", f"minecraft:block/{name}_side", f"minecraft:block/{name}_side"))
+        for choice, name in DECORATIVE_LIGHT_MAP.items() if name.endswith("_froglight")
+    },
+    "Jack o'Lantern": ("cube_faces", ("minecraft:block/pumpkin_top", "minecraft:block/jack_o_lantern", "minecraft:block/pumpkin_side")),
+    "End Rod": ("end_rod", "minecraft:block/end_rod"),
+    "Light Block": ("generated", "minecraft:item/light_15"),
 }
 
 def _light_selector_icon_offset(choice):
@@ -1078,7 +1102,7 @@ def _light_selector_icon_offset(choice):
         return LIGHT_SELECTOR_FULL_BLOCK_ICON_OFFSET
     if choice in TORCH_CHOICES:
         return LIGHT_SELECTOR_TORCH_ICON_OFFSET
-    if choice in LANTERN_CHOICES or choice == "Firefly Bush":
+    if choice in LANTERN_CHOICES or choice in ("Firefly Bush", "End Rod", "Light Block"):
         return LIGHT_SELECTOR_TALL_ICON_OFFSET
     return 0
 
@@ -1473,6 +1497,7 @@ class AmuletLightIconCache:
         self._icon_sources = {}
         self._bitmap_cache = {}
         self._compact_bitmap_cache = {}
+        self._light_block_level = 15
 
     @staticmethod
     def _local_app_data_root():
@@ -1637,11 +1662,16 @@ class AmuletLightIconCache:
     def _model_specs(self):
         specs = {}
         for choice, item_id in LIGHT_ICON_ITEM_IDS.items():
-            spec = self._resolve_model_spec(item_id)
+            fallback = LIGHT_ICON_FALLBACK_SPECS.get(choice)
+
+            spec = fallback if fallback and fallback[0] in ("cube_faces", "end_rod") else self._resolve_model_spec(item_id)
             if spec is None:
-                spec = LIGHT_ICON_FALLBACK_SPECS.get(choice)
+                spec = fallback
             if spec is not None:
                 specs[choice] = spec
+
+        for level in range(1, 15):
+            specs[f"Light Block {level}"] = ("generated", f"minecraft:item/light_{level:02d}")
         return specs
 
     def _select_atlas(self, specs):
@@ -1653,7 +1683,8 @@ class AmuletLightIconCache:
 
         required_suffixes = {
             self._texture_suffix(texture_reference)
-            for _kind, texture_reference in specs.values()
+            for _kind, references in specs.values()
+            for texture_reference in (references if isinstance(references, tuple) else (references,))
         }
         required_suffixes.discard("")
         candidates = []
@@ -1801,13 +1832,17 @@ class AmuletLightIconCache:
         left_shade=0.84,
         right_shade=0.68,
         face_scale=1.0,
+        left_texture=None,
+        right_texture=None,
     ):
         render_size = cls.BASE_ICON_SIZE * 4
         geometry_scale = render_size / 128.0
-        texture = cls._first_animation_frame(texture).resize(
-            (16, 16),
-            cls._nearest_filter(),
-        )
+        def prepare_face(face):
+            return cls._first_animation_frame(face).resize((16, 16), cls._nearest_filter())
+
+        top_texture = prepare_face(texture)
+        left_texture = top_texture if left_texture is None else prepare_face(left_texture)
+        right_texture = top_texture if right_texture is None else prepare_face(right_texture)
         canvas = Image.new("RGBA", (render_size, render_size), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas, "RGBA")
         center_x = render_size / 2.0
@@ -1832,7 +1867,7 @@ class AmuletLightIconCache:
         right_x = (-face_width / 2.0, face_height / 2.0)
         right_y = (0.0, side_height)
 
-        def draw_face(origin, basis_x, basis_y, shade):
+        def draw_face(origin, basis_x, basis_y, shade, texture):
             for source_y in range(16):
                 for source_x in range(16):
                     pixel = texture.getpixel((source_x, source_y))
@@ -1850,13 +1885,50 @@ class AmuletLightIconCache:
                     ]
                     draw.polygon(polygon, fill=cls._shade_pixel(pixel, shade))
 
-        draw_face(left_origin, left_x, left_y, left_shade)
-        draw_face(right_origin, right_x, right_y, right_shade)
-        draw_face(top_origin, top_x, top_y_basis, top_shade)
+        draw_face(left_origin, left_x, left_y, left_shade, left_texture)
+        draw_face(right_origin, right_x, right_y, right_shade, right_texture)
+        draw_face(top_origin, top_x, top_y_basis, top_shade, top_texture)
         return canvas.resize(
             (cls.BASE_ICON_SIZE, cls.BASE_ICON_SIZE),
             cls._smooth_filter(),
         )
+
+    @classmethod
+    def _render_end_rod_icon(cls, texture):
+
+        texture = cls._first_animation_frame(texture).resize((16, 16), cls._nearest_filter())
+        size = cls.BASE_ICON_SIZE * 4
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas, "RGBA")
+        scale = size / 64.0
+
+        def project(x, y, z):
+            return ((32 + (x - z) * 2.0) * scale, (58 - y * 2.8 + (x + z - 16) * 0.9) * scale)
+
+        def face(origin, u, v, bounds, shade):
+            left, top, right, bottom = bounds
+            width, height = right - left, bottom - top
+            for row in range(height):
+                for column in range(width):
+                    pixel = texture.getpixel((left + column, top + row))
+                    if not pixel[3]:
+                        continue
+                    polygon = []
+                    for a, b in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                        x, y, z = (origin[i] + u[i] * (column + a) / width + v[i] * (row + b) / height for i in range(3))
+                        polygon.append(project(x, y, z))
+                    draw.polygon(polygon, fill=cls._shade_pixel(pixel, shade))
+
+        for low, high, bottom_y, top_y, top_uv, side_uv in (
+            (6, 10, 0, 1, (2, 2, 6, 6), (2, 6, 6, 7)),
+            (7, 9, 1, 16, (2, 0, 4, 2), (0, 0, 2, 15)),
+        ):
+            span = high - low
+            drop = bottom_y - top_y
+            face((low, top_y, high), (span, 0, 0), (0, drop, 0), side_uv, 0.84)
+            face((high, top_y, low), (0, 0, span), (0, drop, 0), side_uv, 0.68)
+            face((low, top_y, low), (span, 0, 0), (0, 0, span), top_uv, 1.08)
+        return canvas.resize((cls.BASE_ICON_SIZE, cls.BASE_ICON_SIZE), cls._smooth_filter())
 
     @classmethod
     def _render_sea_lantern_icon(cls, texture):
@@ -1964,6 +2036,23 @@ class AmuletLightIconCache:
             wx_image.SetAlpha(image.getchannel("A").tobytes())
             return wx.Bitmap(wx_image)
 
+    def _store_icon(self, choice, render_kind, textures):
+
+        texture = textures[0]
+        if choice == "Sea Lantern":
+            icon = self._render_sea_lantern_icon(texture)
+        elif render_kind == "cube_faces":
+            icon = self._render_cube_icon(texture, left_texture=textures[1], right_texture=textures[2])
+        elif render_kind == "cube_all":
+            icon = self._render_cube_icon(texture)
+        elif render_kind == "end_rod":
+            icon = self._render_end_rod_icon(texture)
+        else:
+            icon = self._render_flat_icon(texture)
+        is_cube = render_kind in ("cube_all", "cube_faces", "end_rod")
+        self._base_icons[choice] = icon
+        self._icon_sources[choice] = ("cube", icon.copy()) if is_cube else ("flat", texture.copy())
+
     def ensure_loaded(self):
         if self._loaded:
             return bool(self._base_icons)
@@ -1976,28 +2065,19 @@ class AmuletLightIconCache:
             return False
 
         unresolved = {}
-        for choice, (render_kind, texture_reference) in specs.items():
-            texture = self._direct_texture(texture_reference)
-            if texture is None:
-                unresolved[choice] = (render_kind, texture_reference)
-                continue
-            try:
-                if choice == "Sea Lantern":
-                    icon = self._render_sea_lantern_icon(texture)
-                elif render_kind == "cube_all":
-                    icon = self._render_cube_icon(texture)
-                else:
-                    icon = self._render_flat_icon(texture)
-                self._base_icons[choice] = icon
-                self._icon_sources[choice] = (
-                    "flat" if render_kind != "cube_all" else "cube",
-                    texture.copy() if render_kind != "cube_all" else icon.copy(),
-                )
-            except Exception:
-                unresolved[choice] = (render_kind, texture_reference)
+        direct_textures = {}
+        for choice, (render_kind, references) in specs.items():
+            references = references if isinstance(references, tuple) else (references,)
+            textures = tuple(self._direct_texture(reference) for reference in references)
+            if all(texture is not None for texture in textures):
+                try:
+                    self._store_icon(choice, render_kind, textures)
+                    continue
+                except Exception:
+                    textures = (None,) * len(references)
+            direct_textures[choice] = textures
+            unresolved[choice] = (render_kind, references)
 
-        atlas_image = None
-        atlas_mapping = {}
         if unresolved:
             atlas = self._select_atlas(unresolved)
             if atlas is not None:
@@ -2005,50 +2085,40 @@ class AmuletLightIconCache:
                 try:
                     with Image.open(png_path) as source:
                         atlas_image = source.convert("RGBA")
-                except Exception:
-                    atlas_image = None
-                    atlas_mapping = {}
-
-        try:
-            if atlas_image is not None:
-                for choice, (render_kind, texture_reference) in unresolved.items():
-                    texture = self._atlas_texture(
-                        atlas_image,
-                        atlas_mapping,
-                        texture_reference,
-                    )
-                    if texture is None:
-                        continue
                     try:
-                        if choice == "Sea Lantern":
-                            icon = self._render_sea_lantern_icon(texture)
-                        elif render_kind == "cube_all":
-                            icon = self._render_cube_icon(texture)
-                        else:
-                            icon = self._render_flat_icon(texture)
-                        self._base_icons[choice] = icon
-                        self._icon_sources[choice] = (
-                            "flat" if render_kind != "cube_all" else "cube",
-                            texture.copy() if render_kind != "cube_all" else icon.copy(),
-                        )
-                    except Exception:
-                        continue
-        finally:
-            try:
-                if atlas_image is not None:
-                    atlas_image.close()
-            except Exception:
-                pass
+                        for choice, (render_kind, references) in unresolved.items():
+                            textures = tuple(
+                                direct if direct is not None else self._atlas_texture(atlas_image, atlas_mapping, reference)
+                                for direct, reference in zip(direct_textures[choice], references)
+                            )
+                            if all(texture is not None for texture in textures):
+                                try:
+                                    self._store_icon(choice, render_kind, textures)
+                                except Exception:
+                                    continue
+                    finally:
+                        atlas_image.close()
+                except Exception:
+                    pass
 
         return bool(self._base_icons)
 
+    def set_light_block_level(self, level):
+
+        self._light_block_level = int(level)
+
+    def _icon_key(self, choice):
+        if choice == "Light Block" and self._light_block_level != 15:
+            return f"Light Block {self._light_block_level}"
+        return str(choice)
+
     def available_count(self):
         self.ensure_loaded()
-        return len(self._base_icons)
+        return sum(self._icon_key(choice) in self._base_icons for choice in LIGHT_ICON_ITEM_IDS)
 
     def get_bitmap(self, choice, size, padding=0):
         self.ensure_loaded()
-        choice = str(choice)
+        choice = self._icon_key(choice)
         try:
             size = max(8, int(size))
         except Exception:
@@ -2077,7 +2147,7 @@ class AmuletLightIconCache:
 
     def get_compact_bitmap(self, choice, size):
         self.ensure_loaded()
-        choice = str(choice)
+        choice = self._icon_key(choice)
         try:
             size = max(12, int(size))
         except Exception:
@@ -6068,6 +6138,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 "Oxidized Copper Bulb",
                 "Sea Lantern",
                 "Firefly Bush",
+                *DECORATIVE_LIGHT_MAP,
+                "End Rod",
+                "Light Block",
             ],
             icon_provider=self._light_icon_cache,
             show_icons=False,
@@ -6289,6 +6362,36 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         )
         self.copper_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(self.copper_group_sizer)
+        self.end_rod_group_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.end_rod_group_item = light_sizer.Add(self.end_rod_group_sizer, 0, wx.EXPAND)
+        self.end_rod_group_sizer.Add(
+            _make_text(light_card, "End Rod placement", point_size=9, bold=True),
+            0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP,
+        )
+        for name, label, help_text in (
+            ("allow_floor_end_rods", "Allow floor End Rods", "Places End Rods pointing up from suitable floors."),
+            ("allow_wall_end_rods", "Allow wall End Rods", "Places End Rods pointing away from suitable walls."),
+            ("allow_ceiling_end_rods", "Allow ceiling End Rods", "Places End Rods pointing down from suitable ceilings."),
+        ):
+            control = ModernCheckBox(light_card, label, True)
+            setattr(self, name, control)
+            self._set_control_tooltip(control, help_text)
+            _tighten_gap_before_checkbox(self.end_rod_group_sizer)
+            self.end_rod_group_sizer.Add(control, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, UI_CONTROL_GAP)
+            self.end_rod_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
+        _add_checkbox_group_bottom_spacing(self.end_rod_group_sizer)
+
+        self.light_block_group_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.light_block_group_item = light_sizer.Add(self.light_block_group_sizer, 0, wx.EXPAND)
+        self.light_block_level_label = _make_text(light_card, "Light Block brightness: 15", point_size=9, bold=True)
+        self.light_block_group_sizer.Add(
+            self.light_block_level_label,
+            0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP,
+        )
+        self.light_block_level = ModernSlider(light_card, value=15, minValue=1, maxValue=15)
+        self.light_block_level.Bind(wx.EVT_SLIDER, self._on_light_block_level_change)
+        self._set_control_tooltip(self.light_block_level, "Sets invisible light brightness from 1 to 15. Light Blocks are placed only in air.")
+        self.light_block_group_sizer.Add(self.light_block_level, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP)
         content.Add(light_card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
 
         detection_card, detection_sizer = self._create_card(
@@ -7489,6 +7592,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "allow_lanterns",
             "copper_waxed_cb",
             "copper_bulb_lit_cb",
+            "allow_floor_end_rods",
+            "allow_wall_end_rods",
+            "allow_ceiling_end_rods",
+            "light_block_level",
             "air_only",
         )
 
@@ -7505,6 +7612,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if isinstance(control, (wx.Choice, ModernChoice)):
             return str(control.GetStringSelection())
         if isinstance(control, (wx.Slider, ModernSlider)):
+            if control is self.light_block_level:
+                return str(control.GetValue())
             return int(control.GetValue())
         raise TypeError(f"Unsupported settings control: {type(control)!r}")
 
@@ -7526,6 +7635,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 return True
 
             if isinstance(control, (wx.Slider, ModernSlider)):
+                if control is self.light_block_level:
+                    if not isinstance(value, str) or value not in {str(level) for level in range(control.GetMin(), control.GetMax() + 1)}:
+                        return False
+                    value = int(value)
                 if isinstance(value, bool) or not isinstance(value, int):
                     return False
                 minimum = control.GetMin()
@@ -7736,6 +7849,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     def _bind_settings_persistence_events(self):
         custom_controls = (
             self.light_choice,
+            self.light_block_level,
             self.show_light_icons_cb,
             self.smart_coverage_cb,
             self.radius_slider,
@@ -9602,6 +9716,20 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._update_ui_visibility()
         self._schedule_settings_config_save(event)
 
+    def _sync_light_block_controls(self):
+
+        level = self.light_block_level.GetValue()
+        self.light_block_level_label.SetLabel(f"Light Block brightness: {level}")
+        self._light_icon_cache.set_light_block_level(level)
+        if self.light_choice.GetStringSelection() == "Light Block":
+            self.light_choice._refresh_selected_icon()
+            self.light_choice.Layout()
+            self.light_choice.Refresh(False)
+
+    def _on_light_block_level_change(self, event):
+        self._sync_light_block_controls()
+        self._schedule_settings_config_save(event)
+
     def _on_light_icon_mode_change(self, event):
         try:
             self.light_choice.SetShowIcons(
@@ -9646,6 +9774,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             is_torch
             or is_lantern
             or is_copper_variants
+            or choice in ("End Rod", "Light Block")
         )
         _set_sizer_item_visible(
             self._source_options_transition_spacing,
@@ -9663,11 +9792,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self.copper_group_item,
             is_copper_variants,
         )
+        _set_sizer_group_visible(self.end_rod_group_item, choice == "End Rod")
+        _set_sizer_group_visible(self.light_block_group_item, choice == "Light Block")
         _set_window_sizer_item_visible(
             self.copper_bulb_lit_cb,
             is_copper_bulb,
         )
 
+        self._sync_light_block_controls()
         self._refresh_floating_layout()
 
     def _bind(self, slider, box, min_v, max_v):
@@ -9718,11 +9850,51 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             namespace, base_name = simple_map[choice]
             return Block(namespace, base_name)
 
+        if choice in DECORATIVE_LIGHT_MAP:
+            name = DECORATIVE_LIGHT_MAP[choice]
+            if name.endswith("_froglight"):
+                return Block("minecraft", name, {"pillar_axis": TAG_String("y")})
+            if name == "lit_pumpkin":
+
+                wrapper = self.world.level_wrapper
+                try:
+                    translator = self.world.translation_manager.get_version(wrapper.platform, wrapper.version).block
+                    properties = translator.get_specification("minecraft", name).get("properties", {})
+                    if "minecraft:cardinal_direction" in properties:
+                        return Block("minecraft", name, {"minecraft:cardinal_direction": TAG_String("north")})
+                    if "direction" in properties:
+                        return Block("minecraft", name, {"direction": TAG_Int(2)})
+                except Exception as exc:
+                    raise ValueError("Jack o'Lantern is not supported for this world version. No world changes were made.") from exc
+                raise ValueError("Jack o'Lantern direction is not supported for this world version. No world changes were made.")
+            return Block("minecraft", name)
+
         if choice in COPPER_LANTERN_MAP:
             base_name = COPPER_LANTERN_MAP[choice]
             if self.copper_waxed_cb.GetValue():
                 base_name = f"waxed_{base_name}"
             return Block("minecraft", base_name)
+
+        if choice == "End Rod":
+            return Block("minecraft", "end_rod", {"facing_direction": TAG_Int(1)})
+
+        if choice == "Light Block":
+
+            level = self.light_block_level.GetValue()
+            if not 1 <= level <= 15:
+                raise ValueError("Choose a Light Block brightness from 1 to 15.")
+            wrapper = self.world.level_wrapper
+            try:
+                translator = self.world.translation_manager.get_version(wrapper.platform, wrapper.version).block
+                name = f"light_block_{level}"
+                try:
+                    translator.get_specification("minecraft", name)
+                except KeyError:
+                    translator.get_specification("minecraft", "light_block")
+                    return Block("minecraft", "light_block", {"block_light_level": TAG_Int(level)})
+                return Block("minecraft", name)
+            except Exception as exc:
+                raise ValueError("Light Blocks are not supported for this world version. No world changes were made.") from exc
 
         if choice == "Firefly Bush":
             return Block("minecraft", "firefly_bush")
@@ -9754,6 +9926,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 variants = [self._torch_block(direction, name) for direction in ("top", "east", "west", "north", "south")]
             elif placement_kind == "lantern":
                 variants = [Block(base_block.namespace, name, {"hanging": TAG_Byte(value)}) for value in (0, 1)]
+            elif placement_kind == "end_rod":
+                variants = [Block(base_block.namespace, name, {"facing_direction": TAG_Int(value)}) for value in range(6)]
             else:
                 variants = [base_block]
             for variant in variants:
@@ -9771,6 +9945,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             ) from exc
 
     def _get_selection_kind(self, choice):
+        if choice == "End Rod":
+            return "end_rod"
+        if choice == "Light Block":
+            return "invisible"
         if choice == "Firefly Bush":
             return "firefly"
         if choice in FULL_BLOCK_CHOICES:
@@ -9804,10 +9982,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         read_block=None,
         known_chunk=None,
         previous_below=None,
+        end_rod_attachments=(True, True, True),
     ):
 
         if placement_kind == "full":
             return base_block
+
+        if placement_kind == "invisible":
+            return base_block if current_block.base_name in AIR and current_block.namespace == "minecraft" and not current_block.extra_blocks else None
 
         if dimension_limits is None:
             dimension_limits = self._dimension_limits(dim)
@@ -9823,6 +10005,22 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 and self._estimate_light_strength(below) > 0
             )
         ):
+            return None
+
+        if placement_kind == "end_rod":
+            floor, wall, ceiling = end_rod_attachments
+
+            if floor and below is not None and self._is_valid_support(below, support_cache, "top", placement_kind):
+                return Block("minecraft", "end_rod", {"facing_direction": TAG_Int(1)})
+            if wall:
+                for dx, dz, direction in ((1, 0, 5), (-1, 0, 4), (0, 1, 3), (0, -1, 2)):
+                    side = self._get_block_if_available(x + dx, y, z + dz, dim, plat, ver, dimension_limits, read_block, known_chunk)
+                    if side is not None and self._is_valid_support(side, support_cache, "side", placement_kind):
+                        return Block("minecraft", "end_rod", {"facing_direction": TAG_Int(direction)})
+            if ceiling:
+                above = self._get_block_if_available(x, y + 1, z, dim, plat, ver, dimension_limits, read_block, known_chunk)
+                if above is not None and self._is_valid_support(above, support_cache, "bottom", placement_kind):
+                    return Block("minecraft", "end_rod", {"facing_direction": TAG_Int(0)})
             return None
 
         if placement_kind == "firefly":
@@ -10044,6 +10242,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         try:
             base_block = self._get_selected_block()
             placement_kind = self._get_selection_kind(choice)
+            if placement_kind == "invisible":
+                restrict_to_air = True
+                replace_plants = False
+            end_rod_attachments = (
+                bool(self.allow_floor_end_rods.GetValue()),
+                bool(self.allow_wall_end_rods.GetValue()),
+                bool(self.allow_ceiling_end_rods.GetValue()),
+            ) if placement_kind == "end_rod" else (False, False, False)
             self._validate_selected_light(base_block, placement_kind, plat, ver)
             dimension_limits = self._dimension_limits(dim)
             x0, y0, z0, x1, y1, z1 = dimension_limits
@@ -10085,7 +10291,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             placement_kind == "lantern"
             and not allow_floor_lanterns
             and not allow_ceiling_lanterns
-        )
+        ) or (placement_kind == "end_rod" and not any(end_rod_attachments))
 
         self.status.SetLabel("Processing...")
         operation_ui_generation = self._begin_operation_ui()
@@ -10163,6 +10369,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             elif placement_kind == "lantern":
                 self._log(f"Allow floor lanterns: {'On' if allow_floor_lanterns else 'Off'}")
                 self._log(f"Allow ceiling lanterns: {'On' if allow_ceiling_lanterns else 'Off'}")
+            if placement_kind == "end_rod":
+                for surface, enabled in zip(("floor", "wall", "ceiling"), end_rod_attachments):
+                    self._log(f"Allow {surface} End Rods: {'On' if enabled else 'Off'}")
+            if placement_kind == "invisible":
+                self._log(f"Light Block brightness: {self._estimate_light_strength(base_block)}")
+                self._log("Light Blocks are placed only in air; existing blocks are preserved.")
             if choice in COPPER_VARIANT_CHOICES:
                 self._log(f"Waxed copper variant: {'On' if use_waxed_copper else 'Off'}")
             if choice in COPPER_BULB_CHOICES:
@@ -10342,6 +10554,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                     (placement_kind == "torch" and not allow_wall_torches)
                     or (placement_kind == "lantern" and not allow_ceiling_lanterns)
                     or placement_kind == "firefly"
+                    or (placement_kind == "end_rod" and not any(end_rod_attachments[1:]))
                 )
                 support_cache = {}
                 replace_cache = {}
@@ -10378,7 +10591,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         continue
 
                     known_chunk = (cx, cz) if reuse_chunk_check and max_y - min_y >= 16 else None
-                    reuse_previous_below = known_chunk is not None and placement_kind != "full"
+                    reuse_previous_below = known_chunk is not None and placement_kind not in ("full", "invisible")
                     columns = self._ordered_region_columns(
                         min_x,
                         max_x,
@@ -10426,6 +10639,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 if previous_y == y - 1:
                                     previous_below = previous_block
                                 previous_y, previous_block = y, current_block
+
+                            if placement_kind == "invisible" and (
+                                current_block.namespace != "minecraft" or current_block.base_name not in AIR or current_block.extra_blocks
+                            ):
+                                counters["target_restriction_skips"] += 1
+                                continue
 
                             replaceable_current = (
                                 replace_plants
@@ -10498,6 +10717,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                                 read_block,
                                 known_chunk,
                                 previous_below,
+                                end_rod_attachments,
                             )
                             if not place:
                                 counters["no_valid_placement"] += 1
