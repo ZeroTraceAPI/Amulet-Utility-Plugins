@@ -15,6 +15,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
+import numpy
 import wx
 
 try:
@@ -25,6 +26,8 @@ except Exception:
     ImageFont = None
 
 from amulet.api.block import Block
+from amulet.api.chunk import Blocks
+from amulet.api.level import BaseLevel
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 from amulet.utils import block_coords_to_chunk_coords
@@ -192,6 +195,7 @@ GROWTH_DESCRIPTIONS = {
 }
 
 REPLACEABLE_DECORATIVE_PLANTS = {
+    "double_plant",
 
     "short_grass",
     "tallgrass",
@@ -258,6 +262,7 @@ REPLACEABLE_DECORATIVE_PLANTS = {
 }
 
 DOUBLE_HEIGHT_PLANTS = {
+    "double_plant",
     "tall_grass",
     "large_fern",
     "sunflower",
@@ -288,66 +293,213 @@ NATURAL_RAISED_SUPPORTS = {
     "pale_moss_block",
 }
 
-UNSAFE_SUPPORT_KEYWORDS = (
-    "air",
-    "water",
-    "lava",
-    "plant",
-    "grass",
-    "flower",
-    "fern",
-    "mushroom",
-    "roots",
-    "bush",
-    "sapling",
-    "leaves",
-    "vine",
-    "kelp",
-    "seagrass",
-    "coral",
-    "cactus",
-    "bamboo",
-    "reeds",
-    "crop",
-    "stem",
-    "slab",
-    "stairs",
-    "fence",
-    "wall",
-    "pane",
-    "carpet",
-    "rail",
-    "button",
-    "lever",
-    "pressure_plate",
-    "door",
-    "trapdoor",
-    "sign",
-    "banner",
-    "torch",
-    "lantern",
-    "candle",
-    "chain",
-    "ladder",
-    "scaffolding",
-    "bed",
-    "chest",
-    "barrel",
-    "shulker",
-    "hopper",
-    "furnace",
-    "smoker",
-    "brewing_stand",
-    "anvil",
-    "bell",
-    "cauldron",
-    "campfire",
-    "snow_layer",
-    "powder_snow",
-    "portal",
-    "fire",
-    "farmland",
-)
+FULL_RAISED_SUPPORTS = {
+    "amethyst_block",
+    "ancient_debris",
+    "andesite",
+    "basalt",
+    "bedrock",
+    "blackstone",
+    "blue_ice",
+    "bone_block",
+    "bookshelf",
+    "brick_block",
+    "brown_mushroom_block",
+    "budding_amethyst",
+    "calcite",
+    "carved_pumpkin",
+    "chiseled_cinnabar",
+    "chiseled_copper",
+    "chiseled_deepslate",
+    "chiseled_nether_bricks",
+    "chiseled_polished_blackstone",
+    "chiseled_quartz_block",
+    "chiseled_resin_bricks",
+    "chiseled_sulfur",
+    "chiseled_tuff",
+    "chiseled_tuff_bricks",
+    "cinnabar",
+    "cinnabar_bricks",
+    "clay",
+    "coal_block",
+    "coal_ore",
+    "coarse_dirt",
+    "cobbled_deepslate",
+    "cobblestone",
+    "concrete",
+    "concrete_powder",
+    "copper_block",
+    "copper_bulb",
+    "copper_ore",
+    "coral_block",
+    "cracked_deepslate_bricks",
+    "cracked_deepslate_tiles",
+    "cracked_nether_bricks",
+    "cracked_polished_blackstone_bricks",
+    "crimson_nylium",
+    "crying_obsidian",
+    "cut_copper",
+    "dark_prismarine",
+    "deepslate",
+    "deepslate_bricks",
+    "deepslate_coal_ore",
+    "deepslate_copper_ore",
+    "deepslate_diamond_ore",
+    "deepslate_emerald_ore",
+    "deepslate_gold_ore",
+    "deepslate_iron_ore",
+    "deepslate_lapis_ore",
+    "deepslate_redstone_ore",
+    "deepslate_tiles",
+    "diamond_block",
+    "diamond_ore",
+    "diorite",
+    "dirt",
+    "dried_kelp_block",
+    "dripstone_block",
+    "emerald_block",
+    "emerald_ore",
+    "end_stone",
+    "end_stone_bricks",
+    "exposed_chiseled_copper",
+    "exposed_copper",
+    "exposed_copper_bulb",
+    "exposed_cut_copper",
+    "frosted_ice",
+    "gilded_blackstone",
+    "glass",
+    "glazed_terracotta",
+    "glowing_obsidian",
+    "glowstone",
+    "gold_block",
+    "gold_ore",
+    "granite",
+    "grass_block",
+    "gravel",
+    "hard_glass",
+    "hard_stained_glass",
+    "hay_block",
+    "honey_block",
+    "honeycomb_block",
+    "ice",
+    "infested_block",
+    "infested_deepslate",
+    "iron_block",
+    "iron_ore",
+    "jack_o_lantern",
+    "lapis_block",
+    "lapis_ore",
+    "lodestone",
+    "log",
+    "magma_block",
+    "melon",
+    "moss_block",
+    "mossy_cobblestone",
+    "mud",
+    "mud_bricks",
+    "muddy_mangrove_roots",
+    "mushroom_stem",
+    "mycelium",
+    "nether_bricks",
+    "nether_gold_ore",
+    "nether_quartz_ore",
+    "nether_reactor",
+    "nether_wart_block",
+    "netherite_block",
+    "netherrack",
+    "observer",
+    "obsidian",
+    "ochre_froglight",
+    "oxidized_chiseled_copper",
+    "oxidized_copper",
+    "oxidized_copper_bulb",
+    "oxidized_cut_copper",
+    "packed_ice",
+    "packed_mud",
+    "pale_moss_block",
+    "pearlescent_froglight",
+    "planks",
+    "podzol",
+    "polished_basalt",
+    "polished_blackstone",
+    "polished_blackstone_bricks",
+    "polished_cinnabar",
+    "polished_deepslate",
+    "polished_sulfur",
+    "polished_tuff",
+    "prismarine",
+    "prismarine_bricks",
+    "pumpkin",
+    "purpur_block",
+    "purpur_chiseled",
+    "purpur_pillar",
+    "purpur_smooth",
+    "quartz_block",
+    "quartz_bricks",
+    "quartz_pillar",
+    "raw_copper_block",
+    "raw_gold_block",
+    "raw_iron_block",
+    "red_mushroom_block",
+    "red_nether_bricks",
+    "red_sand",
+    "red_sandstone",
+    "redstone_block",
+    "redstone_lamp",
+    "redstone_ore",
+    "reinforced_deepslate",
+    "resin_block",
+    "resin_bricks",
+    "rooted_dirt",
+    "sand",
+    "sandstone",
+    "sculk",
+    "sea_lantern",
+    "shroomlight",
+    "slime_block",
+    "smooth_basalt",
+    "smooth_quartz",
+    "smooth_stone",
+    "snow_block",
+    "soul_soil",
+    "sponge",
+    "stained_glass",
+    "stained_terracotta",
+    "stone",
+    "stone_bricks",
+    "sulfur",
+    "sulfur_bricks",
+    "target",
+    "terracotta",
+    "tinted_glass",
+    "tuff",
+    "tuff_bricks",
+    "verdant_froglight",
+    "warped_nylium",
+    "warped_wart_block",
+    "waxed_chiseled_copper",
+    "waxed_copper_block",
+    "waxed_copper_bulb",
+    "waxed_cut_copper",
+    "waxed_exposed_chiseled_copper",
+    "waxed_exposed_copper",
+    "waxed_exposed_copper_bulb",
+    "waxed_exposed_cut_copper",
+    "waxed_oxidized_chiseled_copper",
+    "waxed_oxidized_copper",
+    "waxed_oxidized_copper_bulb",
+    "waxed_oxidized_cut_copper",
+    "waxed_weathered_chiseled_copper",
+    "waxed_weathered_copper",
+    "waxed_weathered_copper_bulb",
+    "waxed_weathered_cut_copper",
+    "weathered_chiseled_copper",
+    "weathered_copper",
+    "weathered_copper_bulb",
+    "weathered_cut_copper",
+    "wood",
+    "wool",
+}
 
 SAFETY_CONTEXT_RADIUS = 2
 HYDRATION_RADIUS = 4
@@ -5794,6 +5946,117 @@ else:
     AnchoredConsoleHint = _PortableAnchoredConsoleHint
     CursorControlHint = _PortableCursorControlHint
 
+class _FarmReadCache(dict):
+    def __init__(self, world, dim, plat, ver):
+        super().__init__()
+        self.world = world
+        self.dim = dim
+        self.version = (plat, ver)
+        self.native_read = world.get_version_block
+        self.enabled = (
+            plat == "bedrock"
+            and getattr(world, "sub_chunk_size", None) == 16
+            and getattr(self.native_read, "__func__", None) is BaseLevel.get_version_block
+            and getattr(world.get_chunk, "__func__", None) is BaseLevel.get_chunk
+            and getattr(world.has_chunk, "__func__", None) is BaseLevel.has_chunk
+        )
+        self.translator = world.translation_manager.get_version(plat, ver).block if self.enabled else None
+        self.translated = {}
+        self.individual = set()
+        self.last_coords = None
+        self.last_chunk = None
+        self.air = Block("universal_minecraft", "air")
+        self.air_is_empty = False
+        if self.enabled:
+            output, entity, needs_context = self.translator.from_universal(self.air)
+            self.air_is_empty = (
+                isinstance(output, Block)
+                and output.base_name in AIR_NAMES
+                and entity is None
+                and not needs_context
+            )
+
+    def chunk(self, cx, cz):
+        coords = (cx, cz)
+        if coords != self.last_coords:
+            try:
+                chunk = self.world.get_chunk(cx, cz, self.dim) if self.world.has_chunk(cx, cz, self.dim) else None
+            except Exception as exc:
+                if exc.__class__.__name__ != "ChunkDoesNotExist":
+                    raise
+                chunk = None
+            self.last_coords = coords
+            self.last_chunk = chunk
+        return self.last_chunk
+
+    def read(self, pos):
+        x, y, z = pos
+        if not self.enabled:
+            block, entity = self.native_read(x, y, z, self.dim, self.version)
+            return block, entity, True
+        cx, cz = x // 16, z // 16
+        chunk = self.chunk(cx, cz)
+        if chunk is None:
+            return Block("minecraft", "air"), None, False
+        if pos in chunk.block_entities:
+            block, entity = self.native_read(x, y, z, self.dim, self.version)
+            return block, entity, True
+        stored = chunk.get_block(x - cx * 16, y, z - cz * 16)
+        cached = self.translated.get(stored)
+        if cached is not None:
+            return cached
+        if stored not in self.individual:
+            parts = stored.block_tuple
+            output, entity, needs_context = self.translator.from_universal(parts[0])
+            if (
+                isinstance(output, Block)
+                and entity is None
+                and not needs_context
+                and all(not self.translator.from_universal(part)[2] for part in parts[1:])
+            ):
+                block, entity = self.native_read(x, y, z, self.dim, self.version)
+                result = (block, entity, True)
+                if isinstance(block, Block) and entity is None and len(self.translated) < 4096:
+                    self.translated[stored] = result
+                return result
+            if len(self.individual) < 4096:
+                self.individual.add(stored)
+        block, entity = self.native_read(x, y, z, self.dim, self.version)
+        return block, entity, True
+
+    def surface_y(self, x, z, intervals):
+        for low, high in reversed(intervals):
+            if self.air_is_empty and high - low >= 4:
+                cx, cz = x // 16, z // 16
+                chunk = self.chunk(cx, cz)
+                if chunk is not None and not chunk.block_entities and self.air in chunk.block_palette:
+                    air_id = chunk.block_palette[self.air]
+                    blocks = chunk.blocks
+                    if type(blocks) is Blocks and blocks.section_shape == (16, 16, 16):
+                        for cy in range((high - 1) // 16, low // 16 - 1, -1):
+                            bottom = max(low, cy * 16)
+                            top = min(high, (cy + 1) * 16)
+                            if not blocks.has_sub_chunk(cy):
+                                if blocks.default_value != air_id:
+                                    yield from range(top - 1, bottom - 1, -1)
+                                continue
+                            section = blocks.get_sub_chunk(cy)
+                            if section.shape != (16, 16, 16) or section.dtype.kind not in "ui":
+                                yield from range(top - 1, bottom - 1, -1)
+                                continue
+                            column = section[x % 16, bottom - cy * 16:top - cy * 16, z % 16]
+                            for offset in numpy.flatnonzero(column != air_id)[::-1]:
+                                yield bottom + int(offset)
+                        continue
+                    if high - low >= 16:
+                        array = numpy.asarray(blocks[x - cx * 16, low:high, z - cz * 16])
+                        if array.shape in ((high - low,), (1, high - low, 1)) and array.dtype.kind in "ui":
+                            for offset in numpy.flatnonzero(array.ravel() != air_id)[::-1]:
+                                yield low + int(offset)
+                            continue
+            yield from range(high - 1, low - 1, -1)
+
+
 @dataclass
 class SurfaceCandidate:
 
@@ -5811,6 +6074,7 @@ class FarmPlan:
     crop_positions: Dict[Position, str]
     crop_growth_states: Dict[Position, int]
     water_positions: Set[Position]
+    dirt_floor_positions: Set[Position]
     existing_water_positions: Set[Position]
     hydrated_positions: Set[Position]
     reserved_fruit_positions: Set[Position]
@@ -6636,6 +6900,24 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.EXPAND,
             UI_CARD_PADDING,
         )
+        self._dirt_floor_spacing = water_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
+        self.add_dirt_floor_cb = ModernCheckBox(
+            water_card,
+            "Add dirt floors beneath new water sources",
+            False,
+        )
+        self._set_control_tooltip(
+            self.add_dirt_floor_cb,
+            "Fills air or replaces dry lower slabs and stairs with dirt directly beneath "
+            "new water sources, only inside the selection. Suitable floors are kept. "
+            "Waterlogged blocks, blocks with stored data and other unsuitable blocks are protected.",
+        )
+        water_sizer.Add(
+            self.add_dirt_floor_cb,
+            0,
+            wx.LEFT | wx.RIGHT | wx.EXPAND,
+            UI_CARD_PADDING,
+        )
         water_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(water_sizer)
         self._water_options_transition_spacing = water_sizer.AddSpacer(
@@ -6912,6 +7194,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self.replace_plants_cb,
             self.skip_isolated_raised_cb,
             self.add_water_cb,
+            self.add_dirt_floor_cb,
             self.show_crop_icons_cb,
             self.show_slab_icons_cb,
         ):
@@ -7597,6 +7880,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "stem_spacing": self.stem_spacing_slider,
             "pattern_seed": self.pattern_seed_slider,
             "add_water": self.add_water_cb,
+            "add_dirt_floor": self.add_dirt_floor_cb,
             "moisture": self.moisture_choice,
             "water_cover": self.water_cover_choice,
             "slab_type": self.slab_type_choice,
@@ -8712,6 +8996,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._water_options_transition_spacing,
             add_water,
         )
+        _set_sizer_item_visible(self._dirt_floor_spacing, add_water)
+        _set_window_sizer_item_visible(self.add_dirt_floor_cb, add_water)
         _set_window_sizer_item_visible(self.moisture_label, add_water)
         _set_window_sizer_item_visible(self.moisture_choice, add_water)
         _set_window_sizer_item_visible(self.water_cover_label, add_water)
@@ -8824,6 +9110,23 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             int(box.max_z),
         )
 
+    def _selection_bounds_error(self, boxes: Sequence[BoxTuple], dim) -> Optional[str]:
+        minimum, maximum = self.world.bounds(dim).bounds
+        x0, y0, z0 = minimum
+        x1, y1, z1 = maximum
+        for min_x, max_x, min_y, max_y, min_z, max_z in boxes:
+            if not (
+                x0 <= min_x <= max_x <= x1
+                and y0 <= min_y <= max_y <= y1
+                and z0 <= min_z <= max_z <= z1
+            ):
+                return (
+                    "The selection extends outside this dimension's build limits. "
+                    f"Valid Y levels: {y0} to {y1 - 1}. "
+                    "Adjust the selection and try again. No world changes were made."
+                )
+        return None
+
     @staticmethod
     def _position_in_boxes(pos: Position, boxes: Sequence[BoxTuple]) -> bool:
         x, y, z = pos
@@ -8912,7 +9215,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return any(layer.base_name in WATER_NAMES for layer in self._block_layers(block))
 
     def _is_replaceable_plant(self, block: Block) -> bool:
-        return block.base_name in REPLACEABLE_DECORATIVE_PLANTS
+        if block.namespace != "minecraft" or block.base_name not in REPLACEABLE_DECORATIVE_PLANTS:
+            return False
+        if block.base_name == "double_plant":
+            return self._tag_value(block.properties.get("double_plant_type")) in {
+                "sunflower", "syringa", "grass", "fern", "rose", "paeonia"
+            }
+        return True
 
     @staticmethod
     def _is_missing_chunk_error(exc: Exception) -> bool:
@@ -8931,14 +9240,18 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             return cache[pos]
 
         x, y, z = pos
-        cx, cz = block_coords_to_chunk_coords(x, z)
+        cx, cz = (x // 16, z // 16) if isinstance(cache, _FarmReadCache) and cache.enabled else block_coords_to_chunk_coords(x, z)
         if (cx, cz) in missing_chunks:
             result = (Block("minecraft", "air"), None, False)
             cache[pos] = result
             return result
 
         try:
-            if not self.world.has_chunk(cx, cz, dim):
+            if isinstance(cache, _FarmReadCache) and cache.enabled:
+                result = cache.read(pos)
+                if not result[2]:
+                    missing_chunks.add((cx, cz))
+            elif not self.world.has_chunk(cx, cz, dim):
                 missing_chunks.add((cx, cz))
                 result = (Block("minecraft", "air"), None, False)
             else:
@@ -8960,6 +9273,20 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache[pos] = result
         return result
 
+    @classmethod
+    def _plant_upper_half(cls, block):
+        props = block.properties
+        upper = props.get("upper_block_bit")
+        if upper is not None:
+            value = cls._tag_value(upper)
+            return cls._state_bool(value) if value in (0, 1, "0", "1", "true", "false") else None
+        half = cls._tag_value(props.get("half"))
+        if half in ("upper", "top"):
+            return True
+        if half in ("lower", "bottom"):
+            return False
+        return None
+
     def _connected_plant_positions(
         self,
         pos: Position,
@@ -8971,45 +9298,38 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
     ) -> Optional[Set[Position]]:
-        positions = {pos}
         if block.base_name not in DOUBLE_HEIGHT_PLANTS:
-            return positions
-
+            return {pos}
+        upper = self._plant_upper_half(block)
+        if upper is None:
+            return None
         x, y, z = pos
-        props = getattr(block, "properties", {}) or {}
-        upper_bit = props.get("upper_block_bit")
-        half = props.get("half")
-
-        candidates = [(x, y + 1, z), (x, y - 1, z)]
-        upper_value = self._state_bool(upper_bit)
-        if upper_value is not None:
-            candidates = [(x, y - 1, z)] if upper_value else [(x, y + 1, z)]
-        elif half is not None:
-            half_text = str(self._tag_value(half)).strip().lower()
-            if half_text in {"upper", "top"}:
-                candidates = [(x, y - 1, z)]
-            elif half_text in {"lower", "bottom"}:
-                candidates = [(x, y + 1, z)]
-
-        for partner_pos in candidates:
-            partner_block, partner_entity, available = self._read_block_cached(
-                partner_pos,
-                dim,
-                plat,
-                ver,
-                cache,
-                missing_chunks,
+        partner_pos = (x, y - 1 if upper else y + 1, z)
+        bounds = self.world.bounds(dim)
+        if not bounds.min_y <= partner_pos[1] < bounds.max_y:
+            return {pos} if block.base_name == "pale_moss_carpet" and not upper else None
+        partner, entity, available = self._read_block_cached(
+            partner_pos, dim, plat, ver, cache, missing_chunks
+        )
+        if not available:
+            return None
+        matches = (
+            partner.namespace == block.namespace
+            and partner.base_name == block.base_name
+            and self._plant_upper_half(partner) is (not upper)
+        )
+        if matches and block.base_name == "double_plant":
+            matches = (
+                self._is_replaceable_plant(partner)
+                and partner.properties.get("double_plant_type") == block.properties.get("double_plant_type")
             )
-            if not available or partner_block.base_name != block.base_name:
-                continue
-            if partner_entity is not None:
-                return None
-            if not self._position_in_boxes(partner_pos, boxes):
-                return None
-            positions.add(partner_pos)
-            break
-
-        return positions
+        if not matches:
+            if block.base_name == "pale_moss_carpet" and not upper and partner.base_name != block.base_name:
+                return {pos}
+            return None
+        if entity is not None or not self._position_in_boxes(partner_pos, boxes):
+            return None
+        return {pos, partner_pos}
 
     def _classify_clear_target(
         self,
@@ -9036,6 +9356,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             return False, set(), originals, "unavailable_chunk"
         if entity is not None:
             return False, set(), originals, "block_entity"
+        if self._block_contains_water(block):
+            return False, set(), originals, "protected_obstruction"
         if self._is_air(block):
             return True, set(), originals, "air"
         if not replace_plants or not self._is_replaceable_plant(block):
@@ -9065,25 +9387,37 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 cache,
                 missing_chunks,
             )
-            if not available or connected_entity is not None:
+            if not available or connected_entity is not None or self._block_contains_water(connected_block):
                 return False, set(), originals, "connected_plant_unsafe"
             originals[connected_pos] = (connected_block, connected_entity)
 
         return True, connected, originals, "replaceable_plant"
 
-    def _is_safe_raised_support(self, block: Block, entity, support_mode: str) -> bool:
-        if entity is not None:
-            return False
-        if self._block_contains_water(block):
+    def _is_safe_raised_support(self, block: Block, entity, support_mode: str, translator=None, support_cache=None) -> bool:
+        if entity is not None or block.namespace != "minecraft" or block.extra_blocks:
             return False
         name = block.base_name
-        if name in AIR_NAMES or name in FARMLAND_NAMES:
-            return False
         if name in NATURAL_RAISED_SUPPORTS:
             return True
-        if support_mode == "Natural terrain only":
+        if support_mode == "Natural terrain only" or translator is None:
             return False
-        return not any(keyword in name for keyword in UNSAFE_SUPPORT_KEYWORDS)
+        if support_cache is not None and block in support_cache:
+            return support_cache[block]
+        universal, universal_entity, needs_context = translator.to_universal(block)
+        result = (
+            isinstance(universal, Block)
+            and universal.namespace == "universal_minecraft"
+            and universal_entity is None
+            and not needs_context
+            and not universal.extra_blocks
+            and (
+                universal.base_name in FULL_RAISED_SUPPORTS
+                or (universal.base_name == "slab" and self._tag_value(universal.properties.get("type")) == "double")
+            )
+        )
+        if support_cache is not None and len(support_cache) < 4096:
+            support_cache[block] = result
+        return result
 
     @staticmethod
     def _farmland_block(moisture: int) -> Block:
@@ -9145,7 +9479,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         replace_plants = bool(settings["replace_plants"])
         crop_layout = str(settings["crop_layout"])
         crop_selected = crop_layout != "Farmland only"
+        max_build_y = self.world.bounds(dim).max_y
         support_mode = str(settings["raised_support"])
+        support_translator = (
+            self.world.translation_manager.get_version(plat, ver).block
+            if not replace_mode and support_mode == "Any safe full block" else None
+        )
+        support_cache = {}
 
         column_ranges = self._build_column_ranges(boxes)
         counters["columns_scanned"] = len(column_ranges)
@@ -9156,7 +9496,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 self._log(f"Surface scan progress: {index:,} columns checked")
 
             encountered_protected_top = False
-            for y in self._iter_y_desc(intervals):
+            surface_y = cache.surface_y(x, z, intervals) if isinstance(cache, _FarmReadCache) else self._iter_y_desc(intervals)
+            for y in surface_y:
                 pos = (x, y, z)
                 block, entity, available = self._read_block_cached(
                     pos,
@@ -9183,6 +9524,9 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                     counters["block_entity_supports"] += 1
                     break
 
+                if self._block_contains_water(block):
+                    counters["ineligible_supports"] += 1
+                    break
                 if block.base_name in FARMLAND_NAMES:
                     farmland_pos = pos
                 elif replace_mode:
@@ -9191,7 +9535,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                         break
                     farmland_pos = pos
                 else:
-                    if not self._is_safe_raised_support(block, entity, support_mode):
+                    if not self._is_safe_raised_support(block, entity, support_mode, support_translator, support_cache):
                         counters["ineligible_supports"] += 1
                         break
                     farmland_pos = (x, y + 1, z)
@@ -9226,21 +9570,22 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                         break
                     clear_positions.update(clears)
 
-                ok, clears, target_originals, reason = self._classify_clear_target(
-                    crop_pos,
-                    boxes,
-                    replace_plants,
-                    dim,
-                    plat,
-                    ver,
-                    cache,
-                    missing_chunks,
-                )
-                originals.update(target_originals)
-                if not ok:
-                    counters[reason] = counters.get(reason, 0) + 1
-                    break
-                clear_positions.update(clears)
+                if crop_pos[1] < max_build_y:
+                    ok, clears, target_originals, reason = self._classify_clear_target(
+                        crop_pos,
+                        boxes,
+                        replace_plants,
+                        dim,
+                        plat,
+                        ver,
+                        cache,
+                        missing_chunks,
+                    )
+                    originals.update(target_originals)
+                    if not ok:
+                        counters[reason] = counters.get(reason, 0) + 1
+                        break
+                    clear_positions.update(clears)
 
                 candidate = SurfaceCandidate(
                     farmland_pos=farmland_pos,
@@ -9313,14 +9658,26 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         counters: Dict[str, int],
     ) -> None:
         context_positions: Set[Position] = set()
+        (build_x0, build_y0, build_z0), (build_x1, build_y1, build_z1) = self.world.bounds(dim).bounds
         for candidate in candidates.values():
             x, farmland_y, z = candidate.farmland_pos
-            for dx in range(-SAFETY_CONTEXT_RADIUS, SAFETY_CONTEXT_RADIUS + 1):
-                for dz in range(-SAFETY_CONTEXT_RADIUS, SAFETY_CONTEXT_RADIUS + 1):
-                    if dx == 0 and dz == 0:
+            radius = SAFETY_CONTEXT_RADIUS
+            if any(
+                min_x <= x - radius and x + radius < max_x
+                and min_y <= farmland_y - 1 and farmland_y + 2 < max_y
+                and min_z <= z - radius and z + radius < max_z
+                for min_x, max_x, min_y, max_y, min_z, max_z in boxes
+            ):
+                continue
+            context_xs = range(max(build_x0, x - radius), min(build_x1, x + radius + 1))
+            context_zs = range(max(build_z0, z - radius), min(build_z1, z + radius + 1))
+            context_ys = range(max(build_y0, farmland_y - 1), min(build_y1, farmland_y + 3))
+            for context_x in context_xs:
+                for context_z in context_zs:
+                    if context_x == x and context_z == z:
                         continue
-                    for context_y in (farmland_y - 1, farmland_y, farmland_y + 1, farmland_y + 2):
-                        pos = (x + dx, context_y, z + dz)
+                    for context_y in context_ys:
+                        pos = (context_x, context_y, context_z)
                         if not self._position_in_boxes(pos, boxes):
                             context_positions.add(pos)
 
@@ -9626,14 +9983,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         farmland_positions: Set[Position],
     ) -> Set[Position]:
         wx_, wy, wz = water_pos
-        covered: Set[Position] = set()
-        for dx in range(-HYDRATION_RADIUS, HYDRATION_RADIUS + 1):
-            for dz in range(-HYDRATION_RADIUS, HYDRATION_RADIUS + 1):
-                for farmland_y in (wy, wy - 1):
-                    pos = (wx_ + dx, farmland_y, wz + dz)
-                    if pos in farmland_positions:
-                        covered.add(pos)
-        return covered
+        radius = HYDRATION_RADIUS
+        return {
+            pos
+            for x in range(wx_ - radius, wx_ + radius + 1)
+            for z in range(wz - radius, wz + radius + 1)
+            for pos in ((x, wy, z), (x, wy - 1, z))
+            if pos in farmland_positions
+        }
 
     def _detect_existing_hydration(
         self,
@@ -9648,20 +10005,24 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         hydrated: Set[Position] = set()
         water_positions: Set[Position] = set()
         water_lookup: Dict[Position, bool] = {}
+        (build_x0, _build_y0, build_z0), (build_x1, build_y1, build_z1) = self.world.bounds(dim).bounds
 
         for farmland_pos in farmland_positions:
             fx, fy, fz = farmland_pos
             if farmland_pos in hydrated:
                 continue
             found_for_this = False
-            for dx in range(-HYDRATION_RADIUS, HYDRATION_RADIUS + 1):
+            water_ys = (fy, fy + 1) if fy + 1 < build_y1 else (fy,)
+            water_xs = range(max(build_x0, fx - HYDRATION_RADIUS), min(build_x1, fx + HYDRATION_RADIUS + 1))
+            water_zs = range(max(build_z0, fz - HYDRATION_RADIUS), min(build_z1, fz + HYDRATION_RADIUS + 1))
+            for water_x in water_xs:
                 if found_for_this:
                     break
-                for dz in range(-HYDRATION_RADIUS, HYDRATION_RADIUS + 1):
+                for water_z in water_zs:
                     if found_for_this:
                         break
-                    for water_y in (fy, fy + 1):
-                        water_pos = (fx + dx, water_y, fz + dz)
+                    for water_y in water_ys:
+                        water_pos = (water_x, water_y, water_z)
                         contains_water = water_lookup.get(water_pos)
                         if contains_water is None:
                             block, _entity, available = self._read_block_cached(
@@ -9742,6 +10103,157 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                     return False
         return True
 
+    def _has_safe_water_floor(self, pos, dim, plat, ver, cache, missing_chunks, translator, floor_cache, min_y):
+        x, y, z = pos
+        floor = (x, y - 1, z)
+        if floor[1] < min_y:
+            return False
+        block, entity, available = self._read_block_cached(floor, dim, plat, ver, cache, missing_chunks)
+        if not available or entity is not None or block.namespace != "minecraft" or block.extra_blocks:
+            return False
+        if block in floor_cache:
+            return floor_cache[block]
+        result = self._is_safe_raised_support(block, entity, "Any safe full block", translator)
+        if not result:
+            universal, universal_entity, needs_context = translator.to_universal(block)
+            result = (
+                isinstance(universal, Block)
+                and universal.namespace == "universal_minecraft"
+                and universal_entity is None
+                and not needs_context
+                and not universal.extra_blocks
+                and universal.base_name == "slab"
+                and self._tag_value(universal.properties.get("type")) == "top"
+            )
+        if len(floor_cache) < 4096:
+            floor_cache[block] = result
+        return result
+
+    def _can_add_dirt_floor(self, pos, boxes, dim, plat, ver, cache, missing_chunks, translator, repair_cache, min_y):
+        x, y, z = pos
+        floor = (x, y - 1, z)
+        if floor[1] < min_y or not self._position_in_boxes(floor, boxes):
+            return False
+        block, entity, available = self._read_block_cached(floor, dim, plat, ver, cache, missing_chunks)
+        if not available or entity is not None or block.namespace != "minecraft" or block.extra_blocks:
+            return False
+        if block in repair_cache:
+            return repair_cache[block]
+        universal, universal_entity, needs_context = translator.to_universal(block)
+        result = (
+            isinstance(universal, Block)
+            and universal.namespace == "universal_minecraft"
+            and universal_entity is None
+            and not needs_context
+            and not universal.extra_blocks
+            and (
+                universal.base_name in AIR_NAMES
+                or (universal.base_name == "slab" and self._tag_value(universal.properties.get("type")) == "bottom")
+                or universal.base_name == "stairs"
+            )
+        )
+        if len(repair_cache) < 4096:
+            repair_cache[block] = result
+        return result
+
+    def _planned_dirt_block(self, plat, ver) -> Block:
+        translator = self.world.translation_manager.get_version(plat, ver).block
+        universal = Block("universal_minecraft", "dirt")
+        dirt, entity, needs_context = translator.from_universal(universal)
+        restored, restored_entity, restored_needs_context = translator.to_universal(dirt)
+        if entity is not None or needs_context or restored_entity is not None or restored_needs_context or restored != universal:
+            raise ValueError("This world version does not support ordinary dirt. No Auto Farmland writes were started.")
+        return dirt
+
+    def _combine_planned_water(
+        self, selected, selected_coverage, coverage_count, usable_candidates,
+        repair_candidates, farmland_positions, crop_positions, counters,
+    ):
+        if len(selected) < 2:
+            return
+        usable = set(usable_candidates)
+        for pos in selected:
+            if pos in farmland_positions:
+                selected_coverage[pos].add(pos)
+                coverage_count[pos] += 1
+
+        span = HYDRATION_RADIUS * 4
+        groups = {}
+        initial = sorted(selected)
+        for x, y, z in initial:
+            groups.setdefault((x // span, y, z // span), []).append((x, y, z))
+
+        def replaces_crop(pos):
+            return (pos[0], pos[1] + 1, pos[2]) in crop_positions
+
+        for a in initial:
+            if a not in selected:
+                continue
+            ax, ay, az = a
+            nearby = sorted(
+                b
+                for dx in (-1, 0, 1)
+                for dz in (-1, 0, 1)
+                for b in groups.get((ax // span + dx, ay, az // span + dz), ())
+                if b > a and abs(b[0] - ax) <= span and abs(b[2] - az) <= span
+            )
+            for b in nearby:
+                if b not in selected:
+                    continue
+                first, second = selected_coverage[a], selected_coverage[b]
+                radius = HYDRATION_RADIUS
+                required = set()
+                xmin, xmax = ax - span - 2 * radius, ax + span + 2 * radius
+                zmin, zmax = az - span - 2 * radius, az + span + 2 * radius
+                ymin, ymax = ay - 1, ay + 1
+                for p in first | second:
+                    if coverage_count[p] != 1 + (p in first and p in second):
+                        continue
+                    required.add(p)
+                    px, py, pz = p
+                    xmin = max(xmin, px - radius)
+                    xmax = min(xmax, px + radius)
+                    zmin = max(zmin, pz - radius)
+                    zmax = min(zmax, pz + radius)
+                    ymin = max(ymin, py)
+                    ymax = min(ymax, py + 1)
+                    if xmin > xmax or zmin > zmax or ymin > ymax:
+                        break
+                if not required or xmin > xmax or zmin > zmax or ymin > ymax:
+                    continue
+                max_repairs = int(a in repair_candidates) + int(b in repair_candidates)
+                max_farmland = int(a in farmland_positions) + int(b in farmland_positions)
+                max_crops = int(replaces_crop(a)) + int(replaces_crop(b))
+                best = None
+                for x in range(xmin, xmax + 1):
+                    for y in range(ymin, ymax + 1):
+                        for z in range(zmin, zmax + 1):
+                            pos = (x, y, z)
+                            if pos not in usable or pos in selected:
+                                continue
+                            repair = int(pos in repair_candidates)
+                            if repair > max_repairs or int(pos in farmland_positions) > max_farmland or int(replaces_crop(pos)) > max_crops:
+                                continue
+                            covered = self._positions_hydrated_by_water(pos, farmland_positions)
+                            if not required.issubset(covered):
+                                continue
+                            key = (repair, -len(covered), pos)
+                            if best is None or key < best[0]:
+                                best = (key, covered)
+                if best is None:
+                    continue
+                pos = best[0][2]
+                selected.difference_update((a, b))
+                selected.add(pos)
+                for old in (a, b):
+                    for p in selected_coverage.pop(old):
+                        coverage_count[p] -= 1
+                selected_coverage[pos] = best[1]
+                for p in best[1]:
+                    coverage_count[p] += 1
+                counters["water_sources_saved_by_combining"] += 1
+                break
+
     def _plan_new_water(
         self,
         farmland_positions: Set[Position],
@@ -9756,16 +10268,28 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         cache: Dict[Position, ReadResult],
         missing_chunks: Set[Tuple[int, int]],
         counters: Dict[str, int],
-    ) -> Set[Position]:
+        boxes: Sequence[BoxTuple],
+        crop_positions: Mapping[Position, str],
+    ) -> Tuple[Set[Position], Set[Position]]:
         if not bool(settings["add_water"]):
-            return set()
+            return set(), set()
 
         replace_mode = bool(settings["replace_grass"])
         usable_candidates: List[Position] = []
+        translator = self.world.translation_manager.get_version(plat, ver).block
+        floor_cache = {}
+        repair_cache = {}
+        repair_candidates: Set[Position] = set()
+        add_dirt_floor = bool(settings.get("add_dirt_floor", False))
+        (build_x0, min_y, build_z0), (build_x1, _build_y1, build_z1) = self.world.bounds(dim).bounds
         for pos in sorted(candidate_positions):
             if pos in reserved_fruit_positions:
                 continue
             if pos not in candidate_by_farmland:
+                continue
+            x, _y, z = pos
+            if not (build_x0 < x < build_x1 - 1 and build_z0 < z < build_z1 - 1):
+                counters["water_surrounding_rule_skips"] += 1
                 continue
             if not self._water_position_surrounded(
                 pos,
@@ -9780,15 +10304,20 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             ):
                 counters["water_surrounding_rule_skips"] += 1
                 continue
+            if not self._has_safe_water_floor(pos, dim, plat, ver, cache, missing_chunks, translator, floor_cache, min_y):
+                if not add_dirt_floor or not self._can_add_dirt_floor(pos, boxes, dim, plat, ver, cache, missing_chunks, translator, repair_cache, min_y):
+                    counters["water_floor_rule_skips"] += 1
+                    continue
+                repair_candidates.add(pos)
             usable_candidates.append(pos)
 
         counters["safe_water_candidates"] = len(usable_candidates)
         uncovered = set(farmland_positions) - set(existing_hydrated)
         if not uncovered or not usable_candidates:
-            return set()
+            return set(), set()
 
         selected_coverage: Dict[Position, Set[Position]] = {}
-        heap: List[Tuple[int, int, int, int, int, Position]] = []
+        heap: List[Tuple[int, int, int, int, int, int, Position]] = []
 
         xs = [pos[0] for pos in farmland_positions]
         zs = [pos[2] for pos in farmland_positions]
@@ -9796,9 +10325,9 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         min_z = min(zs) if zs else 0
 
         for pos in usable_candidates:
-            coverage = self._positions_hydrated_by_water(pos, farmland_positions)
+            coverage = self._positions_hydrated_by_water(pos, uncovered)
             coverage.discard(pos)
-            score = len(coverage & uncovered)
+            score = len(coverage)
             if score <= 0:
                 continue
             x, y, z = pos
@@ -9809,29 +10338,31 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             )
             heapq.heappush(
                 heap,
-                (-score, grid_phase_penalty, x, z, y, pos),
+                (-score, int(pos in repair_candidates), grid_phase_penalty, x, z, y, pos),
             )
 
         selected: Set[Position] = set()
         while uncovered and heap:
-            neg_score, grid_phase_penalty, x, z, y, pos = heapq.heappop(heap)
+            neg_score, repair_penalty, grid_phase_penalty, x, z, y, pos = heapq.heappop(heap)
             current_coverage = self._positions_hydrated_by_water(
                 pos,
-                farmland_positions,
+                uncovered,
             )
             current_coverage.discard(pos)
-            current_score = len(current_coverage & uncovered)
+            current_score = len(current_coverage)
             if current_score <= 0:
                 continue
             if current_score != -neg_score:
                 heapq.heappush(
                     heap,
-                    (-current_score, grid_phase_penalty, x, z, y, pos),
+                    (-current_score, repair_penalty, grid_phase_penalty, x, z, y, pos),
                 )
                 continue
 
             selected.add(pos)
-            selected_coverage[pos] = current_coverage
+            complete_coverage = self._positions_hydrated_by_water(pos, farmland_positions)
+            complete_coverage.discard(pos)
+            selected_coverage[pos] = complete_coverage
             uncovered.discard(pos)
             uncovered.difference_update(current_coverage)
 
@@ -9859,8 +10390,25 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                     coverage_count[farmland_pos] -= 1
                 counters["redundant_water_sources_removed"] += 1
 
+        if len(selected) >= 2:
+            width, depth = max(xs) - min_x + 1, max(zs) - min_z + 1
+            tile = HYDRATION_RADIUS * 2 + 1
+            minimum = ((width + tile - 1) // tile) * ((depth + tile - 1) // tile)
+            next_y = next(iter(farmland_positions))[1]
+            minimum_reached = (
+                not existing_hydrated and not uncovered
+                and len(selected) == minimum
+                and len(farmland_positions) == width * depth
+                and all(p[1] == next_y for p in farmland_positions)
+            )
+            if not minimum_reached:
+                self._combine_planned_water(
+                    selected, selected_coverage, coverage_count, usable_candidates,
+                    repair_candidates, farmland_positions, crop_positions, counters,
+                )
         counters["new_water_sources_planned"] = len(selected)
-        return selected
+        dirt_floors = {(x, y - 1, z) for x, y, z in selected & repair_candidates}
+        return selected, dirt_floors
 
     def _build_plan(
         self,
@@ -9870,7 +10418,10 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> FarmPlan:
-        cache: Dict[Position, ReadResult] = {}
+        bounds_error = self._selection_bounds_error(boxes, dim)
+        if bounds_error:
+            raise ValueError(bounds_error)
+        cache = _FarmReadCache(self.world, dim, plat, ver)
         missing_chunks: Set[Tuple[int, int]] = set()
         counters: Dict[str, int] = {
             "columns_scanned": 0,
@@ -9891,11 +10442,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "stems_without_fruit_space": 0,
             "stems_planned": 0,
             "water_surrounding_rule_skips": 0,
+            "water_floor_rule_skips": 0,
             "safe_water_candidates": 0,
             "existing_water_sources_found": 0,
             "farmland_hydrated_by_existing_water": 0,
             "new_water_sources_planned": 0,
             "redundant_water_sources_removed": 0,
+            "water_sources_saved_by_combining": 0,
             "decorative_plants_planned_for_removal": 0,
             "safety_context_positions_read": 0,
         }
@@ -9943,7 +10496,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             counters,
         )
 
-        water_positions = self._plan_new_water(
+        water_positions, dirt_floor_positions = self._plan_new_water(
             farmland_positions,
             water_candidate_positions,
             reserved_fruit_positions,
@@ -9956,6 +10509,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             cache,
             missing_chunks,
             counters,
+            boxes,
+            crop_positions,
         )
 
         for water_pos in water_positions:
@@ -9964,12 +10519,15 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             if candidate is not None:
                 crop_positions.pop(candidate.crop_pos, None)
 
+        if str(settings["crop_layout"]) in STEM_CROPS:
+            counters["stems_planned"] = len(crop_positions)
         crop_growth_states = {
             crop_pos: self._growth_for_crop_position(crop_pos, settings)
             for crop_pos in crop_positions
         }
 
         hydrated_positions = set(existing_hydrated) & farmland_positions
+        counters["farmland_hydrated_by_existing_water"] = len(hydrated_positions)
         for water_pos in water_positions:
             hydrated_positions.update(
                 self._positions_hydrated_by_water(
@@ -9986,6 +10544,25 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             candidate = candidates[farmland_pos]
             clear_positions.update(candidate.clear_positions)
             originals.update(candidate.originals)
+
+        for x, y, z in water_positions:
+            floor = (x, y - 1, z)
+            block, entity, _available = self._read_block_cached(floor, dim, plat, ver, cache, missing_chunks)
+            originals[floor] = (block, entity)
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    if dx == 0 and dz == 0:
+                        continue
+                    neighbor = (x + dx, y, z + dz)
+                    if neighbor not in originals:
+                        block, entity, _available = self._read_block_cached(neighbor, dim, plat, ver, cache, missing_chunks)
+                        originals[neighbor] = (block, entity)
+
+        if bool(settings["add_water"]):
+            for pos in existing_water_positions:
+                if pos not in originals:
+                    block, entity, _available = self._read_block_cached(pos, dim, plat, ver, cache, missing_chunks)
+                    originals[pos] = (block, entity)
 
         for fruit_pos in reserved_fruit_positions:
             candidate = candidates.get(fruit_pos)
@@ -10019,7 +10596,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             and farmland_positions - existing_hydrated
         ):
             warnings.append(
-                "No safe new water position satisfied the surrounding-ground rule."
+                "No safe new water position had suitable surrounding ground and a solid floor."
             )
         if (
             bool(settings["add_water"])
@@ -10037,6 +10614,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             crop_positions=crop_positions,
             crop_growth_states=crop_growth_states,
             water_positions=water_positions,
+            dirt_floor_positions=dirt_floor_positions,
             existing_water_positions=existing_water_positions,
             hydrated_positions=hydrated_positions,
             reserved_fruit_positions=reserved_fruit_positions,
@@ -10070,20 +10648,28 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         for pos in plan.clear_positions:
             writes[pos] = air
 
+        farmland_blocks = {moisture: self._farmland_block(moisture) for moisture in (0, 7)}
         for farmland_pos in plan.farmland_positions:
-            writes[farmland_pos] = self._farmland_block(
-                self._moisture_for_position(farmland_pos, plan)
-            )
+            writes[farmland_pos] = farmland_blocks[self._moisture_for_position(farmland_pos, plan)]
             candidate = plan.candidate_by_farmland[farmland_pos]
             expected.update(candidate.originals)
 
+        crop_blocks = {}
         for crop_pos, crop in plan.crop_positions.items():
             growth = int(plan.crop_growth_states[crop_pos])
-            writes[crop_pos] = self._crop_block(crop, growth)
+            key = (crop, growth)
+            if key not in crop_blocks:
+                crop_blocks[key] = self._crop_block(crop, growth)
+            writes[crop_pos] = crop_blocks[key]
             farmland_pos = (crop_pos[0], crop_pos[1] - 1, crop_pos[2])
             candidate = plan.candidate_by_farmland.get(farmland_pos)
             if candidate is not None:
                 expected.update(candidate.originals)
+
+        if plan.dirt_floor_positions:
+            dirt = self._planned_dirt_block(plat, ver)
+            for floor in plan.dirt_floor_positions:
+                writes[floor] = dirt
 
         if plan.water_positions:
             water_block = self._planned_water_block(
@@ -10106,19 +10692,25 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         plat,
         ver,
     ) -> Tuple[bool, Optional[Position], str]:
+        reader = _FarmReadCache(self.world, dim, plat, ver)
         for pos, (expected_block, expected_entity) in expected.items():
             x, y, z = pos
-            cx, cz = block_coords_to_chunk_coords(x, z)
             try:
-                if not self.world.has_chunk(cx, cz, dim):
-                    return False, pos, "chunk became unavailable"
-                current_block, current_entity = self.world.get_version_block(
-                    x,
-                    y,
-                    z,
-                    dim,
-                    (plat, ver),
-                )
+                if reader.enabled:
+                    current_block, current_entity, available = reader.read(pos)
+                    if not available:
+                        return False, pos, "chunk became unavailable"
+                else:
+                    cx, cz = block_coords_to_chunk_coords(x, z)
+                    if not self.world.has_chunk(cx, cz, dim):
+                        return False, pos, "chunk became unavailable"
+                    current_block, current_entity = self.world.get_version_block(
+                        x,
+                        y,
+                        z,
+                        dim,
+                        (plat, ver),
+                    )
             except Exception as exc:
                 return False, pos, str(exc)
 
@@ -10274,6 +10866,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         setting_rows.extend(
             [
                 ("Add water", "On" if settings["add_water"] else "Off"),
+                ("Add dirt floors", "On" if settings["add_water"] and settings.get("add_dirt_floor", False) else "Off"),
                 (
                     "Initial moisture",
                     settings["moisture"] if settings["add_water"] else "Dry",
@@ -10367,8 +10960,10 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 ("Farmland hydrated by existing water", f"{counters['farmland_hydrated_by_existing_water']:,}"),
                 ("Safe new-water candidates", f"{counters['safe_water_candidates']:,}"),
                 ("Surrounding-rule exclusions", f"{counters['water_surrounding_rule_skips']:,}"),
+                ("Water-floor exclusions", f"{counters['water_floor_rule_skips']:,}"),
                 ("New water sources planned", f"{len(plan.water_positions):,}"),
                 ("Redundant sources removed", f"{counters['redundant_water_sources_removed']:,}"),
+                ("Sources saved by combining", f"{counters['water_sources_saved_by_combining']:,}"),
                 ("Final hydrated farmland", f"{len(plan.hydrated_positions):,}"),
                 ("Final unhydrated farmland", f"{counters['unhydrated_farmland']:,}"),
             ),
@@ -10380,6 +10975,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 ("Farmland blocks", f"{len(plan.farmland_positions):,}"),
                 ("Crop blocks", f"{len(plan.crop_positions):,}"),
                 ("New water blocks", f"{len(plan.water_positions):,}"),
+                ("Dirt floors added", f"{len(plan.dirt_floor_positions):,}"),
                 ("Decorative plant positions cleared", f"{len(plan.clear_positions):,}"),
                 ("Planned target writes", f"{writes_applied:,}"),
             ),
@@ -10434,6 +11030,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "stem_spacing": int(self.stem_spacing_slider.GetValue()),
             "pattern_seed": int(self.pattern_seed_slider.GetValue()),
             "add_water": bool(self.add_water_cb.GetValue()),
+            "add_dirt_floor": bool(self.add_dirt_floor_cb.GetValue()),
             "moisture": self.moisture_choice.GetStringSelection(),
             "water_cover": self.water_cover_choice.GetStringSelection(),
             "slab_type": self.slab_type_choice.GetStringSelection(),
@@ -10493,6 +11090,18 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._finish_operation_ui()
             return
 
+        dim = self.canvas.dimension
+        bounds_error = self._selection_bounds_error(boxes, dim)
+        if bounds_error:
+            self._log("Auto Farmland Report")
+            self._log(f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+            self._log("")
+            self._log(f"Operation not started: {bounds_error}")
+            self._finalize_report()
+            wx.MessageBox(bounds_error, "Auto Farmland", wx.OK | wx.ICON_WARNING, self)
+            self._finish_operation_ui()
+            return
+
         estimated_columns = self._selection_column_estimate(boxes)
         if estimated_columns >= LARGE_COLUMN_WARNING_THRESHOLD:
             answer = wx.MessageBox(
@@ -10510,7 +11119,6 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 self._finish_operation_ui()
                 return
 
-        dim = self.canvas.dimension
         plat = self.world.level_wrapper.platform
         ver = self.world.level_wrapper.version
         settings = self._snapshot_ui_settings()
