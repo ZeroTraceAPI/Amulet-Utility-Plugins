@@ -18,7 +18,7 @@ Converts suitable exposed terrain into farmland and can plant single crops, alte
 
 ### [Blocks to Storage](Plugins/Blocks%20to%20Storage)
 
-Collects blocks from selected regions and stores the resulting items instead of discarding them. It supports several container layouts, separated and labeled groups, packing items into shulker boxes inside storage, Minecraft Bedrock Edition item conversion, saved settings, and detailed export reports.
+Clears selected regions and stores supported blocks as inventory items for later use. Skipped blocks are also cleared unless protected. It supports several container layouts, separated and labeled groups, packing items into shulker boxes inside storage, Minecraft Bedrock Edition item conversion, saved settings, and detailed export reports.
 
 ### [Dark Mode UI](Plugins/Dark%20Mode%20UI)
 
@@ -50,9 +50,21 @@ Preview media is available in the [`Media`](Media) folder, with separate folders
 3. Restart Amulet Editor.
 4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
 
-Create the folders manually if they do not already exist. Release assets contain only the uncommented editions. Install only one edition of each plugin at a time.
+Create the folders manually if they do not already exist.
 
-The plugins are currently tested on Windows 11. Linux and macOS may also work but are not currently verified, so testing, compatibility reports, and contributions for those platforms are welcome. World Chunk Pre-Generator is designed for Minecraft Bedrock Edition, and its import and activation steps may differ by platform.
+<details>
+<summary>Plugin files</summary>
+
+The repository includes two editions of each plugin. Both are intended to work the same way in Amulet.
+
+* **Uncommented:** Smaller file, recommended for normal use and included in release assets.
+* **Commented:** Includes explanations for anyone who wants to read, learn from, or edit the code.
+
+The difference in loading speed is normally very small but the uncommented edition is technically faster. Install only one edition of each plugin at a time; installing both can make the plugin appear twice in the Operations tab.
+
+</details>
+
+World Chunk Pre-Generator is designed for Minecraft Bedrock Edition, and its import and activation steps may differ by platform.
 
 ## Availability, Contact, and Contributing
 

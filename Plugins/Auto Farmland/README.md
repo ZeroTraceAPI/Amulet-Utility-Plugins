@@ -21,26 +21,9 @@ Auto Farmland is an Amulet Map Editor operation plugin for turning exposed terra
 
 ## Installation
 
-1. Download one Auto Farmland `.py` file from this folder or the repository's [Releases](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/releases) page.
-2. Move the file into:
+Download one Auto Farmland `.py` file and follow the [repository installation instructions](../../README.md#plugin-installation-and-compatibility).
 
-```text
-%LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\plugins\operations
-```
-
-3. Restart Amulet Editor.
-4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
-
-## Commented and Uncommented Files
-
-The repository includes two editions of Auto Farmland. Release assets contain only the uncommented edition:
-
-* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
-* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
-
-Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
-
-Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
+The uncommented edition is recommended for normal use. The commented edition includes explanations for reading or editing the code. Install only one edition.
 
 ## Basic Use
 
@@ -80,7 +63,7 @@ Existing crops, saplings, berry bushes, cactus, bamboo, productive vines, unfami
 
 ## Crop Layouts
 
-### Farmland Only
+### Farmland only
 
 Creates farmland without planting crops.
 
@@ -102,7 +85,7 @@ Distributes the selected standard crops using the saved pattern seed. The same s
 
 ### Melon and Pumpkin Stems
 
-Creates dedicated stem rows with neighboring fruit lanes. **Blocks skipped between stems** controls stem spacing from 0 through 2 blocks.
+Choose **Melon Stem** or **Pumpkin Stem** to create dedicated stem rows with neighboring fruit lanes. **Blocks skipped between stems** controls stem spacing from 0 through 2 blocks.
 
 The plugin leaves space for melons and pumpkins to grow and skips stems without a safe space next to them. Raised mode may keep farmland under the fruit rows, while replace mode leaves grass used only for fruit unchanged.
 
@@ -180,8 +163,6 @@ Use **Save Report** to save the latest report as a text file (UTF-8).
 
 ## Things to Consider
 
-* Auto Farmland is designed for Minecraft Bedrock Edition worlds.
-* Automatic row direction may differ between separate selection boxes by design.
 * Existing water sources are used when possible, but safe placement rules can leave some farmland without newly added water.
 * Waterlogged slab covers depend on the world and Amulet version correctly saving both the slab and the water in the same position.
 * Large or irregular selections may require more planning time.
@@ -195,6 +176,4 @@ Screenshots and preview media are available in [`Media/Auto-Farmland`](../../Med
 
 Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Auto Farmland version, Amulet version, Minecraft Bedrock Edition version, settings used, and the saved report when relevant.
 
-If you do not want to create a GitHub account, contact the maintainer at `ZeroTraceAPI@proton.me`. Email support is not guaranteed, but reasonable project-related messages are welcome.
-
-The official source is the [Amulet Utility Plugins GitHub repository](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins).
+For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).

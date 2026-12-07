@@ -20,26 +20,9 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 
 ## Installation
 
-1. Download one Auto Light `.py` file from this folder or the repository's [Releases](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/releases) page.
-2. Move the file into:
+Download one Auto Light `.py` file and follow the [repository installation instructions](../../README.md#plugin-installation-and-compatibility).
 
-```text
-%LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\plugins\operations
-```
-
-3. Restart Amulet Editor.
-4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
-
-## Commented and Uncommented Files
-
-The repository includes two editions of Auto Light. Release assets contain only the uncommented edition:
-
-* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
-* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
-
-Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
-
-Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
+The uncommented edition is recommended for normal use. The commented edition includes explanations for reading or editing the code. Install only one edition.
 
 ## Basic Use
 
@@ -50,7 +33,7 @@ Install only one version at a time. Installing both can make the plugin appear t
 5. Choose a light type and detection mode.
 6. Adjust spacing and the placement options shown for that light type.
 7. Select **Place Lights**.
-8. Review the built-in report before saving the world.
+8. Review the built-in report and inspect the result before saving the world.
 
 ## Light Types
 
@@ -91,11 +74,11 @@ Some lights are unavailable in older worlds. If Amulet cannot place the selected
 
 Legacy mode checks for recognized pre-existing light-source blocks within one fixed radius. The source's actual brightness is ignored, so weak and strong sources use the same selected distance.
 
-This remains the default mode and is useful when a predictable fixed-distance rule is preferred.
+This is the default mode. Set **Legacy light radius** from 0 to 15 (default 4) for a predictable fixed-distance rule.
 
 ### Calculated Light Coverage
 
-Calculated coverage estimates how light from recognized Minecraft Bedrock Edition light sources gets weaker with distance in open space. Stronger sources cover farther than weaker sources, supported active and inactive states are considered, and lights placed during the current operation contribute to later placement decisions.
+Enable **Use calculated light coverage** to estimate how light from recognized Minecraft Bedrock Edition light sources gets weaker with distance in open space. Stronger sources cover farther than weaker sources, supported active and inactive states are considered, and lights placed during the current operation contribute to later placement decisions.
 
 The strongest nearby source is used. Light values are not added together. When Auto Light replaces an existing light, it no longer uses the old light for later placement decisions.
 
@@ -109,7 +92,7 @@ Turn it off to use the current saved state of supported light sources instead.
 
 ## Placement and Spacing
 
-**Light Spacing** controls the minimum gap between lights placed during the current operation.
+**Light spacing** controls the minimum gap between lights placed during the current operation (0 to 15, default 7). Enable **Use row / grid spacing** for regular rows.
 
 * In row / grid mode, the value means the number of blocks skipped before the next placement. A value of 5 skips five blocks and places on the sixth.
 * In spread mode, it controls the spread-distance rule.
@@ -157,8 +140,6 @@ Use **Save Report** to save the latest report as a text file (UTF-8).
 
 ## Things to Consider
 
-* Auto Light is designed for Minecraft Bedrock Edition worlds.
-* Calculated coverage estimates recognized block light and should not be treated as an exact copy of Minecraft's complete lighting engine.
 * Unavailable selection or neighboring chunks are skipped safely and reported instead of stopping the entire operation.
 * If any part of your selection extends outside the build limits of the dimension, Auto Light stops before making changes. Light detection and support checks also stay within those limits.
 * When selection boxes overlap, the same block positions are not processed repeatedly.
@@ -173,6 +154,4 @@ Screenshots and preview media are available in [`Media/Auto-Light`](../../Media/
 
 Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Auto Light version, Amulet version, Minecraft Bedrock Edition version, settings used, and the saved report when relevant.
 
-If you do not want to create a GitHub account, contact the maintainer at `ZeroTraceAPI@proton.me`. Email support is not guaranteed, but reasonable project-related messages are welcome.
-
-The official source is the [Amulet Utility Plugins GitHub repository](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins).
+For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).

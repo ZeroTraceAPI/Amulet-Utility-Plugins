@@ -1,227 +1,125 @@
 # Blocks to Storage
 
-Blocks to Storage is an Amulet Map Editor operation plugin that collects blocks from a selected Minecraft Bedrock Edition world region and places the resulting items into storage instead of permanently discarding them.
-
-The plugin scans and counts the selection, converts supported placed blocks into safe inventory items for Minecraft Bedrock Edition, clears the selected positions, and builds the requested storage layout inside the selected bounds.
+Blocks to Storage collects blocks from a selected Minecraft Bedrock Edition region in Amulet Map Editor and stores the resulting items in chests, barrels or shulker boxes. It is useful for clearing terrain and structures while keeping the materials for later use.
 
 ## Main Features
 
-* Stores recovered items in chests, barrels, or shulker boxes.
-* Supports single chests, double chests, colored shulker boxes, and adjustable vertical stacks.
-* Sorts groups by visible Minecraft Bedrock Edition display names or preserves first-seen scan order.
-* Can keep each block type in a separate storage group with adjustable spacing.
-* Can label separated groups with regular or glow item frames.
-* Can pack large exports into shulker-box items stored inside the generated containers.
-* Uses saved block information to identify many older, imported, colored, and other block variants, including blocks that have different names when placed.
-* By default, skips blocks when their correct inventory item cannot be safely identified.
-* Scans and clears chunks quickly, with safer Amulet methods when needed.
-* Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
-* Includes optional visual selectors for storage containers and shulker colors using Minecraft textures saved by Amulet. If the textures are unavailable, the selectors show text instead.
-* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and whether the visual selectors are enabled.
-* Saves settings automatically and includes detailed reports and optional diagnostics.
+* Single and double chests, barrels and colored shulker boxes with adjustable vertical stacks.
+* Alphabetical sorting, separate item groups, adjustable spacing and regular or glow item-frame labels.
+* Optional packing into shulker boxes inside chests or barrels to reduce the number of storage blocks needed.
+* Support for many modern, older and imported block variants, including blocks with different placed and inventory names.
+* Fast scanning and clearing, saved settings and detailed export reports.
+* A resizable floating window with optional Minecraft texture selectors for containers and colors. Text is shown if the cached textures are unavailable.
 
 ## Installation
 
-1. Download one Blocks to Storage `.py` file from this folder or the repository's [Releases](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/releases) page.
-2. Move the file into:
+Download one Blocks to Storage `.py` file and follow the [repository installation instructions](../../README.md#plugin-installation-and-compatibility).
 
-```text
-%LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\plugins\operations
-```
-
-3. Restart Amulet Editor.
-4. Open a world, navigate to the Operations tab, and refresh the plugin list if necessary.
-
-## Commented and Uncommented Files
-
-The repository includes two editions of Blocks to Storage. Release assets contain only the uncommented edition:
-
-* **Uncommented:** Recommended for normal use in Amulet. It is the smaller file, without explanations in the code.
-* **Commented:** Recommended for anyone who wants to read, learn from, or edit the code. It includes explanations of how the code works, so the file is larger.
-
-Both versions are intended to work the same way in Amulet. The difference in loading speed is normally very small.
-
-Install only one version at a time. Installing both can make the plugin appear twice in the Operations tab.
+The uncommented edition is recommended for normal use. The commented edition includes explanations for reading or editing the code. Install only one edition.
 
 ## Before You Run It
 
-Blocks to Storage intentionally removes blocks from the selection and replaces part of the cleared area with storage. Create a backup of the world before making any changes in case you change your mind, and inspect the selection carefully before starting.
+> [!WARNING]
+> Back up your world before using Blocks to Storage. It clears the selected area, including blocks skipped during conversion unless protected. Existing container contents are not collected as separate items.
 
-The selected area must be large enough to hold the generated containers. Storage is planned inside the selected bounds, using the available horizontal area and the selected vertical stack height. Protected positions, separated-group spacing, item-frame clearance, and double-chest pairs can reduce the usable space.
+The selection is both the source area and the available storage area. It must contain enough room for the resulting containers. Overlapping selections are counted once. Unselected gaps, ungenerated chunks and protected positions are not used for storage.
 
-The operation stops with a report when the selected area cannot hold the required storage layout.
+The operation stops before clearing if storage does not fit, the selection extends outside the dimension's build limits, or required chunk data cannot be read. If an error interrupts world editing, the plugin reports it to Amulet so the last undo point can be restored. An item-frame label that cannot be prepared may be skipped without stopping the export.
 
 ## Basic Use
 
-1. Create a backup of the world before making any changes in case you change your mind.
-2. Open a Minecraft Bedrock Edition world in Amulet.
-3. Open **Blocks to Storage** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
-4. Select the blocks to collect and enough room for the resulting storage.
-5. Choose the storage container and layout options.
-6. Review **Safety** settings, especially **Preserve bedrock** and **Include unusual blocks**.
-7. Select **Scan & Store**.
-8. Review the report, inspect the storage contents, and verify important conversions before saving the world.
+1. Open a Minecraft Bedrock Edition world in Amulet and select the area you want to clear.
+2. Open **Blocks to Storage** in the Operations tab. Its floating window opens automatically. Use the launcher to bring it forward or reopen it.
+3. Choose a storage container, layout and any additional options.
+4. Review the **Safety** settings, then select **Scan & Store**.
+5. Review the report and inspect the storage in Amulet before saving. Check important exports in Minecraft, especially item frames and nested shulker boxes, and keep your backup until you are satisfied with the result.
 
 ## Storage Options
 
 ### Storage Container
 
-Choose one of the following:
+| Container | Slots |
+| --- | ---: |
+| Single chest | 27 |
+| Double chest | 54 |
+| Barrel | 27 |
+| Shulker box | 27 |
 
-* **Chest**, with optional 54-slot double chests.
-* **Barrel**, using 27-slot containers.
-* **Shulker Box**, using 27-slot containers with a selectable color.
+Select **Use double chests** with Chest to use connected 54-slot containers. Shulker boxes have a selectable color.
 
-When enabled, the visual selectors use Amulet's cached Minecraft textures and fall back to text-only controls when the required artwork is unavailable.
+**Vertical stack height** controls how many containers are stacked before starting a new line (default 8, maximum 40, limited by the selection height).
 
-**Vertical stack height** controls how many containers may be stacked before the layout begins another line. The default is 8 and the maximum is 40, limited by the selected height.
+### Sorting and Separated Groups
 
-### ABC Item Order
+**ABC item order** sorts items by their Minecraft Bedrock Edition display names where available, with known names or readable identifiers as a fallback. Disable it to keep first-seen scan order. Sorting changes organization only, not item data or quantities.
 
-When enabled, groups are sorted using verified Minecraft Bedrock Edition display names where available. If a display name is missing, the plugin uses known name corrections or a readable version of the block or item identifier.
+**One block type per storage group** keeps each resulting item type in its own sequence of containers. Set **Spacing between separated groups** from 0 to 8 blocks (default 1). **Add item frames for separated groups** labels the first container of each group. Valuable groups may receive glow item frames.
 
-When disabled, groups keep first-seen scan order.
-
-Sorting changes organization only. It does not change item conversion, item data, or quantities.
-
-### Separated Groups and Item Frames
-
-**One block type per storage group** keeps each resulting item type in its own container sequence.
-
-Additional options can:
-
-* Add spacing between groups.
-* Add an item frame to the first container in each group.
-* Use glow item frames for selected valuable groups and regular item frames for common groups.
-
-Space is left in front of containers for item frames. A selection that is large enough for containers without labels may still be too small once group spacing and frame clearance are enabled.
+Group spacing, double-chest pairs and the two blocks of front clearance reserved for item frames can increase the room needed for storage.
 
 ### Nested Shulker Storage
 
-**Pack into shulker boxes inside storage** fills shulker-box items first and places those items inside the main generated containers. This can greatly reduce the number of physical storage blocks required.
+**Pack into shulker boxes inside storage** places filled shulker-box items inside the generated chests or barrels. This option is unavailable when Shulker Box is the outer storage container.
 
-Available modes:
+* **Balanced - large groups only:** Packs groups needing more than 27 slots into shulker boxes and leaves smaller groups directly in storage.
+* **Compact - all groups:** Uses shulker boxes for almost every group to reduce the space needed.
 
-* **Balanced - large groups only**, which leaves smaller groups directly in storage.
-* **Compact - all groups**, which uses nested shulker boxes for nearly every group to minimize physical storage.
+Choose a nested shulker color if desired. Shulker-box items themselves are never packed inside other shulker boxes. If your selection contains shulker boxes, choose Chest or Barrel storage. The operation stops before clearing if Shulker Box storage is selected.
 
-Shulker boxes stored inside containers use more complex item data. Verify important exports in-game before removing the backup.
+## Safety and Performance
 
-## Export and Safety Options
-
-### Preserve Bedrock
-
-Enabled by default. Bedrock positions are retained during clearing and excluded from storage placement.
-
-This can reduce the room available for generated containers, especially near the bottom of the world.
-
-### Include Unusual Blocks
-
-Disabled by default. When enabled, supported technical or normally unobtainable block forms may be exported using their unusual inventory item forms.
-
-Leave this disabled for normal survival-friendly exports. Unsafe technical blocks and blocks whose item form cannot be identified may still be skipped when this option is enabled.
-
-### Large Selection Warning
-
-Enabled by default for selections estimated at 500,000 blocks or more. Large exports may require significant time and memory depending on the selection, world, conversion complexity, and storage mode.
+* **Preserve bedrock:** Enabled by default. Keeps bedrock in place and prevents storage from using those positions.
+* **Include unusual blocks:** Disabled by default. Allows supported technical or normally unobtainable item forms. Leave disabled for normal survival-friendly exports. Unsupported or unsafe item forms may still be skipped when enabled. Nether portals and infested blocks are excluded by default, including their older identifiers.
+* **Show large selection warning:** Enabled by default for selections estimated at 500,000 blocks or more. Large exports may require extra time and memory.
+* **Fast direct chunk scan** and **Fast direct chunk clear:** Enabled by default. Scan repeated block states and clear selected chunk regions together where safe, preserving protected block data. Repeated conversion decisions can also be reused during auditing and candidate recording. Unclear identities are checked using Amulet's safer lookup methods. The fast methods fall back to safer methods where supported. Ungenerated chunks count as air and remain unchanged.
 
 ## Block-to-Item Conversion
 
-Minecraft world blocks do not always use the same identity or data as inventory items. Blocks to Storage therefore converts supported source blocks before writing them into containers or item frames.
+Placed blocks do not always have the same names or quantities as inventory items. The plugin uses built-in state and identity rules and known item corrections first, then optional user-approved local rules, then plugin-reviewed Amulet conversion fallbacks when enabled. **Use plugin-reviewed conversion fallback** is enabled by default.
 
-The normal conversion order favors:
+Examples:
 
-1. Built-in rules that use saved block states and known block or item identities.
-2. Known corrections to item names and data.
-3. User-approved `Conversion Entries.BTSP` rules, when enabled.
-4. Reviewed Amulet conversion methods, when enabled.
-5. Skipping blocks when no safe result can be found.
+* Double slabs normally produce two matching slab items. With unusual blocks enabled, supported double slabs may instead retain their unusual item form.
+* Beds, including straw beds, count as one item rather than separate head and foot items. Supported double-height plants are counted from their lower half; tall seagrass also counts once when both halves are selected.
+* Candles, sea pickles, pink petals, wildflowers, leaf litter and snow layers are counted by the number of pieces or layers represented. Full snow blocks remain separate. Powder snow is stored as one filled powder snow bucket per block, including the bucket.
+* Older stone, dirt, sand, wood, plant, slab and colored-block variants retain their material or color where supported and use the inventory format for the world version. Logs, wood with bark on all sides and stripped wood remain distinct. Fence, stone brick, sandstone, prismarine, quartz, anvil, coral and skull variants are preserved where their identities can be read. Shulker boxes retain their color, including older color variants.
+* Signs, hanging signs, banners and straw beds use stacks of up to 16 items. Regular beds, shulker boxes and powder snow buckets use one slot per item.
 
-The plugin includes handling for many families such as slabs, stairs, walls, doors, signs, logs, leaves, plants, beds, banners, candles, coral, colored blocks, copper variants, sulfur, cinnabar, and imported or legacy identities.
+The plugin also handles many stairs, walls, doors, signs, coral, copper, sulfur and cinnabar variants. Imported Java Edition blocks and translated data are supported only when the matching Bedrock Edition item can be safely identified.
 
-Double slabs normally export as two matching slab items when unusual blocks are disabled. With unusual blocks enabled, supported double slabs can be exported in their unusual block item form instead.
+Some blocks have no safe inventory equivalent, and Amulet may normalize states before the plugin reads them. Unsupported or unidentified items are skipped by default to avoid empty or ghost slots and unsafe item data. The report distinguishes intentional safety skips from unresolved conversions. Source-block and item counts can therefore differ.
 
-Ordinary signs, hanging signs, banners, and straw beds are packed in stacks of up to 16 items. Regular beds and shulker boxes occupy one slot per item. A straw bed counts as one item rather than counting its head and foot separately, just like a regular bed. Tall seagrass also counts only once when both halves are selected.
+## Settings and Reports
 
-Some blocks are skipped deliberately to avoid empty slots, ghost items, or items with invalid or unsafe data. The report separates intentional safety skips from unknown or unsupported conversions.
-
-## Optional Display-Name and Conversion Files
-
-**Manage Plugin Files...** provides local management for the plugin's settings and optional data files.
-
-### `Blocks to Storage.config`
-
-Stores persistent plugin settings.
-
-### `Found Entries.BTSP`
-
-Saves discovered display names and information that can safely help identify blocks or items. It can be used even if the optional Minecraft language file is disabled.
-
-### `Conversion Entries.BTSP`
-
-Contains user-approved local block-to-item rules. The plugin reads this file when enabled but does not automatically write active rules into it.
-
-### `Conversion Candidates.BTSP`
-
-Saves possible conversions for troubleshooting and review. Candidate entries do not affect exports or become active conversion rules automatically.
-
-### Minecraft `en_US.lang`
-
-An optional Minecraft for Windows language file can help find missing display names and safely identify some blocks or items. The plugin's built-in verified information takes priority.
-
-Automatic detection is disabled by default and checks only known installation locations. The plugin does not search your entire drive or send data online.
-
-Normal exports can continue if optional files are missing, empty, incorrectly formatted, unavailable, read-only, or too large. Incorrectly formatted files are kept rather than replaced without warning.
-
-## Performance
-
-**Fast direct chunk scan** and **Fast direct chunk clear** are enabled by default.
-
-* Direct scanning reads chunk data quickly and uses safer Amulet methods to recheck blocks whose identity depends on their saved state or is unclear.
-* Direct clearing uses cached chunk data for speed.
-* If direct scanning or clearing fails, the plugin uses safer Amulet methods where supported.
-* Ungenerated or unavailable chunks are skipped or handled safely and are included in the report.
-
-## Reports and Diagnostics
-
-The built-in console reports:
-
-* Selected source-block counts
-* Resulting inventory-item counts
-* Conversion and display-name sources
-* Skipped blocks grouped by reason
-* Storage, nested shulker, and item-frame totals
-* Protected and unavailable positions
-* Scan, clear, placement, and total timing
-* Results from fast scanning and clearing, including when safer Amulet methods were used
-
-Use **Save Report** to save the latest report as a text file.
-
-When the Amulet conversion comparison audit is enabled, the report separates the final storage plan from earlier attempts to identify blocks and convert them to items. It shows how many items are planned for storage, how many could not be fully identified, and how many positions were skipped. These counts describe the plan, not a check of items actually saved in storage.
-
-For normal use, leave **Debug and Diagnostics** and **Advanced Diagnostics** collapsed and disabled. These options help investigate difficult conversion problems, check item-frame data, compare conversion results, and troubleshoot items the plugin cannot fully identify.
-
-**Attempt unresolved item writes** is an advanced troubleshooting option and should remain disabled for normal exports.
-
-## Settings Location
-
-Persistent settings are stored at:
+Settings are saved automatically to:
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Blocks to Storage.config
 ```
 
-Where supported, the plugin saves settings and data to temporary files before replacing the original files, reducing the risk of incomplete saves. Settings the plugin does not recognize are kept where possible.
+Use **Manage Plugin Files...** to open the plugin or settings folder and manage the settings file (reset, repair, import, export or delete).
 
-## Important Notes
+The plugin remembers the main-window and Manage Plugin Files window sizes, report-console visibility and visual selector preference. Settings and local data files are saved through temporary files before replacement where supported, and unknown settings are kept where possible.
 
-* Blocks to Storage is designed for Minecraft Bedrock Edition worlds.
-* The selection is both the source area and the available storage-placement area.
-* Block counts and resulting item counts can differ because some blocks convert into different items or quantities.
-* Some placed blocks have no safe inventory equivalent and are skipped intentionally.
-* Blocks from imported Java Edition structures, older worlds, or translated data are converted only when the plugin can safely identify the matching Minecraft Bedrock Edition item.
-* Item frames and nested shulker boxes use more complex Minecraft Bedrock Edition item data and should be verified after major exports.
-* Keep the backup until the result has been checked in both Amulet and Minecraft and you are satisfied with the changes.
+The built-in console reports source and item counts, conversion and display-name sources, skip reasons, protected and unavailable positions, storage, nested shulker and item-frame totals, and scan, clear, placement and total times, including fast-method fallback results. Use **Save Report** to save a text report.
+
+In **Diagnostics**, leave optional audits, candidate recording and **Advanced Diagnostics** disabled for ordinary exports. **Attempt unresolved item writes** should also remain disabled for normal use because unresolved items may produce empty or ghost slots. The conversion comparison audit distinguishes early conversion observations from the final plan, including planned items, unresolved items and skipped positions. These counts do not verify saved inventory contents.
+
+<details>
+<summary>Optional display-name and conversion files</summary>
+
+Use **Manage Plugin Files...** to manage the optional local data files.
+
+| File | Purpose |
+| --- | --- |
+| `Found Entries.BTSP` | Stores discovered names and safe identity information. Works independently of the optional language file. |
+| `Conversion Entries.BTSP` | Contains user-approved conversion rules read when enabled. Built-in verified rules take priority. The plugin does not automatically write active rules. |
+| `Conversion Candidates.BTSP` | Records possible conversions for review. Entries do not affect exports or become active rules automatically. |
+| Minecraft `en_US.lang` | Optional fallback for missing names and supported identities. Built-in information takes priority. |
+
+The installed language fallback and automatic detection are disabled by default. Detection checks known Minecraft for Windows installation locations only; you can also select the language file manually. The plugin does not search entire drives or send data online. Normal exports can continue if optional files are missing, empty, malformed, unavailable, read-only or too large. Malformed files are kept rather than silently replaced. The plugin-created cache can optionally be updated from the language file.
+
+</details>
 
 ## Screenshots
 
@@ -229,8 +127,6 @@ Screenshots and preview media are available in [`Media/Blocks-to-Storage`](../..
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Blocks to Storage version, Amulet version, Minecraft Bedrock Edition version, settings used, the saved report, and the identity of any incorrectly converted or skipped block.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Include the Blocks to Storage version, Amulet version, Minecraft Bedrock Edition version, settings used, saved report and affected block or item where relevant.
 
-If you do not want to create a GitHub account, contact the maintainer at `ZeroTraceAPI@proton.me`. Email support is not guaranteed, but reasonable project-related messages are welcome.
-
-The official source is the [Amulet Utility Plugins GitHub repository](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins).
+For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).
