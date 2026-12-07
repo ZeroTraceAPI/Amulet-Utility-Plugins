@@ -1481,6 +1481,9 @@ def _make_wrapped_text(
         )
 
     def queue_parent_layout():
+        """Schedules one parent layout update after text wrapping.
+        Repeated requests are combined so resizing text does not repeatedly rearrange its container.
+        """
         if layout_state["parent_layout_pending"]:
             return
         layout_state["parent_layout_pending"] = True
@@ -3060,6 +3063,9 @@ class ModernScrollViewport(wx.Panel):
         return offset, float(viewport), float(content), maximum, 1
 
     def _modern_scroll_to_pixel(self, offset, refresh=True):
+        """Moves the content panel to a scroll position within its allowed range.
+        During dragging, a caller can postpone the full repaint until movement ends.
+        """
         _old, _viewport, _content, maximum, _ppu = self._modern_scroll_metrics()
         offset = max(0.0, min(float(offset), maximum))
         if abs(offset - self._offset) < 0.5:
@@ -3194,6 +3200,9 @@ class ModernScrollBar(wx.Control):
             return 0.0, 1.0, 1.0, 0.0, 1
 
     def _thumb_geometry(self):
+        """Calculates the scrollbar thumb size and position from the visible and total content heights.
+        A minimum thumb size keeps the handle usable even when the content is very tall.
+        """
         size = self.GetClientSize()
         track_top = float(_dip(self, 3))
         track_height = max(1.0, float(size.height) - track_top * 2.0)
@@ -3390,6 +3399,9 @@ class ModernScrollBar(wx.Control):
             self._drag_to(self._drag_mouse_y)
 
     def _finish_drag(self):
+        """Ends scrollbar dragging, releases mouse capture and repaints the visible content.
+        This keeps the full redraw separate from the frequent drag updates.
+        """
         self._dragging = False
         self._drag_mouse_y = None
         try:
@@ -4342,12 +4354,15 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def _refresh_selected_icon(self):
+        """Updates the compact preview for the selected choice.
+        The icon space is hidden when icons are disabled or no valid image is available.
+        """
         choice = self.GetStringSelection()
         bitmap = wx.NullBitmap
         show = False
         if self._show_icons and choice:
-            # Renders directly from the original item texture. The compact item preview is requested directly from the provider so it is
-            # scaled only once for the closed field.
+            # The compact preview comes directly from the original texture, so the image
+            # is scaled only once for the closed field.
             bitmap = self.GetCompactIconBitmap(choice, 34)
             try:
                 show = bool(bitmap.IsOk())
@@ -4447,6 +4462,9 @@ class ModernChoice(wx.Panel):
         return fill, AUTO_FARMLAND_THEME["text"], border
 
     def _apply_visual_state(self):
+        """Keeps the selector label, arrow and background consistent with its current visual state.
+        The arrow points upward while the dropdown is open.
+        """
         fill, text_color, _border = self._visual_colors()
         try:
             self.SetBackgroundColour(fill)
@@ -4570,6 +4588,9 @@ class ModernChoice(wx.Panel):
         event.Skip()
 
     def _toggle_popup(self):
+        """Opens or closes the choice list while respecting the short reopening delay.
+        The popup is reused when it still exists, and the field state is restored if opening fails.
+        """
         if not self.IsEnabled() or not self._choices:
             return
         now = perf_counter()
@@ -6534,7 +6555,8 @@ class _FarmReadCache(dict):
                     air_id = chunk.block_palette[self.air]
                     blocks = chunk.blocks
                     # Existing sections can be read directly without creating missing sections.
-                    # This also skips air efficiently in shallow selections.
+                    # A palette ID is a number that identifies a stored block state. Comparing
+                    # these numbers locates non-air blocks without translating each block first.
                     if type(blocks) is Blocks and blocks.section_shape == (16, 16, 16):
                         for cy in range((high - 1) // 16, low // 16 - 1, -1):
                             bottom = max(low, cy * 16)
@@ -8510,6 +8532,9 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         return False
 
     def _capture_settings(self) -> Dict[str, object]:
+        """Collects the visible settings and normal window layout for the configuration file.
+        The configuration also records its format version so older settings can be interpreted.
+        """
         data = {
             key: self._control_value(control)
             for key, control in self._settings_registry().items()
@@ -9380,6 +9405,9 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._schedule_settings_save(event)
 
     def _randomize_pattern_seed(self, event) -> None:
+        """Chooses a new pattern seed from the current time and synchronizes both seed controls.
+        The same seed and position produce repeatable crop layout decisions.
+        """
         seed = int(datetime.now().timestamp() * 1_000_000) % (PATTERN_SEED_MAX + 1)
         self.pattern_seed_slider.SetValue(seed)
         self.pattern_seed_box.ChangeValue(str(seed))
@@ -9781,7 +9809,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _selection_column_estimate(boxes: Sequence[BoxTuple]) -> int:
-        """Estimates selected horizontal columns before scanning."""
+        """Estimates selected horizontal columns before scanning, counting overlaps in the estimate."""
         return sum((box[1] - box[0]) * (box[5] - box[4]) for box in boxes)
 
     @staticmethod

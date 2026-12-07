@@ -1553,6 +1553,9 @@ def _make_wrapped_text(
         )
 
     def queue_parent_layout():
+        """Schedules one parent layout update after text wrapping.
+        Repeated requests are combined so resizing text does not repeatedly rearrange its container.
+        """
         if layout_state["parent_layout_pending"]:
             return
         layout_state["parent_layout_pending"] = True
@@ -3214,6 +3217,9 @@ class ModernScrollViewport(wx.Panel):
         return offset, float(viewport), float(content), maximum, 1
 
     def _modern_scroll_to_pixel(self, offset, refresh=True):
+        """Moves the content panel to a scroll position within its allowed range.
+        During dragging, a caller can postpone the full repaint until movement ends.
+        """
         _old, _viewport, _content, maximum, _ppu = self._modern_scroll_metrics()
         offset = max(0.0, min(float(offset), maximum))
         if abs(offset - self._offset) < 0.5:
@@ -3348,6 +3354,9 @@ class ModernScrollBar(wx.Control):
             return 0.0, 1.0, 1.0, 0.0, 1
 
     def _thumb_geometry(self):
+        """Calculates the scrollbar thumb size and position from the visible and total content heights.
+        A minimum thumb size keeps the handle usable even when the content is very tall.
+        """
         size = self.GetClientSize()
         track_top = float(_dip(self, 3))
         track_height = max(1.0, float(size.height) - track_top * 2.0)
@@ -3544,6 +3553,9 @@ class ModernScrollBar(wx.Control):
             self._drag_to(self._drag_mouse_y)
 
     def _finish_drag(self):
+        """Ends scrollbar dragging, releases mouse capture and repaints the visible content.
+        This keeps the full redraw separate from the frequent drag updates.
+        """
         self._dragging = False
         self._drag_mouse_y = None
         try:
@@ -4454,6 +4466,9 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def _refresh_selected_icon(self):
+        """Updates the compact preview for the selected choice.
+        The icon space is hidden when icons are disabled or no valid image is available.
+        """
         choice = self.GetStringSelection()
         bitmap = wx.NullBitmap
         show = False
@@ -4560,6 +4575,9 @@ class ModernChoice(wx.Panel):
         return fill, AUTO_LIGHT_THEME["text"], border
 
     def _apply_visual_state(self):
+        """Keeps the selector label, arrow and background consistent with its current visual state.
+        The arrow points upward while the dropdown is open.
+        """
         fill, text_color, _border = self._visual_colors()
         try:
             self.SetBackgroundColour(fill)
@@ -4683,6 +4701,9 @@ class ModernChoice(wx.Panel):
         event.Skip()
 
     def _toggle_popup(self):
+        """Opens or closes the choice list while respecting the short reopening delay.
+        The popup is reused when it still exists, and the field state is restored if opening fails.
+        """
         if not self.IsEnabled() or not self._choices:
             return
         now = perf_counter()
@@ -10047,6 +10068,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return light_index, stats
 
     def _remove_existing_light(self, light_index, light_buckets, x, y, z):
+        """Removes an existing source from the light lookup and its spatial group.
+        Newly placed lights at the same position remain in the calculated coverage lookup.
+        """
         # Removed lights no longer count toward coverage. New placements are kept in the same
         # lookup group.
         position = (x, y, z)
@@ -10239,12 +10263,15 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return read_native
 
         translator = world.translation_manager.get_version(plat, ver).block
-        # Only translated block states are saved, not the blocks at specific
-        # coordinates. Each read still checks what is currently in the world.
+        # The translation cache stores block states rather than coordinate results.
+        # Each read still checks the current block, including blocks changed earlier in the operation.
         translated_states = {}
         individual_states = set()
 
         def read_block(x, y, z):
+            """Reads the current block, reusing its translated state when no surrounding context or separate
+            block data is needed. Coordinates themselves are not cached, so earlier placements remain visible.
+            """
             cx, cz = x // 16, z // 16
             chunk = world.get_chunk(cx, cz, dim)
             # Blocks with separately saved block-entity data need their own Amulet read.
@@ -11022,6 +11049,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self, x, z, min_y, max_y, use_row_spacing, spacing_value,
         placed_columns, placed_spacing_buckets, spacing_bucket_size,
     ):
+        """Returns the heights in this column blocked by previously placed lights.
+        Grid spacing uses lights in the same column, while spread spacing checks nearby columns
+        within the chosen horizontal distance. Both exclude heights within two blocks of a light.
+        """
         # Each nearby light excludes up to five heights in this column.
         # Collecting those heights once avoids repeating the same search at every block.
         blocked = set()

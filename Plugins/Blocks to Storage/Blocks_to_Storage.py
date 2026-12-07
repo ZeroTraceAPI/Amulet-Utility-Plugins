@@ -1,6 +1,7 @@
 import ast
 import collections
 import ctypes
+import heapq
 import inspect
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, Set
 
+import numpy
 import wx
 
 try:
@@ -27,6 +29,7 @@ from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 
 from amulet.api.block import Block
 from amulet.api.block_entity import BlockEntity
+from amulet.api.errors import ChunkDoesNotExist, ChunkLoadError
 
 try:
     from amulet.api.item import Item
@@ -5938,6 +5941,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     AMBIGUOUS_FAST_SCAN_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:plant",
         "minecraft:sapling",
         "minecraft:double_plant",
@@ -6115,6 +6127,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     STATE_SENSITIVE_SCAN_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:bed",
         "minecraft:straw_bed",
         "minecraft:lilac",
@@ -6219,6 +6240,17 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     GENERIC_UNSAFE_ITEM_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:head",
+        "minecraft:wall_head",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:slab",
         "minecraft:double_slab",
         "minecraft:wooden_slab",
@@ -6256,6 +6288,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     ITEM_NAME_OVERRIDES = {
+        "minecraft:powder_snow": "minecraft:powder_snow_bucket",
+        "minecraft:nether_portal": "minecraft:portal",
         "minecraft:fire_fly_bush": "minecraft:firefly_bush",
         "minecraft:small_dripleaf": "minecraft:small_dripleaf_block",
         "minecraft:bamboo_sapling": "minecraft:bamboo",
@@ -6552,6 +6586,127 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     LEGACY_DISPLAY_NAME_ALIASES = {
+        "chipped_anvil": ("anvil_slightly_damaged",),
+        "damaged_anvil": ("anvil_very_damaged",),
+        "tube_coral": ("coral_blue",),
+        "tube_coral_block": ("coral_block_blue",),
+        "tube_coral_fan": ("coral_fan_blue_fan",),
+        "dead_tube_coral": ("coral_blue_dead",),
+        "dead_tube_coral_block": ("coral_block_blue_dead",),
+        "dead_tube_coral_fan": ("coral_fan_dead_blue_fan",),
+        "brain_coral": ("coral_pink",),
+        "brain_coral_block": ("coral_block_pink",),
+        "brain_coral_fan": ("coral_fan_pink_fan",),
+        "dead_brain_coral": ("coral_pink_dead",),
+        "dead_brain_coral_block": ("coral_block_pink_dead",),
+        "dead_brain_coral_fan": ("coral_fan_dead_pink_fan",),
+        "bubble_coral": ("coral_purple",),
+        "bubble_coral_block": ("coral_block_purple",),
+        "bubble_coral_fan": ("coral_fan_purple_fan",),
+        "dead_bubble_coral": ("coral_purple_dead",),
+        "dead_bubble_coral_block": ("coral_block_purple_dead",),
+        "dead_bubble_coral_fan": ("coral_fan_dead_purple_fan",),
+        "fire_coral": ("coral_red",),
+        "fire_coral_block": ("coral_block_red",),
+        "fire_coral_fan": ("coral_fan_red_fan",),
+        "dead_fire_coral": ("coral_red_dead",),
+        "dead_fire_coral_block": ("coral_block_red_dead",),
+        "dead_fire_coral_fan": ("coral_fan_dead_red_fan",),
+        "horn_coral": ("coral_yellow",),
+        "horn_coral_block": ("coral_block_yellow",),
+        "horn_coral_fan": ("coral_fan_yellow_fan",),
+        "dead_horn_coral": ("coral_yellow_dead",),
+        "dead_horn_coral_block": ("coral_block_yellow_dead",),
+        "dead_horn_coral_fan": ("coral_fan_dead_yellow_fan",),
+        "skeleton_skull": ("skull_skeleton",),
+        "wither_skeleton_skull": ("skull_wither",),
+        "zombie_head": ("skull_zombie",),
+        "player_head": ("skull_char",),
+        "creeper_head": ("skull_creeper",),
+        "dragon_head": ("skull_dragon",),
+        "piglin_head": ("skull_piglin",),
+        "oak_fence": ("fence",),
+        "stone_bricks": ("stonebrick_default",),
+        "mossy_stone_bricks": ("stonebrick_mossy",),
+        "cracked_stone_bricks": ("stonebrick_cracked",),
+        "chiseled_stone_bricks": ("stonebrick_chiseled",),
+        "dark_prismarine": ("prismarine_dark",),
+        "prismarine": ("prismarine_rough",),
+        "chiseled_quartz_block": ("quartz_block_chiseled",),
+        "quartz_pillar": ("quartz_block_lines",),
+        "smooth_quartz": ("quartz_block_smooth",),
+        "powder_snow_bucket": ("bucket_powder_snow",),
+        "chiseled_sandstone": ("sandstone_chiseled",),
+        "cut_sandstone": ("sandstone_cut",),
+        "smooth_sandstone": ("sandstone_smooth",),
+        "chiseled_red_sandstone": ("red_sandstone_chiseled",),
+        "cut_red_sandstone": ("red_sandstone_cut",),
+        "smooth_red_sandstone": ("red_sandstone_smooth",),
+        "oak_log": ("log_oak",),
+        "oak_leaves": ("leaves_oak",),
+        "oak_sapling": ("sapling_oak",),
+        "oak_wood": ("wood_oak",),
+        "stripped_oak_wood": ("wood_stripped_oak",),
+        "spruce_log": ("log_spruce",),
+        "spruce_leaves": ("leaves_spruce",),
+        "spruce_sapling": ("sapling_spruce",),
+        "spruce_wood": ("wood_spruce",),
+        "stripped_spruce_wood": ("wood_stripped_spruce",),
+        "birch_log": ("log_birch",),
+        "birch_leaves": ("leaves_birch",),
+        "birch_sapling": ("sapling_birch",),
+        "birch_wood": ("wood_birch",),
+        "stripped_birch_wood": ("wood_stripped_birch",),
+        "jungle_log": ("log_jungle",),
+        "jungle_leaves": ("leaves_jungle",),
+        "jungle_sapling": ("sapling_jungle",),
+        "jungle_wood": ("wood_jungle",),
+        "stripped_jungle_wood": ("wood_stripped_jungle",),
+        "acacia_log": ("log_acacia",),
+        "acacia_leaves": ("leaves_acacia",),
+        "acacia_sapling": ("sapling_acacia",),
+        "acacia_wood": ("wood_acacia",),
+        "stripped_acacia_wood": ("wood_stripped_acacia",),
+        "dark_oak_log": ("log_big_oak",),
+        "dark_oak_leaves": ("leaves_big_oak",),
+        "dark_oak_sapling": ("sapling_big_oak",),
+        "dark_oak_wood": ("wood_dark_oak",),
+        "stripped_dark_oak_wood": ("wood_stripped_dark_oak",),
+        "polished_granite": ("stone_granite_smooth",),
+        "polished_diorite": ("stone_diorite_smooth",),
+        "polished_andesite": ("stone_andesite_smooth",),
+        "red_sand": ("sand_red",),
+        "light_gray_terracotta": ("stained_hardened_clay_silver",),
+        "dark_oak_planks": ("planks_big_oak",),
+        "azure_bluet": ("red_flower_houstonia",),
+        "blue_orchid": ("red_flower_blue_orchid",),
+        "allium": ("red_flower_allium",),
+        "red_tulip": ("red_flower_tulip_red",),
+        "orange_tulip": ("red_flower_tulip_orange",),
+        "white_tulip": ("red_flower_tulip_white",),
+        "pink_tulip": ("red_flower_tulip_pink",),
+        "lily_of_the_valley": ("red_flower_lily_of_the_valley",),
+        "sunflower": ("double_plant_sunflower",),
+        "lilac": ("double_plant_syringa",),
+        "large_fern": ("double_plant_fern",),
+        "rose_bush": ("double_plant_rose",),
+        "peony": ("double_plant_paeonia",),
+        "normal_stone_slab": ("stone_slab4_stone",),
+        "petrified_oak_slab": ("stone_slab_wood",),
+        "andesite": ("stone_andesite",),
+        "coarse_dirt": ("dirt_coarse",),
+        "cornflower": ("red_flower_cornflower",),
+        "dandelion": ("yellow_flower_dandelion",),
+        "diorite": ("stone_diorite",),
+        "granite": ("stone_granite",),
+        "grass_block": ("grass",),
+        "oxeye_daisy": ("red_flower_oxeye_daisy",),
+        "poppy": ("red_flower_poppy",),
+        "seagrass": ("seagrass_seagrass",),
+        "short_grass": ("tallgrass_grass",),
+        "stone": ("stone_stone",),
+        "sugar_cane": ("reeds",),
+        "tall_grass": ("double_plant_grass",),
         "acacia_slab": ("wooden_slab_acacia",),
         "andesite_slab": ("stone_slab3_andesite",),
         "birch_slab": ("wooden_slab_birch",),
@@ -8726,6 +8881,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     ITEM_FRAME_NO_BLOCK_TAG_ITEMS = {
+        "minecraft:powder_snow_bucket",
         "minecraft:bed",
         "minecraft:pitcher_pod",
         "minecraft:pumpkin_seeds",
@@ -8792,12 +8948,388 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) | {"minecraft:sign", "minecraft:banner", "minecraft:straw_bed"}
 
     NON_STACKABLE_ITEMS = {
+        "minecraft:powder_snow_bucket",
         "minecraft:bed",
         "minecraft:shulker_box",
         "minecraft:undyed_shulker_box",
     }
 
+    CLUSTER_EXPORT_STATES = {
+        "minecraft:sea_pickle": ("pickles", "cluster_count"),
+        "minecraft:pink_petals": ("flower_amount", "growth"),
+        "minecraft:wildflowers": ("flower_amount", "growth"),
+        "minecraft:leaf_litter": ("segment_amount", "growth"),
+    }
+
+    LEGACY_TREE_MATERIALS = ("oak", "spruce", "birch", "jungle", "acacia", "dark_oak")
+    LEGACY_TREE_GROUPS = {
+        "minecraft:log": ("old_log_type", 0, 4, "log", 3),
+        "minecraft:log2": ("new_log_type", 4, 2, "log", 3),
+        "minecraft:leaves": ("old_leaf_type", 0, 4, "leaves", 3),
+        "minecraft:leaves2": ("new_leaf_type", 4, 2, "leaves", 3),
+        "minecraft:sapling": ("sapling_type", 0, 6, "sapling", 7),
+        "minecraft:wood": ("wood_type", 0, 6, "wood", 7),
+    }
+    LEGACY_TREE_ITEM_ENCODINGS = {
+        "minecraft:oak_log": ("minecraft:log", 0, (1, 19, 80)),
+        "minecraft:oak_leaves": ("minecraft:leaves", 0, (1, 20, 70)),
+        "minecraft:oak_sapling": ("minecraft:sapling", 0, (1, 20, 80)),
+        "minecraft:oak_wood": ("minecraft:wood", 0, (1, 20, 70)),
+        "minecraft:stripped_oak_wood": ("minecraft:wood", 8, (1, 20, 70)),
+        "minecraft:spruce_log": ("minecraft:log", 1, (1, 19, 80)),
+        "minecraft:spruce_leaves": ("minecraft:leaves", 1, (1, 20, 70)),
+        "minecraft:spruce_sapling": ("minecraft:sapling", 1, (1, 20, 80)),
+        "minecraft:spruce_wood": ("minecraft:wood", 1, (1, 20, 70)),
+        "minecraft:stripped_spruce_wood": ("minecraft:wood", 9, (1, 20, 70)),
+        "minecraft:birch_log": ("minecraft:log", 2, (1, 19, 80)),
+        "minecraft:birch_leaves": ("minecraft:leaves", 2, (1, 20, 70)),
+        "minecraft:birch_sapling": ("minecraft:sapling", 2, (1, 20, 80)),
+        "minecraft:birch_wood": ("minecraft:wood", 2, (1, 20, 70)),
+        "minecraft:stripped_birch_wood": ("minecraft:wood", 10, (1, 20, 70)),
+        "minecraft:jungle_log": ("minecraft:log", 3, (1, 19, 80)),
+        "minecraft:jungle_leaves": ("minecraft:leaves", 3, (1, 20, 70)),
+        "minecraft:jungle_sapling": ("minecraft:sapling", 3, (1, 20, 80)),
+        "minecraft:jungle_wood": ("minecraft:wood", 3, (1, 20, 70)),
+        "minecraft:stripped_jungle_wood": ("minecraft:wood", 11, (1, 20, 70)),
+        "minecraft:acacia_log": ("minecraft:log2", 0, (1, 19, 80)),
+        "minecraft:acacia_leaves": ("minecraft:leaves2", 0, (1, 20, 70)),
+        "minecraft:acacia_sapling": ("minecraft:sapling", 4, (1, 20, 80)),
+        "minecraft:acacia_wood": ("minecraft:wood", 4, (1, 20, 70)),
+        "minecraft:stripped_acacia_wood": ("minecraft:wood", 12, (1, 20, 70)),
+        "minecraft:dark_oak_log": ("minecraft:log2", 1, (1, 19, 80)),
+        "minecraft:dark_oak_leaves": ("minecraft:leaves2", 1, (1, 20, 70)),
+        "minecraft:dark_oak_sapling": ("minecraft:sapling", 5, (1, 20, 80)),
+        "minecraft:dark_oak_wood": ("minecraft:wood", 5, (1, 20, 70)),
+        "minecraft:stripped_dark_oak_wood": ("minecraft:wood", 13, (1, 20, 70)),
+    }
+
+    LEGACY_MATERIAL_VARIANTS = {
+        "minecraft:fence": ("wood_type", (1, 19, 80), (
+            ("oak", "oak_fence"),
+            ("spruce", "spruce_fence"),
+            ("birch", "birch_fence"),
+            ("jungle", "jungle_fence"),
+            ("acacia", "acacia_fence"),
+            ("dark_oak", "dark_oak_fence"),
+        )),
+        "minecraft:stonebrick": ("stone_brick_type", (1, 21, 20), (
+            ("default", "stone_bricks"),
+            ("mossy", "mossy_stone_bricks"),
+            ("cracked", "cracked_stone_bricks"),
+            ("chiseled", "chiseled_stone_bricks"),
+        )),
+        "minecraft:sandstone": ("sand_stone_type", (1, 21, 20), (
+            ("default", "sandstone"),
+            ("heiroglyphs", "chiseled_sandstone"),
+            ("cut", "cut_sandstone"),
+            ("smooth", "smooth_sandstone"),
+        )),
+        "minecraft:red_sandstone": ("sand_stone_type", (1, 21, 20), (
+            ("default", "red_sandstone"),
+            ("heiroglyphs", "chiseled_red_sandstone"),
+            ("cut", "cut_red_sandstone"),
+            ("smooth", "smooth_red_sandstone"),
+        )),
+        "minecraft:prismarine": ("prismarine_block_type", (1, 21, 20), (
+            ("default", "prismarine"),
+            ("dark", "dark_prismarine"),
+            ("bricks", "prismarine_bricks"),
+        )),
+        "minecraft:quartz_block": ("chisel_type", (1, 21, 20), (
+            ("default", "quartz_block"),
+            ("chiseled", "chiseled_quartz_block"),
+            ("lines", "quartz_pillar"),
+            ("smooth", "smooth_quartz"),
+        )),
+        "minecraft:stone": ("stone_type", (1, 20, 50), (
+            ("stone", "stone"),
+            ("granite", "granite"),
+            ("granite_smooth", "polished_granite"),
+            ("diorite", "diorite"),
+            ("diorite_smooth", "polished_diorite"),
+            ("andesite", "andesite"),
+            ("andesite_smooth", "polished_andesite"),
+        )),
+        "minecraft:dirt": ("dirt_type", (1, 21, 20), (
+            ("normal", "dirt"),
+            ("coarse", "coarse_dirt"),
+        )),
+        "minecraft:sand": ("sand_type", (1, 21, 20), (
+            ("normal", "sand"),
+            ("red", "red_sand"),
+        )),
+        "minecraft:planks": ("wood_type", (1, 20, 50), (
+            ("oak", "oak_planks"),
+            ("spruce", "spruce_planks"),
+            ("birch", "birch_planks"),
+            ("jungle", "jungle_planks"),
+            ("acacia", "acacia_planks"),
+            ("dark_oak", "dark_oak_planks"),
+        )),
+        "minecraft:red_flower": ("flower_type", (1, 20, 80), (
+            ("poppy", "poppy"),
+            ("orchid", "blue_orchid"),
+            ("allium", "allium"),
+            ("houstonia", "azure_bluet"),
+            ("tulip_red", "red_tulip"),
+            ("tulip_orange", "orange_tulip"),
+            ("tulip_white", "white_tulip"),
+            ("tulip_pink", "pink_tulip"),
+            ("oxeye", "oxeye_daisy"),
+            ("cornflower", "cornflower"),
+            ("lily_of_the_valley", "lily_of_the_valley"),
+        )),
+        "minecraft:wool": ("color", (1, 19, 70), (
+            ("white", "white_wool"),
+            ("orange", "orange_wool"),
+            ("magenta", "magenta_wool"),
+            ("light_blue", "light_blue_wool"),
+            ("yellow", "yellow_wool"),
+            ("lime", "lime_wool"),
+            ("pink", "pink_wool"),
+            ("gray", "gray_wool"),
+            ("silver", "light_gray_wool"),
+            ("cyan", "cyan_wool"),
+            ("purple", "purple_wool"),
+            ("blue", "blue_wool"),
+            ("brown", "brown_wool"),
+            ("green", "green_wool"),
+            ("red", "red_wool"),
+            ("black", "black_wool"),
+        )),
+        "minecraft:concrete": ("color", (1, 20, 10), (
+            ("white", "white_concrete"),
+            ("orange", "orange_concrete"),
+            ("magenta", "magenta_concrete"),
+            ("light_blue", "light_blue_concrete"),
+            ("yellow", "yellow_concrete"),
+            ("lime", "lime_concrete"),
+            ("pink", "pink_concrete"),
+            ("gray", "gray_concrete"),
+            ("silver", "light_gray_concrete"),
+            ("cyan", "cyan_concrete"),
+            ("purple", "purple_concrete"),
+            ("blue", "blue_concrete"),
+            ("brown", "brown_concrete"),
+            ("green", "green_concrete"),
+            ("red", "red_concrete"),
+            ("black", "black_concrete"),
+        )),
+        "minecraft:concrete_powder": ("color", (1, 20, 30), (
+            ("white", "white_concrete_powder"),
+            ("orange", "orange_concrete_powder"),
+            ("magenta", "magenta_concrete_powder"),
+            ("light_blue", "light_blue_concrete_powder"),
+            ("yellow", "yellow_concrete_powder"),
+            ("lime", "lime_concrete_powder"),
+            ("pink", "pink_concrete_powder"),
+            ("gray", "gray_concrete_powder"),
+            ("silver", "light_gray_concrete_powder"),
+            ("cyan", "cyan_concrete_powder"),
+            ("purple", "purple_concrete_powder"),
+            ("blue", "blue_concrete_powder"),
+            ("brown", "brown_concrete_powder"),
+            ("green", "green_concrete_powder"),
+            ("red", "red_concrete_powder"),
+            ("black", "black_concrete_powder"),
+        )),
+        "minecraft:stained_glass": ("color", (1, 20, 30), (
+            ("white", "white_stained_glass"),
+            ("orange", "orange_stained_glass"),
+            ("magenta", "magenta_stained_glass"),
+            ("light_blue", "light_blue_stained_glass"),
+            ("yellow", "yellow_stained_glass"),
+            ("lime", "lime_stained_glass"),
+            ("pink", "pink_stained_glass"),
+            ("gray", "gray_stained_glass"),
+            ("silver", "light_gray_stained_glass"),
+            ("cyan", "cyan_stained_glass"),
+            ("purple", "purple_stained_glass"),
+            ("blue", "blue_stained_glass"),
+            ("brown", "brown_stained_glass"),
+            ("green", "green_stained_glass"),
+            ("red", "red_stained_glass"),
+            ("black", "black_stained_glass"),
+        )),
+        "minecraft:stained_glass_pane": ("color", (1, 20, 30), (
+            ("white", "white_stained_glass_pane"),
+            ("orange", "orange_stained_glass_pane"),
+            ("magenta", "magenta_stained_glass_pane"),
+            ("light_blue", "light_blue_stained_glass_pane"),
+            ("yellow", "yellow_stained_glass_pane"),
+            ("lime", "lime_stained_glass_pane"),
+            ("pink", "pink_stained_glass_pane"),
+            ("gray", "gray_stained_glass_pane"),
+            ("silver", "light_gray_stained_glass_pane"),
+            ("cyan", "cyan_stained_glass_pane"),
+            ("purple", "purple_stained_glass_pane"),
+            ("blue", "blue_stained_glass_pane"),
+            ("brown", "brown_stained_glass_pane"),
+            ("green", "green_stained_glass_pane"),
+            ("red", "red_stained_glass_pane"),
+            ("black", "black_stained_glass_pane"),
+        )),
+        "minecraft:stained_hardened_clay": ("color", (1, 20, 30), (
+            ("white", "white_terracotta"),
+            ("orange", "orange_terracotta"),
+            ("magenta", "magenta_terracotta"),
+            ("light_blue", "light_blue_terracotta"),
+            ("yellow", "yellow_terracotta"),
+            ("lime", "lime_terracotta"),
+            ("pink", "pink_terracotta"),
+            ("gray", "gray_terracotta"),
+            ("silver", "light_gray_terracotta"),
+            ("cyan", "cyan_terracotta"),
+            ("purple", "purple_terracotta"),
+            ("blue", "blue_terracotta"),
+            ("brown", "brown_terracotta"),
+            ("green", "green_terracotta"),
+            ("red", "red_terracotta"),
+            ("black", "black_terracotta"),
+        )),
+        "minecraft:carpet": ("color", (1, 20, 0), (
+            ("white", "white_carpet"),
+            ("orange", "orange_carpet"),
+            ("magenta", "magenta_carpet"),
+            ("light_blue", "light_blue_carpet"),
+            ("yellow", "yellow_carpet"),
+            ("lime", "lime_carpet"),
+            ("pink", "pink_carpet"),
+            ("gray", "gray_carpet"),
+            ("silver", "light_gray_carpet"),
+            ("cyan", "cyan_carpet"),
+            ("purple", "purple_carpet"),
+            ("blue", "blue_carpet"),
+            ("brown", "brown_carpet"),
+            ("green", "green_carpet"),
+            ("red", "red_carpet"),
+            ("black", "black_carpet"),
+        )),
+    }
+
+    LEGACY_HEAD_ITEMS = ("minecraft:skeleton_skull", "minecraft:wither_skeleton_skull", "minecraft:zombie_head", "minecraft:player_head", "minecraft:creeper_head", "minecraft:dragon_head", "minecraft:piglin_head")
+    LEGACY_CONSTRUCTION_ITEM_ENCODINGS = {
+        "minecraft:anvil": ("minecraft:anvil", 0, (1, 21, 20)),
+        "minecraft:chipped_anvil": ("minecraft:anvil", 4, (1, 21, 20)),
+        "minecraft:damaged_anvil": ("minecraft:anvil", 8, (1, 21, 20)),
+        "minecraft:tube_coral": ("minecraft:coral", 0, (1, 20, 0)),
+        "minecraft:tube_coral_block": ("minecraft:coral_block", 0, (1, 21, 0)),
+        "minecraft:tube_coral_fan": ("minecraft:coral_fan", 0, (1, 20, 80)),
+        "minecraft:dead_tube_coral": ("minecraft:coral", 8, (1, 20, 0)),
+        "minecraft:dead_tube_coral_block": ("minecraft:coral_block", 8, (1, 21, 0)),
+        "minecraft:dead_tube_coral_fan": ("minecraft:coral_fan_dead", 0, (1, 20, 80)),
+        "minecraft:brain_coral": ("minecraft:coral", 1, (1, 20, 0)),
+        "minecraft:brain_coral_block": ("minecraft:coral_block", 1, (1, 21, 0)),
+        "minecraft:brain_coral_fan": ("minecraft:coral_fan", 1, (1, 20, 80)),
+        "minecraft:dead_brain_coral": ("minecraft:coral", 9, (1, 20, 0)),
+        "minecraft:dead_brain_coral_block": ("minecraft:coral_block", 9, (1, 21, 0)),
+        "minecraft:dead_brain_coral_fan": ("minecraft:coral_fan_dead", 1, (1, 20, 80)),
+        "minecraft:bubble_coral": ("minecraft:coral", 2, (1, 20, 0)),
+        "minecraft:bubble_coral_block": ("minecraft:coral_block", 2, (1, 21, 0)),
+        "minecraft:bubble_coral_fan": ("minecraft:coral_fan", 2, (1, 20, 80)),
+        "minecraft:dead_bubble_coral": ("minecraft:coral", 10, (1, 20, 0)),
+        "minecraft:dead_bubble_coral_block": ("minecraft:coral_block", 10, (1, 21, 0)),
+        "minecraft:dead_bubble_coral_fan": ("minecraft:coral_fan_dead", 2, (1, 20, 80)),
+        "minecraft:fire_coral": ("minecraft:coral", 3, (1, 20, 0)),
+        "minecraft:fire_coral_block": ("minecraft:coral_block", 3, (1, 21, 0)),
+        "minecraft:fire_coral_fan": ("minecraft:coral_fan", 3, (1, 20, 80)),
+        "minecraft:dead_fire_coral": ("minecraft:coral", 11, (1, 20, 0)),
+        "minecraft:dead_fire_coral_block": ("minecraft:coral_block", 11, (1, 21, 0)),
+        "minecraft:dead_fire_coral_fan": ("minecraft:coral_fan_dead", 3, (1, 20, 80)),
+        "minecraft:horn_coral": ("minecraft:coral", 4, (1, 20, 0)),
+        "minecraft:horn_coral_block": ("minecraft:coral_block", 4, (1, 21, 0)),
+        "minecraft:horn_coral_fan": ("minecraft:coral_fan", 4, (1, 20, 80)),
+        "minecraft:dead_horn_coral": ("minecraft:coral", 12, (1, 20, 0)),
+        "minecraft:dead_horn_coral_block": ("minecraft:coral_block", 12, (1, 21, 0)),
+        "minecraft:dead_horn_coral_fan": ("minecraft:coral_fan_dead", 4, (1, 20, 80)),
+    }
+
+    LEGACY_MATERIAL_ITEM_ENCODINGS = {
+        "minecraft:" + item: (group, damage, split_version)
+        for group, (_property_name, split_version, variants) in LEGACY_MATERIAL_VARIANTS.items()
+        for damage, (_state, item) in enumerate(variants)
+    }
+
+    LEGACY_DOUBLE_PLANT_VARIANTS = (
+        ("sunflower", "sunflower"),
+        ("syringa", "lilac"),
+        ("grass", "tall_grass"),
+        ("fern", "large_fern"),
+        ("rose", "rose_bush"),
+        ("paeonia", "peony"),
+    )
+
+    LEGACY_SLAB_VARIANTS = {
+        "stone_slab": ("stone_slab_type", (
+            ("smooth_stone", "smooth_stone"),
+            ("sandstone", "sandstone"),
+            ("wood", "petrified_oak"),
+            ("cobblestone", "cobblestone"),
+            ("brick", "brick"),
+            ("stone_brick", "stone_brick"),
+            ("quartz", "quartz"),
+            ("nether_brick", "nether_brick"),
+        )),
+        "stone_slab2": ("stone_slab_type_2", (
+            ("red_sandstone", "red_sandstone"),
+            ("purpur", "purpur"),
+            ("prismarine_rough", "prismarine"),
+            ("prismarine_dark", "dark_prismarine"),
+            ("prismarine_brick", "prismarine_brick"),
+            ("mossy_cobblestone", "mossy_cobblestone"),
+            ("smooth_sandstone", "smooth_sandstone"),
+            ("red_nether_brick", "red_nether_brick"),
+        )),
+        "stone_slab3": ("stone_slab_type_3", (
+            ("end_stone_brick", "end_stone_brick"),
+            ("smooth_red_sandstone", "smooth_red_sandstone"),
+            ("polished_andesite", "polished_andesite"),
+            ("andesite", "andesite"),
+            ("diorite", "diorite"),
+            ("polished_diorite", "polished_diorite"),
+            ("granite", "granite"),
+            ("polished_granite", "polished_granite"),
+        )),
+        "stone_slab4": ("stone_slab_type_4", (
+            ("mossy_stone_brick", "mossy_stone_brick"),
+            ("smooth_quartz", "smooth_quartz"),
+            ("stone", "normal_stone"),
+            ("cut_sandstone", "cut_sandstone"),
+            ("cut_red_sandstone", "cut_red_sandstone"),
+        )),
+        "wooden_slab": ("wood_type", (
+            ("oak", "oak"),
+            ("spruce", "spruce"),
+            ("birch", "birch"),
+            ("jungle", "jungle"),
+            ("acacia", "acacia"),
+            ("dark_oak", "dark_oak"),
+        )),
+    }
+
+    LEGACY_GROUPED_SLAB_BLOCKS = {
+        "minecraft:stone_slab",
+        "minecraft:double_stone_slab",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_slab2",
+        "minecraft:double_stone_slab2",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_slab3",
+        "minecraft:double_stone_slab3",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_slab4",
+        "minecraft:double_stone_slab4",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
+        "minecraft:wooden_slab",
+        "minecraft:double_wooden_slab",
+    }
+
     DOUBLE_HEIGHT_DEDUP_BLOCKS = {
+        "minecraft:double_plant",
         "minecraft:bed",
         "minecraft:straw_bed",
         "minecraft:lilac",
@@ -8830,6 +9362,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     }
 
     DEFAULT_EXCLUDED_BLOCKS = {
+        "minecraft:monster_egg",
         "minecraft:air",
         "minecraft:cave_air",
         "minecraft:void_air",
@@ -9642,7 +10175,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "fast_direct_clear",
             "Fast direct chunk clear",
             True,
-            "Clears directly in chunk data using one cached air block ID per chunk. If it fails, the plugin falls back to the safer clear method.",
+            "Clears selected chunk regions together while preserving protected blocks. If it fails, the plugin falls back to the safer clear method.",
         )
         _add_checkbox_group_bottom_spacing(performance_sizer)
 
@@ -11713,27 +12246,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _estimate_selection_volume(self) -> Optional[int]:
-        selection = list(self.canvas.selection.selection_group.selection_boxes)
-        total = 0
-
-        for box in selection:
-            try:
-                total += int(len(box))
-                continue
-            except Exception:
-                pass
-
-            try:
-                x_len = int(box.max_x) - int(box.min_x)
-                y_len = int(box.max_y) - int(box.min_y)
-                z_len = int(box.max_z) - int(box.min_z)
-
-                if x_len > 0 and y_len > 0 and z_len > 0:
-                    total += x_len * y_len * z_len
-            except Exception:
-                return None
-
-        return total
+        try:
+            return sum(int(box.volume) for parts in self._iter_selected_box_parts() for box in parts)
+        except Exception:
+            return None
 
     def _confirm_large_selection(self) -> bool:
         if not self.show_large_selection_warning.GetValue():
@@ -11968,12 +12484,35 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 wx.OK | wx.ICON_ERROR,
             )
 
-    def _iter_selected_positions(self):
-        selection = list(self.canvas.selection.selection_group.selection_boxes)
+    def _iter_selected_box_parts(self):
+        previous_boxes = []
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if not box.volume:
+                continue
+            remaining = [box]
+            for previous in previous_boxes:
+                remaining = [part for region in remaining for part in region.subtract(previous).selection_boxes]
+                if not remaining:
+                    break
+            if remaining:
+                previous_boxes.extend(remaining)
+                yield remaining
 
-        for box in selection:
-            for pos in box:
-                yield int(pos[0]), int(pos[1]), int(pos[2])
+    def _iter_selected_positions(self):
+        for parts in self._iter_selected_box_parts():
+            positions = iter(parts[0]) if len(parts) == 1 else heapq.merge(*(iter(box) for box in parts))
+            for x, y, z in positions:
+                yield int(x), int(y), int(z)
+
+    def _validate_selection_bounds(self) -> None:
+        minimum, maximum = self.world.bounds(self.canvas.dimension).bounds
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if box.volume and not all(lo <= start < stop <= hi for lo, start, stop, hi in zip(minimum, box.min, box.max, maximum)):
+                raise RuntimeError(
+                    "The selection extends outside this dimension's build limits. "
+                    f"Valid Y levels: {minimum[1]} to {maximum[1] - 1}. "
+                    "Adjust the selection and try again. No world changes were made."
+                )
 
     def _get_single_storage_row_facing(
         self,
@@ -12220,6 +12759,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if seagrass_type is not None:
                 return self._normalize_state_text(seagrass_type) == "double_top"
 
+        if key == "minecraft:double_plant" and getattr(block, "namespace", None) == "minecraft":
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data <= 15:
+                return bool(data & 8)
+
         upper_value = self._get_block_property(
             block,
             (
@@ -12409,6 +12953,25 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             coral_type = canonical_type
                             break
 
+        if coral_type is None and getattr(block, "namespace", None) == "minecraft":
+            types = ("tube", "brain", "bubble", "fire", "horn")
+            data = self._get_block_property(block, ("block_data",))
+            if key_text in ("coral", "coral_block", "coral_fan", "coral_fan_dead"):
+                if isinstance(data, int) and 0 <= data <= 15:
+                    color = data & 7
+                    if color < len(types) and (data < 8 or key_text in ("coral", "coral_block")):
+                        coral_type = types[color]
+                        if key_text in ("coral", "coral_block") and data & 8:
+                            is_dead = True
+            elif key_text in ("coral_fan_hang", "coral_fan_hang2", "coral_fan_hang3"):
+                offset = ("coral_fan_hang", "coral_fan_hang2", "coral_fan_hang3").index(key_text) * 2
+                variant = self._get_block_property(block, ("coral_hang_type_bit",))
+                if variant is None and isinstance(data, int) and 0 <= data <= 15:
+                    variant = data & 1
+                    is_dead = bool(data & 2)
+                if variant in (0, 1) and offset + variant < len(types):
+                    coral_type = types[offset + variant]
+
         dead_value = self._get_block_property(
             block,
             (
@@ -12529,6 +13092,36 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if 1 <= candle_count_value <= 4:
             return candle_count_value
 
+        return 1
+
+    def _get_cluster_export_amount(self, block, item_name: str) -> int:
+        if self._get_namespaced_block_name(block) != item_name:
+            return 1
+
+        universal_state, native_state = self.CLUSTER_EXPORT_STATES[item_name]
+        universal = getattr(block, "namespace", None) == "universal_minecraft"
+        value = self._get_block_property(block, (universal_state if universal else native_state,))
+
+        if value is None and not universal and item_name == "minecraft:sea_pickle":
+            try:
+                data = int(self._get_block_property(block, ("block_data",)))
+            except (TypeError, ValueError):
+                return 1
+            if 0 <= data <= 7:
+                return (data & 3) + 1
+            return 1
+
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            return 1
+
+        if universal:
+            return amount if 1 <= amount <= 4 else 1
+        if 0 <= amount <= 3:
+            return amount + 1
+        if native_state == "growth" and 4 <= amount <= 7:
+            return amount + 1
         return 1
 
     def _normalize_state_text(self, value) -> str:
@@ -12778,6 +13371,238 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         tag["Type"] = TAG_Int(int(banner_type))
         return tag
 
+    def _get_legacy_tree_export_key(self, block, key: Optional[str]) -> Optional[str]:
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        group = self.LEGACY_TREE_GROUPS.get(key)
+        if group is None:
+            if key and key.startswith("minecraft:stripped_") and key.endswith("_log"):
+                material = key[len("minecraft:stripped_"):-len("_log")]
+                if material in self.LEGACY_TREE_MATERIALS and self._get_block_property(block, ("block_data",)) == 3:
+                    return "minecraft:stripped_" + material + "_wood"
+            return None
+        property_name, offset, count, suffix, mask = group
+        value = self._get_block_property(block, (property_name,))
+        stripped = False
+        if value is not None:
+            material = self._normalize_state_text(value)
+            if material not in self.LEGACY_TREE_MATERIALS[offset:offset + count]:
+                return None
+            if suffix == "wood":
+                stripped_value = self._get_block_property(block, ("stripped_bit",))
+                if stripped_value not in (0, 1):
+                    return None
+                stripped = bool(stripped_value)
+        else:
+            data = self._get_block_property(block, ("block_data",))
+            if not isinstance(data, int) or not 0 <= data <= 15:
+                return None
+            index = data & mask
+            if index >= count:
+                return None
+            material = self.LEGACY_TREE_MATERIALS[offset + index]
+            if suffix == "log" and data & 12 == 12:
+                suffix = "wood"
+            elif suffix == "wood":
+                stripped = bool(data & 8)
+        return "minecraft:" + ("stripped_" if stripped else "") + material + "_" + suffix
+
+    def _get_head_export_key(self, block, key: str, block_entity=None) -> Optional[str]:
+        if getattr(block, "namespace", None) == "universal_minecraft" and key in ("minecraft:head", "minecraft:wall_head"):
+            mob = self._normalize_state_text(self._get_block_property(block, ("mob",)))
+            mobs = ("skeleton", "wither_skeleton", "zombie", "player", "creeper", "dragon", "piglin")
+            if mob in mobs:
+                return self.LEGACY_HEAD_ITEMS[mobs.index(mob)]
+        if getattr(block, "namespace", None) == "minecraft" and key == "minecraft:skull":
+            skull_type = self._get_block_entity_nbt_value(block_entity, "SkullType")
+            if isinstance(skull_type, int) and 0 <= skull_type < len(self.LEGACY_HEAD_ITEMS):
+                return self.LEGACY_HEAD_ITEMS[skull_type]
+        return None
+
+    def _get_anvil_export_key(self, block) -> Optional[str]:
+        state = self._normalize_state_text(self._get_block_property(block, ("damage",)))
+        states = {"normal": "anvil", "undamaged": "anvil", "chipped": "chipped_anvil", "slightly_damaged": "chipped_anvil", "damaged": "damaged_anvil", "very_damaged": "damaged_anvil"}
+        if state in states:
+            return "minecraft:" + states[state]
+        if getattr(block, "namespace", None) == "minecraft":
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data < 12:
+                return ("minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil")[data >> 2]
+        return None
+
+    def _get_universal_construction_variant(self, block, key: str) -> Optional[str]:
+        if getattr(block, "namespace", None) != "universal_minecraft":
+            return None
+        if key == "minecraft:fence":
+            material = self._normalize_state_text(self._get_block_property(block, ("material",)))
+            if material in self.LEGACY_TREE_MATERIALS:
+                return "minecraft:" + material + "_fence"
+            return None
+        if key == "minecraft:stone_bricks":
+            state = self._normalize_state_text(self._get_block_property(block, ("variant",)))
+            if state == "normal":
+                return key
+            if state in ("mossy", "cracked", "chiseled"):
+                return "minecraft:" + state + "_stone_bricks"
+            return None
+        if key in ("minecraft:sandstone", "minecraft:red_sandstone"):
+            state = self._normalize_state_text(self._get_block_property(block, ("variant",)))
+            if state == "normal":
+                return key
+            if state in ("chiseled", "cut", "smooth"):
+                return "minecraft:" + state + "_" + key.split(":", 1)[1]
+        return None
+
+    def _get_legacy_material_export_key(self, block, key: str) -> Optional[str]:
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        if key in ("minecraft:concretePowder", "minecraft:concretepowder"):
+            key = "minecraft:concrete_powder"
+        group = self.LEGACY_MATERIAL_VARIANTS.get(key)
+        if group is None:
+            return None
+        property_name, _split_version, variants = group
+        value = self._get_block_property(block, (property_name,))
+        if value is not None:
+            state = self._normalize_state_text(value)
+            if property_name == "color" and state == "light_gray":
+                state = "silver"
+            for native_state, item in variants:
+                if state == native_state:
+                    return "minecraft:" + item
+            return None
+        data = self._get_block_property(block, ("block_data",))
+        if key == "minecraft:quartz_block" and isinstance(data, int) and 0 <= data <= 11:
+            data &= 3
+        if isinstance(data, int) and 0 <= data < len(variants):
+            return "minecraft:" + variants[data][1]
+        return None
+
+    def _get_snow_layer_export_amount(self, block) -> int:
+        universal = getattr(block, "namespace", None) == "universal_minecraft"
+        value = self._get_block_property(block, ("layers" if universal else "height",))
+        if value is None and not universal:
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data <= 15:
+                return (data & 7) + 1
+            return 1
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            return 1
+        if universal:
+            return amount if 1 <= amount <= 8 else 1
+        return amount + 1 if 0 <= amount <= 7 else 1
+
+    def _get_legacy_variant_index(
+        self, block, property_name: str, variants: Sequence[Tuple[str, str]],
+    ) -> Optional[int]:
+        value = self._get_block_property(block, (property_name,))
+        if value is not None:
+            state = self._normalize_state_text(value)
+            for index, (native_state, _item) in enumerate(variants):
+                if state == native_state:
+                    return index
+            return None
+        data = self._get_block_property(block, ("block_data",))
+        if not isinstance(data, int) or not 0 <= data <= 15:
+            return None
+        index = data & 7
+        return index if index < len(variants) else None
+
+    def _get_legacy_group_export_key(self, block, key: Optional[str]) -> Optional[str]:
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        if key == "minecraft:double_plant":
+            variants = self.LEGACY_DOUBLE_PLANT_VARIANTS
+            index = self._get_legacy_variant_index(block, "double_plant_type", variants)
+            return "minecraft:" + variants[index][1] if index is not None else None
+        if key not in self.LEGACY_GROUPED_SLAB_BLOCKS:
+            return None
+        name = key.split(":", 1)[1]
+        double = name.startswith("double_")
+        group = (name[7:] if double else name).replace("stone_block_slab", "stone_slab")
+        property_name, variants = self.LEGACY_SLAB_VARIANTS[group]
+        index = self._get_legacy_variant_index(block, property_name, variants)
+        if index is None:
+            return None
+        suffix = "_double_slab" if double else "_slab"
+        return "minecraft:" + variants[index][1] + suffix
+
+    def _get_shulker_export_key(self, block) -> Optional[str]:
+        if getattr(block, "namespace", None) not in ("minecraft", "universal_minecraft"):
+            return None
+        color = self._get_block_property(block, ("color",))
+        if color is not None:
+            color = self._normalize_state_text(color)
+            if color == "default":
+                return "minecraft:undyed_shulker_box"
+            color = self.COLOR_NAME_ALIASES.get(color, color)
+            if color in self.BED_COLOR_NAMES:
+                return "minecraft:" + color + "_shulker_box"
+            return None
+        data = self._get_block_property(block, ("block_data",))
+        if isinstance(data, int) and 0 <= data < len(self.BED_COLOR_NAMES):
+            return "minecraft:" + self.BED_COLOR_NAMES[data] + "_shulker_box"
+        return None
+
+    def _get_legacy_item_encoding(self, item_name: str) -> Optional[Tuple[str, int]]:
+        version = getattr(self, "_world_version", None)
+        if (
+            getattr(self, "_world_platform", None) != "bedrock"
+            or not isinstance(version, (tuple, list))
+        ):
+            return None
+        version = tuple(version[:3])
+        if len(version) != 3 or not item_name.startswith("minecraft:"):
+            return None
+        if version < (1, 21, 40) and item_name in self.LEGACY_HEAD_ITEMS:
+            return "minecraft:skull", self.LEGACY_HEAD_ITEMS.index(item_name)
+        if version >= (1, 21, 20):
+            return None
+        encoding = self.LEGACY_CONSTRUCTION_ITEM_ENCODINGS.get(item_name)
+        if encoding is not None:
+            native, damage, split_version = encoding
+            if version < split_version:
+                return native, damage
+        name = item_name.split(":", 1)[1]
+        if version < (1, 20, 10) and name.endswith("_shulker_box"):
+            color = name[:-len("_shulker_box")]
+            if color in self.BED_ITEM_DAMAGE_BY_COLOR:
+                return "minecraft:shulker_box", self.BED_ITEM_DAMAGE_BY_COLOR[color]
+        material_encoding = self.LEGACY_TREE_ITEM_ENCODINGS.get(item_name)
+        if material_encoding is None:
+            material_encoding = self.LEGACY_MATERIAL_ITEM_ENCODINGS.get(item_name)
+        if material_encoding is not None:
+            native, damage, split_version = material_encoding
+            if version < split_version:
+                return native, damage
+        if version < (1, 21, 0):
+            for damage, (_state, variant) in enumerate(self.LEGACY_DOUBLE_PLANT_VARIANTS):
+                if name == variant:
+                    return "minecraft:double_plant", damage
+        double = name.endswith("_double_slab")
+        suffix = "_double_slab" if double else "_slab"
+        if not name.endswith(suffix):
+            return None
+        material = name[:-len(suffix)]
+        for group, (_property_name, variants) in self.LEGACY_SLAB_VARIANTS.items():
+            split_version = (1, 21, 20)
+            if group == "wooden_slab":
+                split_version = (1, 20, 70)
+            elif group == "stone_slab" and not double:
+                split_version = (1, 21, 0)
+            if version >= split_version:
+                continue
+            for damage, (_state, variant) in enumerate(variants):
+                if material == variant:
+                    native = (
+                        group.replace("stone_slab", "stone_block_slab")
+                        if version >= (1, 19, 0) else group
+                    )
+                    return "minecraft:" + ("double_" if double else "") + native, damage
+        return None
+
     def _get_item_nbt_name_damage(self, item_name: str) -> Tuple[str, int]:
         item_name = self.ITEM_NAME_OVERRIDES.get(str(item_name), str(item_name))
 
@@ -12792,6 +13617,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if item_name in self.CARPET_COLOR_BY_ITEM_NAME:
             color_name = self.CARPET_COLOR_BY_ITEM_NAME[item_name]
             return "minecraft:carpet", self.BED_ITEM_DAMAGE_BY_COLOR.get(color_name, 0)
+
+        legacy = self._get_legacy_item_encoding(item_name)
+        if legacy is not None:
+            return legacy
 
         return item_name, 0
 
@@ -12815,7 +13644,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _should_write_item_block_tag(self, item_name: str) -> bool:
         actual_name, _damage = self._get_item_nbt_name_damage(item_name)
-        return actual_name not in self.ITEM_FRAME_NO_BLOCK_TAG_ITEMS
+        return (
+            actual_name not in self.ITEM_FRAME_NO_BLOCK_TAG_ITEMS
+            and self._get_legacy_item_encoding(str(item_name)) is None
+        )
 
     def _get_sapling_item_name(self, block) -> Optional[str]:
         sapling_type = self._get_block_property(
@@ -12854,12 +13686,27 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if key is None:
             return None, "unknown_block"
 
-        if key == "minecraft:snow":
+        if key == "minecraft:snow" and getattr(block, "namespace", None) == "universal_minecraft":
             key = "minecraft:snow_layer"
         elif key == "minecraft:snow_block":
             key = "minecraft:snow"
 
-        if key in ("minecraft:item_frame_block", "minecraft:frame", "minecraft:glow_frame"):
+        tree_variant = self._get_legacy_tree_export_key(block, key)
+        if tree_variant is not None:
+            key = tree_variant
+        elif key in ("minecraft:head", "minecraft:wall_head", "minecraft:skull"):
+            head_item = self._get_head_export_key(block, key, block_entity)
+            if head_item is not None:
+                key = head_item
+        elif key == "minecraft:anvil":
+            anvil_item = self._get_anvil_export_key(block)
+            if anvil_item is not None:
+                key = anvil_item
+        elif key == "minecraft:shulker_box":
+            shulker_item = self._get_shulker_export_key(block)
+            if shulker_item is not None:
+                key = shulker_item
+        elif key in ("minecraft:item_frame_block", "minecraft:frame", "minecraft:glow_frame"):
             key = self._get_item_frame_item_name(block, key)
         elif key in ("minecraft:banner", "minecraft:standing_banner", "minecraft:wall_banner"):
             key = self._get_banner_item_name(block, block_entity)
@@ -12905,6 +13752,25 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         if self._is_upper_half_block(block, key):
             return None, None
+
+        if key in ("minecraft:fence", "minecraft:stone_bricks", "minecraft:sandstone", "minecraft:red_sandstone"):
+            variant = self._get_universal_construction_variant(block, key)
+            if variant is not None:
+                key = variant
+
+        if key in self.LEGACY_MATERIAL_VARIANTS or key in ("minecraft:concretePowder", "minecraft:concretepowder"):
+            variant = self._get_legacy_material_export_key(block, key)
+            if variant is not None:
+                key = variant
+
+        if key in ("minecraft:granite", "minecraft:diorite", "minecraft:andesite") and getattr(block, "namespace", None) == "universal_minecraft":
+            if self._normalize_state_text(self._get_block_property(block, ("polished",))) == "true":
+                key = "minecraft:polished_" + key.split(":", 1)[1]
+
+        if key == "minecraft:double_plant" or key in self.LEGACY_GROUPED_SLAB_BLOCKS:
+            variant = self._get_legacy_group_export_key(block, key)
+            if variant is not None:
+                key = variant
 
         if key == "minecraft:bed":
             bed_color = self._get_bed_color_name(block, block_entity)
@@ -17137,10 +18003,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         item_name = str(item_name)
         actual_name, _damage_value = self._get_item_nbt_name_damage(item_name)
 
+        legacy_variant = self._get_legacy_item_encoding(item_name) is not None
         raw_candidates = [
             item_name,
-            actual_name,
-            self.ABC_SORT_NAME_OVERRIDES.get(item_name, ""),
+            "" if legacy_variant else actual_name,
+            "" if legacy_variant else self.ABC_SORT_NAME_OVERRIDES.get(item_name, ""),
         ]
 
         item_alias = self._normalize_display_name_for_audit(item_name)
@@ -17618,9 +18485,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if shulker_item_name is None:
             shulker_item_name = self._get_nested_shulker_item_name()
 
-        stack_list = list(stacks)
+        stack_list = stacks if isinstance(stacks, list) else list(stacks)
         return [
-            (shulker_item_name, 1, list(stack_list[index:index + self.SHULKER_BOX_SLOT_COUNT]))
+            (shulker_item_name, 1, stack_list[index:index + self.SHULKER_BOX_SLOT_COUNT])
             for index in range(0, len(stack_list), self.SHULKER_BOX_SLOT_COUNT)
         ]
 
@@ -17679,10 +18546,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         slot_count: int,
     ) -> List[List[Tuple[str, int]]]:
         slot_count = max(1, int(slot_count))
-        stack_list = list(stacks)
+        stack_list = stacks if isinstance(stacks, list) else list(stacks)
 
         return [
-            list(stack_list[index:index + slot_count])
+            stack_list[index:index + slot_count]
             for index in range(0, len(stack_list), slot_count)
         ]
 
@@ -17690,6 +18557,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         counts: Dict[str, int],
     ) -> Tuple[List[List[Tuple]], List[Tuple[str, int]]]:
+        if self._get_selected_container() == self.CONTAINER_SHULKER and any(
+            count > 0 and self._is_shulker_item_name(item_name)
+            for item_name, count in counts.items()
+        ):
+            raise RuntimeError(
+                "The selection contains shulker boxes. Choose Chest or Barrel "
+                "storage because shulker boxes cannot contain other shulker boxes."
+            )
+
         if self._use_nested_shulker_storage():
             return self._build_nested_shulker_payloads_and_group_starts(counts)
 
@@ -17775,6 +18651,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 chunk = attempt()
                 if chunk is not None:
                     return chunk
+            except ChunkLoadError:
+                raise
             except Exception as exc:
                 last_error = exc
 
@@ -17787,17 +18665,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return x % 16, z % 16
 
     def _try_get_palette_block(self, palette, block_id):
-        attempts = (
-            lambda: palette[block_id],
-            lambda: palette.get_block(block_id),
-            lambda: palette.block(block_id),
-            lambda: palette.get(block_id),
-        )
+        try:
+            block = palette[block_id]
+            if block is not None:
+                return block
+        except Exception as exc:
+            last_error = exc
+        else:
+            last_error = None
 
-        last_error = None
-        for attempt in attempts:
+        for method_name in ("get_block", "block", "get"):
             try:
-                block = attempt()
+                block = getattr(palette, method_name)(block_id)
                 if block is not None:
                     return block
             except Exception as exc:
@@ -17819,36 +18698,38 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         y: int,
         z: int,
         chunk_cache: Dict[Tuple[int, int], object],
+        scan_air: Block,
     ):
+        cx, cz = self._chunk_coords(x, z)
+        key = (cx, cz)
+        if key in self._missing_scan_chunks:
+            return scan_air
+
         if self.fast_direct_scan.GetValue() and not self._fast_scan_failed:
-            cx, cz = self._chunk_coords(x, z)
-            key = (cx, cz)
-
-            if key in self._missing_scan_chunks:
-                return self._make_scan_air()
-
             try:
                 if key not in chunk_cache:
                     chunk_cache[key] = self._get_chunk(cx, cz)
 
                 chunk = chunk_cache[key]
                 return self._get_block_direct_from_chunk(chunk, x, y, z)
+            except ChunkDoesNotExist:
+                self._missing_scan_chunks.add(key)
+                chunk_cache.pop(key, None)
+                return scan_air
             except Exception as exc:
-                error_text = str(exc)
-
-                if error_text.startswith("Could not load chunk"):
-                    self._missing_scan_chunks.add(key)
-                    chunk_cache.pop(key, None)
-                    return self._make_scan_air()
-
                 self._fast_scan_failed = True
-                self._fast_scan_fail_reason = error_text
+                self._fast_scan_fail_reason = str(exc)
                 self._log(
                     "Fast direct chunk scan failed. Falling back to safe scan. "
                     f"Reason: {exc}"
                 )
 
-        return self._get_block_safe_for_scan(x, y, z)
+        try:
+            return self._get_block_safe_for_scan(x, y, z)
+        except ChunkDoesNotExist:
+            self._missing_scan_chunks.add(key)
+            chunk_cache.pop(key, None)
+            return scan_air
 
     def _get_block_safe_for_scan(self, x: int, y: int, z: int):
         block, _ent = self.world.get_version_block(
@@ -17881,50 +18762,89 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) -> None:
         dx, dz = self._local_coords(x, z)
 
+        chunk.changed = True
         block_id = chunk.block_palette.get_add_block(universal_block)
         chunk.blocks[dx, y, dz] = block_id
 
+        position = (x, y, z)
         if universal_block_entity is None:
-            try:
-                chunk.block_entities.pop((x, y, z), None)
-            except Exception:
-                try:
-                    if (x, y, z) in chunk.block_entities:
-                        del chunk.block_entities[(x, y, z)]
-                except Exception:
-                    pass
+            if position in chunk.block_entities:
+                del chunk.block_entities[position]
         else:
-            chunk.block_entities[(x, y, z)] = universal_block_entity
+            chunk.block_entities[position] = universal_block_entity
 
-        try:
-            chunk.changed = True
-        except Exception:
-            pass
+    def _iter_scan_runs(self, box, chunk_cache, scan_air, scan_decisions):
+        min_x, min_y, min_z = map(int, box.min)
+        max_x, max_y, max_z = map(int, box.max)
+        width = max_z - min_z
+        height_step = max(1, 65536 // width)
+        for x in range(min_x, max_x):
+            for start_y in range(min_y, max_y, height_step):
+                stop_y = min(max_y, start_y + height_step)
+                size = (stop_y - start_y) * width
+                ids = None
+                if not self._fast_scan_failed and not self._missing_scan_chunks:
+                    try:
+                        strips = []
+                        palette = None
+                        for cz in range(min_z // 16, (max_z - 1) // 16 + 1):
+                            key = (x // 16, cz)
+                            if key not in chunk_cache:
+                                chunk_cache[key] = self._get_chunk(*key)
+                            chunk = chunk_cache[key]
+                            if palette is None:
+                                palette = chunk.block_palette
+                            elif chunk.block_palette is not palette:
+                                raise ValueError("Chunk palettes differ")
+                            z0 = max(min_z, cz * 16) - cz * 16
+                            z1 = min(max_z, (cz + 1) * 16) - cz * 16
+                            strip = numpy.asarray(chunk.blocks[x % 16:x % 16 + 1, start_y:stop_y, z0:z1])
+                            if strip.shape != (1, stop_y - start_y, z1 - z0) or strip.dtype.kind not in "iu":
+                                raise ValueError("Unexpected chunk array")
+                            strips.append(strip[0])
+                        ids = numpy.concatenate(strips, axis=1).reshape(-1) if len(strips) > 1 else strips[0].reshape(-1)
+                        if ids.size != size:
+                            ids = None
+                    except Exception:
+                        ids = None
+                offset = 0
+                if ids is not None:
+                    stops = numpy.flatnonzero(ids[1:] != ids[:-1]).tolist()
+                    stops.append(size - 1)
+                    for last in stops:
+                        stop = last + 1
+                        try:
+                            block = self._try_get_palette_block(palette, ids[offset])
+                        except Exception:
+                            break
+                        cache_key = id(block)
+                        while offset < stop:
+                            dy, dz = divmod(offset, width)
+                            cached = scan_decisions.get(cache_key)
+                            reusable = cached is not None and not (
+                                cached[3] == "minecraft:bedrock" and self._operation_preserve_bedrock
+                            )
+                            if reusable and cached[4] is not None:
+                                reusable = cached[4] in self._amulet_conversion_audit_entries
+                            count = stop - offset if reusable else 1
+                            yield x, start_y + dy, min_z + dz, block, count
+                            offset += count
+                for index in range(offset, size):
+                    dy, dz = divmod(index, width)
+                    y, z = start_y + dy, min_z + dz
+                    block = self._get_block_for_scan(x, y, z, chunk_cache, scan_air)
+                    yield x, y, z, block, 1
 
-    def _write_air_direct_to_chunk(
-        self,
-        chunk,
-        x: int,
-        y: int,
-        z: int,
-        air_id,
-    ) -> None:
-        dx, dz = self._local_coords(x, z)
-        chunk.blocks[dx, y, dz] = air_id
-
-        try:
-            chunk.block_entities.pop((x, y, z), None)
-        except Exception:
-            try:
-                if (x, y, z) in chunk.block_entities:
-                    del chunk.block_entities[(x, y, z)]
-            except Exception:
-                pass
-
-        try:
-            chunk.changed = True
-        except Exception:
-            pass
+    def _iter_direct_scan_batches(self, chunk_cache, scan_air, scan_decisions):
+        for parts in self._iter_selected_box_parts():
+            if len(parts) == 1 and parts[0].volume >= 4096 and parts[0].max[2] - parts[0].min[2] <= 65536:
+                yield from self._iter_scan_runs(parts[0], chunk_cache, scan_air, scan_decisions)
+            else:
+                positions = iter(parts[0]) if len(parts) == 1 else heapq.merge(*(iter(box) for box in parts))
+                for x, y, z in positions:
+                    x, y, z = int(x), int(y), int(z)
+                    block = self._get_block_for_scan(x, y, z, chunk_cache, scan_air)
+                    yield x, y, z, block, 1
 
     def _scan_selection(self):
         counts: Dict[str, int] = collections.defaultdict(int)
@@ -17955,66 +18875,123 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         exportable_source_blocks = 0
         scan_progress_start = time.perf_counter()
         chunk_cache: Dict[Tuple[int, int], object] = {}
+        tracking_enabled = getattr(self, "_operation_conversion_tracking_enabled", None)
+        candidate_only = (
+            not final_scan_audit_enabled
+            and getattr(self, "_operation_record_conversion_candidates", None) is True
+        )
+        cache_decisions = (
+            tracking_enabled is False or final_scan_audit_enabled or candidate_only
+        )
+        scan_decisions = {}
+        scan_air = self._make_scan_air()
 
-        for x, y, z in self._iter_selected_positions():
-            scanned_positions += 1
+        bulk_boxes = ()
+        if cache_decisions and self.fast_direct_scan.GetValue():
+            selection = getattr(getattr(self.canvas, "selection", None), "selection_group", None)
+            boxes = getattr(selection, "selection_boxes", ())
+            if any(box.volume >= 4096 and box.max[2] - box.min[2] <= 65536 for box in boxes):
+                bulk_boxes = tuple(box for box in boxes if box.volume)
+        if bulk_boxes:
+            min_x, min_y, min_z = (min(int(box.min[i]) for box in bulk_boxes) for i in range(3))
+            max_x, max_y, max_z = (max(int(box.max[i]) for box in bulk_boxes) - 1 for i in range(3))
+            runs = self._iter_direct_scan_batches(chunk_cache, scan_air, scan_decisions)
+        else:
+            runs = ((x, y, z, self._get_block_for_scan(x, y, z, chunk_cache, scan_air), 1)
+                    for x, y, z in self._iter_selected_positions())
+        next_progress = self.PROGRESS_INTERVAL
 
-            if scanned_positions % self.PROGRESS_INTERVAL == 0:
+        for x, y, z, block, position_count in runs:
+            scanned_positions += position_count
+            while scanned_positions >= next_progress:
                 elapsed = time.perf_counter() - scan_progress_start
                 self._log(
-                    f"Scan progress: {scanned_positions:,} selected positions checked "
+                    f"Scan progress: {next_progress:,} selected positions checked "
                     f"({self._format_seconds(elapsed)} elapsed)"
                 )
+                next_progress += self.PROGRESS_INTERVAL
 
-            if min_x is None:
-                min_x = max_x = x
-                min_y = max_y = y
-                min_z = max_z = z
-            else:
-                min_x = x if x < min_x else min_x
-                min_y = y if y < min_y else min_y
-                min_z = z if z < min_z else min_z
-                max_x = x if x > max_x else max_x
-                max_y = y if y > max_y else max_y
-                max_z = z if z > max_z else max_z
+            if not bulk_boxes:
+                if min_x is None:
+                    min_x = max_x = x
+                    min_y = max_y = y
+                    min_z = max_z = z
+                else:
+                    min_x = x if x < min_x else min_x
+                    min_y = y if y < min_y else min_y
+                    min_z = z if z < min_z else min_z
+                    max_x = x if x > max_x else max_x
+                    max_y = y if y > max_y else max_y
+                    max_z = z if z > max_z else max_z
 
-            block = self._get_block_for_scan(x, y, z, chunk_cache)
             scan_block = block
-            raw_scan_key = self._get_namespaced_block_name(block)
-            scan_block_key = raw_scan_key
-            export_key, skipped_key = self._classify_block(
-                block,
-                source_key=raw_scan_key,
-            )
-
-            raw_scan_needs_safe_lookup = self._needs_safe_block_lookup(
-                raw_scan_key
-            )
-            ambiguous_lookup_needed = (
-                export_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
-                or raw_scan_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
-            )
-
-            export_needs_safe_lookup = (
-                raw_scan_needs_safe_lookup
-                if export_key == raw_scan_key
-                else self._needs_safe_block_lookup(export_key)
-            )
-            skipped_needs_safe_lookup = (
-                False
-                if skipped_key is None
-                else (
-                    raw_scan_needs_safe_lookup
-                    if skipped_key == raw_scan_key
-                    else self._needs_safe_block_lookup(skipped_key)
+            cache_key = id(block) if cache_decisions and not self._fast_scan_failed else None
+            cached = scan_decisions.get(cache_key) if cache_key is not None else None
+            if cached is not None and cached[4] is not None:
+                if cached[4] not in self._amulet_conversion_audit_entries:
+                    cached = None
+            if cached is not None:
+                _, raw_scan_key, export_key, skipped_key, _audit_key = cached
+                needs_safe_lookup = False
+            else:
+                raw_scan_key = self._get_namespaced_block_name(block)
+                export_key, skipped_key = self._classify_block(
+                    block,
+                    source_key=raw_scan_key,
                 )
-            )
-            needs_safe_lookup = (
-                raw_scan_needs_safe_lookup
-                or ambiguous_lookup_needed
-                or export_needs_safe_lookup
-                or skipped_needs_safe_lookup
-            )
+
+                raw_scan_needs_safe_lookup = self._needs_safe_block_lookup(
+                    raw_scan_key
+                )
+                ambiguous_lookup_needed = (
+                    export_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
+                    or raw_scan_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
+                )
+
+                export_needs_safe_lookup = (
+                    raw_scan_needs_safe_lookup
+                    if export_key == raw_scan_key
+                    else self._needs_safe_block_lookup(export_key)
+                )
+                skipped_needs_safe_lookup = (
+                    False
+                    if skipped_key is None
+                    else (
+                        raw_scan_needs_safe_lookup
+                        if skipped_key == raw_scan_key
+                        else self._needs_safe_block_lookup(skipped_key)
+                    )
+                )
+                needs_safe_lookup = (
+                    raw_scan_needs_safe_lookup
+                    or ambiguous_lookup_needed
+                    or export_needs_safe_lookup
+                    or skipped_needs_safe_lookup
+                )
+
+                if (
+                    cache_key is not None
+                    and not needs_safe_lookup
+                    and raw_scan_key not in (getattr(self, "_conversion_entries", None) or {})
+                    and raw_scan_key not in self.REVIEWED_AMULET_NORMALIZATIONS
+                    and len(scan_decisions) < 4096
+                ):
+                    audit_key = None
+                    reusable = tracking_enabled is False and not final_scan_audit_enabled
+                    if raw_scan_key and export_key is None and skipped_key is None and (
+                        raw_scan_key in self.AIR_BLOCKS or raw_scan_key.endswith(":air")
+                    ):
+                        reusable = True
+                    elif raw_scan_key and (export_key == raw_scan_key or skipped_key == raw_scan_key):
+                        if final_scan_audit_enabled:
+                            audit_key = (raw_scan_key, raw_scan_key)
+                            reusable = audit_key in self._amulet_conversion_audit_entries
+                        elif candidate_only:
+                            reusable = raw_scan_key not in self.GENERIC_UNSAFE_ITEM_BLOCKS
+                    if reusable:
+                        scan_decisions[cache_key] = (block, raw_scan_key, export_key, skipped_key, audit_key)
+
+            scan_block_key = raw_scan_key
 
             if needs_safe_lookup:
                 try:
@@ -18027,14 +19004,35 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         safe_block_entity,
                         source_key=safe_scan_key,
                     )
-                    (
-                        recovered_item_key,
-                        recovery_source,
-                    ) = self._resolve_scan_identity(
-                        block,
-                        raw_scan_key,
-                        safe_export_key or safe_skipped_key,
-                    )
+                    if (
+                        safe_export_key is not None
+                        and (
+                            (
+                                (safe_scan_key == "minecraft:double_plant" or safe_scan_key in self.LEGACY_GROUPED_SLAB_BLOCKS)
+                                and self._get_legacy_group_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                self._get_legacy_material_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                self._get_legacy_tree_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                safe_scan_key in ("minecraft:skull", "minecraft:head", "minecraft:wall_head")
+                                and self._get_head_export_key(safe_block, safe_scan_key, safe_block_entity) == safe_export_key
+                            )
+                        )
+                    ):
+                        recovered_item_key, recovery_source = None, ""
+                    else:
+                        (
+                            recovered_item_key,
+                            recovery_source,
+                        ) = self._resolve_scan_identity(
+                            block,
+                            raw_scan_key,
+                            safe_export_key or safe_skipped_key,
+                        )
 
                     self._record_scan_identity_result(
                         block,
@@ -18072,6 +19070,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     elif export_key in self.STATE_SENSITIVE_SCAN_BLOCKS or skipped_key in self.STATE_SENSITIVE_SCAN_BLOCKS:
                         export_key = safe_export_key
                         skipped_key = safe_skipped_key
+                except ChunkLoadError as exc:
+                    raise RuntimeError(
+                        f"Could not read block at ({x}, {y}, {z}) during conversion: {exc}"
+                    ) from exc
                 except Exception:
                     pass
 
@@ -18104,23 +19106,27 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         if skipped_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
                         else "Skipped positions"
                     )
-                    self._record_final_scan_conversion(audit_source, skipped_key, outcome, 1)
+                    self._record_final_scan_conversion(audit_source, skipped_key, outcome, position_count)
                 skipped_reason = self._get_skipped_block_reason(skipped_key)
-                skipped_counts[skipped_key] += 1
-                skipped_by_reason[skipped_reason][skipped_key] += 1
+                skipped_counts[skipped_key] += position_count
+                skipped_by_reason[skipped_reason][skipped_key] += position_count
                 if extra_export_items:
-                    exportable_source_blocks += 1
+                    exportable_source_blocks += position_count
                 for extra_item_name, extra_amount in extra_export_items:
-                    self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
+                    self._record_export_count(counts, extra_item_name, extra_amount * position_count, audit_source)
                 continue
 
             if export_key is not None:
-                exportable_source_blocks += 1
+                exportable_source_blocks += position_count
                 export_amount = (
                     self._get_candle_export_amount(scan_block, export_key)
                     if export_key in self.CANDLE_ITEM_BLOCKS
                     else 1
                 )
+                if export_key in self.CLUSTER_EXPORT_STATES:
+                    export_amount = self._get_cluster_export_amount(scan_block, export_key)
+                elif export_key == "minecraft:snow_layer":
+                    export_amount = self._get_snow_layer_export_amount(scan_block)
                 if "slab" in str(raw_scan_key or ""):
                     export_amount *= (
                         self._get_raw_double_slab_export_multiplier(
@@ -18129,16 +19135,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             export_key,
                         )
                     )
-                self._record_export_count(counts, export_key, export_amount, audit_source)
+                self._record_export_count(counts, export_key, export_amount * position_count, audit_source)
 
                 if (
                     export_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
                     and self._operation_attempt_unresolved_item_writes
                 ):
-                    self._unresolved_write_attempt_counts[export_key] += export_amount
+                    self._unresolved_write_attempt_counts[export_key] += export_amount * position_count
 
             for extra_item_name, extra_amount in extra_export_items:
-                self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
+                self._record_export_count(counts, extra_item_name, extra_amount * position_count, audit_source)
 
         if min_x is None:
             return (
@@ -18170,6 +19176,20 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) -> bool:
         return (x, y, z) in protected_positions
 
+    def _storage_position_filter(self, protected_positions):
+        selection = self.canvas.selection.selection_group
+        missing_chunks = self._missing_scan_chunks
+
+        def available(x, y, z):
+            position = (x, y, z)
+            return (
+                position not in protected_positions
+                and position in selection
+                and (not missing_chunks or self._chunk_coords(x, z) not in missing_chunks)
+            )
+
+        return available
+
     def _get_group_spacing_value(self) -> int:
         try:
             return max(0, min(self.MAX_GROUP_SPACING, int(self.group_spacing.GetValue())))
@@ -18197,12 +19217,33 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return ranges
 
+    def _iter_storage_lines(self, bounds, primary_axis, stack_height, secondary_len, stride=1):
+        axis = 2 if primary_axis == "x" else 0
+        origin = bounds[axis]
+        min_y = bounds[1]
+        intervals = []
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if not box.volume or box.max[1] <= min_y or box.min[1] >= min_y + stack_height:
+                continue
+            start = max(0, box.min[axis] - origin)
+            stop = min(secondary_len, box.max[axis] - origin)
+            if start < stop:
+                intervals.append((start, stop))
+
+        next_line = 0
+        for start, stop in sorted(intervals):
+            start = max(next_line, ((start + stride - 1) // stride) * stride)
+            if start < stop:
+                yield from range(start, stop, stride)
+                next_line = ((stop + stride - 1) // stride) * stride
+
     def _plan_single_storage_positions(
         self,
         container_count: int,
         bounds: Tuple[int, int, int, int, int, int],
         protected_positions: Set[Tuple[int, int, int]],
     ) -> List[Tuple[int, int, int]]:
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -18227,7 +19268,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if container_count <= 0:
             return positions
 
-        for line_index in range(secondary_len):
+        for line_index in self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len):
             for visual_primary_index in range(primary_len):
                 primary_offset = self._get_primary_offset_for_visual_index(
                     primary_axis,
@@ -18247,7 +19288,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         x = min_x + line_index
                         z = min_z + primary_offset
 
-                    if self._is_protected_position(x, y, z, protected_positions):
+                    if not available(x, y, z):
                         continue
 
                     positions.append((x, y, z))
@@ -18257,7 +19298,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         raise RuntimeError(
             f"Not enough non-protected room in the selected area for {container_count} storage containers. "
-            f"Protected bedrock positions may be blocking storage placement."
+            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
         )
 
     def _plan_single_storage_positions_by_group(
@@ -18267,6 +19308,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         bounds: Tuple[int, int, int, int, int, int],
         protected_positions: Set[Tuple[int, int, int]],
     ) -> List[Tuple[int, int, int]]:
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -18299,7 +19341,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         positions: List[Tuple[int, int, int]] = [None] * container_count
         group_ranges = self._get_group_ranges(group_starts, container_count)
 
-        current_line = 0
+        lines = self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len, front_line_stride)
+        current_line = next(lines, secondary_len)
         current_primary = 0
 
         def make_pos(visual_primary_index: int, line_index: int, vertical_offset: int) -> Tuple[int, int, int]:
@@ -18327,7 +19370,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
                 if current_primary >= primary_len:
-                    current_line += front_line_stride
+                    current_line = next(lines, secondary_len)
                     current_primary = 0
                     continue
 
@@ -18337,7 +19380,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
                     x, y, z = make_pos(current_primary, current_line, vertical_offset)
 
-                    if self._is_protected_position(x, y, z, protected_positions):
+                    if not available(x, y, z):
                         continue
 
                     positions[start_index + group_placed] = (x, y, z)
@@ -18347,7 +19390,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
             current_primary += group_spacing
             if current_primary >= primary_len:
-                current_line += front_line_stride
+                current_line = next(lines, secondary_len)
                 current_primary = 0
 
         if any(pos is None for pos in positions):
@@ -18375,6 +19418,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         bounds: Tuple[int, int, int, int, int, int],
         protected_positions: Set[Tuple[int, int, int]],
     ) -> List[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]:
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -18401,7 +19445,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             primary_len = z_len // 2
             secondary_len = x_len
 
-        for line_index in range(secondary_len):
+        for line_index in self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len):
             for visual_pair_index in range(primary_len):
                 visual_primary_block = visual_pair_index * 2
                 primary_block_offset = self._get_double_chest_primary_offset_for_visual_index(
@@ -18426,10 +19470,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         x2 = x1
                         z2 = z1 + 1
 
-                    if self._is_protected_position(x1, y, z1, protected_positions):
+                    if not available(x1, y, z1):
                         continue
 
-                    if self._is_protected_position(x2, y, z2, protected_positions):
+                    if not available(x2, y, z2):
                         continue
 
                     pairs.append(((x1, y, z1), (x2, y, z2), pair_axis))
@@ -18439,7 +19483,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         raise RuntimeError(
             f"Not enough non-protected room in the selected area for {container_count} double chests. "
-            f"Protected bedrock positions may be blocking storage placement."
+            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
         )
 
     def _plan_double_chest_positions_by_group(
@@ -18449,6 +19493,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         bounds: Tuple[int, int, int, int, int, int],
         protected_positions: Set[Tuple[int, int, int]],
     ) -> List[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]:
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -18481,7 +19526,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         pairs: List[Optional[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]] = [None] * container_count
         group_ranges = self._get_group_ranges(group_starts, container_count)
 
-        current_line = 0
+        lines = self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len, front_line_stride)
+        current_line = next(lines, secondary_len)
         current_primary_block = 0
 
         def make_pair(visual_primary_block: int, line_index: int, vertical_offset: int):
@@ -18513,7 +19559,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
                 if current_primary_block + 1 >= primary_block_len:
-                    current_line += front_line_stride
+                    current_line = next(lines, secondary_len)
                     current_primary_block = 0
                     continue
 
@@ -18525,10 +19571,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     x1, y1, z1 = first_pos
                     x2, y2, z2 = second_pos
 
-                    if self._is_protected_position(x1, y1, z1, protected_positions):
+                    if not available(x1, y1, z1):
                         continue
 
-                    if self._is_protected_position(x2, y2, z2, protected_positions):
+                    if not available(x2, y2, z2):
                         continue
 
                     pairs[start_index + group_placed] = (first_pos, second_pos, planned_pair_axis)
@@ -18538,7 +19584,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
             current_primary_block += group_spacing
             if current_primary_block + 1 >= primary_block_len:
-                current_line += front_line_stride
+                current_line = next(lines, secondary_len)
                 current_primary_block = 0
 
         if any(pair is None for pair in pairs):
@@ -18575,6 +19621,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             cx, cz = self._chunk_coords(x, z)
             key = (cx, cz)
 
+            if key in self._missing_scan_chunks:
+                continue
+
             if key not in chunk_cache:
                 chunk_cache[key] = self._get_chunk(cx, cz)
 
@@ -18598,45 +19647,63 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         universal_air = self._make_universal_air()
         chunk_cache = {}
         air_id_cache = {}
+        protected_by_chunk = collections.defaultdict(list)
+        for position in protected_positions:
+            x, _y, z = position
+            protected_by_chunk[self._chunk_coords(x, z)].append(position)
 
         checked_positions = 0
         preserved_bedrock = 0
         cleared_blocks = 0
+        next_progress = self.PROGRESS_INTERVAL
         clear_progress_start = time.perf_counter()
+        selection = (box for parts in self._iter_selected_box_parts() for box in parts)
 
-        for x, y, z in self._iter_selected_positions():
-            checked_positions += 1
+        for box in selection:
+            for key, region in box.chunk_boxes(16):
+                volume = int(region.volume)
+                if not volume:
+                    continue
+                checked_positions += volume
+                while checked_positions >= next_progress:
+                    elapsed = time.perf_counter() - clear_progress_start
+                    self._log(
+                        f"Clear progress: {next_progress:,} selected positions checked "
+                        f"({self._format_seconds(elapsed)} elapsed)"
+                    )
+                    next_progress += self.PROGRESS_INTERVAL
 
-            if checked_positions % self.PROGRESS_INTERVAL == 0:
-                elapsed = time.perf_counter() - clear_progress_start
-                self._log(
-                    f"Clear progress: {checked_positions:,} selected positions checked "
-                    f"({self._format_seconds(elapsed)} elapsed)"
-                )
+                if key in self._missing_scan_chunks:
+                    continue
 
-            if self._is_protected_position(x, y, z, protected_positions):
-                preserved_bedrock += 1
-                continue
+                protected = [position for position in protected_by_chunk.get(key, ()) if position in region]
+                preserved_bedrock += len(protected)
+                cleared_blocks += volume - len(protected)
 
-            cx, cz = self._chunk_coords(x, z)
-            key = (cx, cz)
+                if len(protected) != volume:
+                    if key not in chunk_cache:
+                        chunk_cache[key] = self._get_chunk(*key)
+                    chunk = chunk_cache[key]
+                    if key not in air_id_cache:
+                        air_id_cache[key] = chunk.block_palette.get_add_block(universal_air)
+                    air_id = air_id_cache[key]
+                    slices = region.chunk_slice(*key, 16)
+                    chunk.changed = True
 
-            if key not in chunk_cache:
-                chunk_cache[key] = self._get_chunk(cx, cz)
+                    if protected:
+                        array = numpy.asarray(chunk.blocks[slices]).copy()
+                        min_x, min_y, min_z = region.min
+                        indices = tuple(zip(*((x - min_x, y - min_y, z - min_z) for x, y, z in protected)))
+                        retained = array[indices].copy()
+                        array.fill(air_id)
+                        array[indices] = retained
+                        chunk.blocks[slices] = array
+                    else:
+                        chunk.blocks[slices] = air_id
 
-            chunk = chunk_cache[key]
-
-            if key not in air_id_cache:
-                air_id_cache[key] = chunk.block_palette.get_add_block(universal_air)
-
-            self._write_air_direct_to_chunk(
-                chunk,
-                x,
-                y,
-                z,
-                air_id_cache[key],
-            )
-            cleared_blocks += 1
+                    for position in tuple(chunk.block_entities.keys()):
+                        if position in region and position not in protected_positions:
+                            del chunk.block_entities[position]
 
         return preserved_bedrock, cleared_blocks
 
@@ -18919,6 +19986,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return 0, 0, {}, []
 
         chunk_cache = {}
+        selection = self.canvas.selection.selection_group
         storage_occupied_positions = self._collect_storage_occupied_positions(use_double_chests, storage_positions)
 
         placed_frames = 0
@@ -18968,6 +20036,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     record_skip(item_name, "Frame position outside selection bounds")
                     continue
 
+                if (frame_x, frame_y, frame_z) not in selection:
+                    record_skip(item_name, "Frame position outside selected blocks")
+                    continue
+
+                if self._chunk_coords(frame_x, frame_z) in self._missing_scan_chunks:
+                    record_skip(item_name, "Frame position in a missing chunk")
+                    continue
+
                 if self._is_protected_position(frame_x, frame_y, frame_z, protected_positions):
                     record_skip(item_name, "Frame position is protected")
                     continue
@@ -18988,35 +20064,36 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 frame_nbt = self._make_item_frame_nbt(item_name)
                 entity_name = "GlowItemFrame" if glowing else "ItemFrame"
                 frame_entity = BlockEntity("", entity_name, frame_x, frame_y, frame_z, frame_nbt)
-
-                cx, cz = self._chunk_coords(frame_x, frame_z)
-                key = (cx, cz)
-
-                if key not in chunk_cache:
-                    chunk_cache[key] = self._get_chunk(cx, cz)
-
-                chunk = chunk_cache[key]
-                self._write_universal_block_to_chunk(
-                    chunk,
-                    frame_x,
-                    frame_y,
-                    frame_z,
-                    frame_block,
-                    frame_entity,
-                )
-                placed_frames += 1
-                label_audit.append(
-                    (
-                        str(item_name),
-                        str(actual_name),
-                        int(damage_value),
-                        (int(x), int(y), int(z)),
-                        (int(frame_x), int(frame_y), int(frame_z)),
-                        bool(writes_block_tag),
-                    )
-                )
             except Exception:
-                record_skip(item_name, "Item-frame payload or world write failed")
+                record_skip(item_name, "Item-frame payload could not be prepared")
+                continue
+
+            cx, cz = self._chunk_coords(frame_x, frame_z)
+            key = (cx, cz)
+
+            if key not in chunk_cache:
+                chunk_cache[key] = self._get_chunk(cx, cz)
+
+            chunk = chunk_cache[key]
+            self._write_universal_block_to_chunk(
+                chunk,
+                frame_x,
+                frame_y,
+                frame_z,
+                frame_block,
+                frame_entity,
+            )
+            placed_frames += 1
+            label_audit.append(
+                (
+                    str(item_name),
+                    str(actual_name),
+                    int(damage_value),
+                    (int(x), int(y), int(z)),
+                    (int(frame_x), int(frame_y), int(frame_z)),
+                    bool(writes_block_tag),
+                )
+            )
 
         return (
             placed_frames,
@@ -19072,9 +20149,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._finish_operation_ui("Failed to start. Review the report.", generation)
 
     def _run_export_operation_guarded(self):
+        self._operation_edit_started = False
         try:
             self._run_export_operation()
         except Exception as exc:
+            if self._operation_edit_started:
+                raise
             self._log("")
             self._log(f"Operation failed during preparation: {exc}")
             try:
@@ -19096,6 +20176,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
     def _run_export_operation(self):
+        self._operation_edit_started = False
+        self._validate_selection_bounds()
         total_start = time.perf_counter()
         operation_failed = False
         self._reset_external_language_operation_state()
@@ -19416,6 +20498,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log_skipped_block_report(skipped_counts, skipped_by_reason)
 
+            self._operation_edit_started = True
             clear_start = time.perf_counter()
             preserved_bedrock, cleared_blocks, fast_clear_result = self._clear_selection_in_chunks(protected_positions)
             clear_time = time.perf_counter() - clear_start
@@ -19448,6 +20531,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Preserved bedrock blocks during clear: {preserved_bedrock:,}")
 
             self._log(f"Selected positions cleared: {cleared_blocks:,}")
+            missing_positions = scanned_positions - preserved_bedrock - cleared_blocks
+            if missing_positions > 0:
+                self._log(f"Selected positions in missing chunks not cleared: {missing_positions:,}")
             self._log(f"Clear time: {self._format_seconds(clear_time)}")
             self._log(f"Clear speed: {self._format_rate(cleared_blocks, clear_time, 'positions')}")
             self._log(f"Fast direct chunk clear result: {fast_clear_result}")
@@ -19495,11 +20581,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log("Finished. The selected blocks were moved into storage.")
 
-        except Exception as exc:
+        except BaseException as exc:
             operation_failed = True
             self._log("")
             self._log(f"Operation failed: {exc}")
             self._log(f"Total operation time before failure: {self._format_seconds(time.perf_counter() - total_start)}")
+            if self._operation_edit_started or not isinstance(exc, Exception):
+                raise
         finally:
             try:
                 self._finalize_report()

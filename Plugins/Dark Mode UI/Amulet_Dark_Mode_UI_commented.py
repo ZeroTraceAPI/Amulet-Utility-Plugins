@@ -789,6 +789,9 @@ class DarkModeController:
         max_controls = self.max_controls if max_controls is None else int(max_controls)
 
         def walk(window: wx.Window, depth: int) -> None:
+            """Visits each eligible control once, then checks its children within the depth limit.
+            Hidden controls are omitted from the result when requested, but their children can still be visited.
+            """
             nonlocal truncated
             if window is None or truncated:
                 return
@@ -1115,7 +1118,7 @@ class DarkModeController:
                 except Exception:
                     pass
 
-        # Preserve colors affects the actual Amulet selection fields / buttons.
+        # The Preserve colors option applies to the actual Amulet selection fields / buttons.
         if self.preserve_selection_colors:
             if role == "point1":
                 return self.DARK_POINT_1_BG, self.DARK_TEXT
@@ -1233,7 +1236,8 @@ class DarkModeController:
         """Connects mouse-enter and mouse-leave handlers to supported Windows buttons so their
         text remains readable while hovered. Each button is connected only once.
         """
-        # The native light-hover workaround is specific to Windows buttons.
+        # Native Windows buttons can use a lighter hover background. The text color
+        # is adjusted for readability only on those buttons.
         if wx.Platform != "__WXMSW__" or not self.button_hover_safe or not self._is_button_like(window) or not self._safe_is_enabled(window):
             return
         try:
@@ -1244,6 +1248,7 @@ class DarkModeController:
             return
 
         def on_enter(event):
+            """Uses readable button text during native hover only while the current theme settings permit it."""
             if not self._theme_active or not self.button_hover_safe or not self._theme_target_allowed(window) or not self._safe_is_enabled(window):
                 self._currently_hovered_buttons.discard(window)
                 try:
@@ -1270,6 +1275,7 @@ class DarkModeController:
                 pass
 
         def on_leave(event):
+            """Restores the normal theme colors after the pointer leaves, if the control is still eligible."""
             self._currently_hovered_buttons.discard(window)
             if not self._theme_active or not self.button_hover_safe or not self._theme_target_allowed(window):
                 try:
@@ -1704,7 +1710,7 @@ class DarkModeController:
             self.log(f"Settle re-theme failed: {exc}")
 
     # ------------------------------------------------------------
-    # Restore and lightweight diagnostics
+    # Color restoration and lightweight diagnostics
     # ------------------------------------------------------------
 
     def _cancel_pending_rethemes(self) -> None:
@@ -2598,6 +2604,9 @@ def _make_wrapped_text(
         )
 
     def queue_parent_layout():
+        """Schedules one parent layout update after text wrapping.
+        Repeated requests are combined so resizing text does not repeatedly rearrange its container.
+        """
         if layout_state["parent_layout_pending"]:
             return
         layout_state["parent_layout_pending"] = True
@@ -3347,6 +3356,9 @@ class ModernScrollViewport(wx.Panel):
         return offset, float(viewport), float(content), maximum, 1
 
     def _modern_scroll_to_pixel(self, offset, refresh=True):
+        """Moves the content panel to a scroll position within its allowed range.
+        During dragging, a caller can postpone the full repaint until movement ends.
+        """
         _old, _viewport, _content, maximum, _ppu = self._modern_scroll_metrics()
         offset = max(0.0, min(float(offset), maximum))
         if abs(offset - self._offset) < 0.5:
@@ -3481,6 +3493,9 @@ class ModernScrollBar(wx.Control):
             return 0.0, 1.0, 1.0, 0.0, 1
 
     def _thumb_geometry(self):
+        """Calculates the scrollbar thumb size and position from the visible and total content heights.
+        A minimum thumb size keeps the handle usable even when the content is very tall.
+        """
         size = self.GetClientSize()
         track_top = float(_dip(self, 3))
         track_height = max(1.0, float(size.height) - track_top * 2.0)
@@ -3677,6 +3692,9 @@ class ModernScrollBar(wx.Control):
             self._drag_to(self._drag_mouse_y)
 
     def _finish_drag(self):
+        """Ends scrollbar dragging, releases mouse capture and repaints the visible content.
+        This keeps the full redraw separate from the frequent drag updates.
+        """
         self._dragging = False
         self._drag_mouse_y = None
         try:
@@ -4594,6 +4612,9 @@ class ModernChoice(wx.Panel):
             return wx.NullBitmap
 
     def _refresh_selected_icon(self):
+        """Updates the compact preview for the selected choice.
+        The icon space is hidden when icons are disabled or no valid image is available.
+        """
         choice = self.GetStringSelection()
         bitmap = wx.NullBitmap
         show = False
@@ -4697,6 +4718,9 @@ class ModernChoice(wx.Panel):
         return fill, DARK_MODE_UI_THEME["text"], border
 
     def _apply_visual_state(self):
+        """Keeps the selector label, arrow and background consistent with its current visual state.
+        The arrow points upward while the dropdown is open.
+        """
         fill, text_color, _border = self._visual_colors()
         try:
             self.SetBackgroundColour(fill)
@@ -4820,6 +4844,9 @@ class ModernChoice(wx.Panel):
         event.Skip()
 
     def _toggle_popup(self):
+        """Opens or closes the choice list while respecting the short reopening delay.
+        The popup is reused when it still exists, and the field state is restored if opening fails.
+        """
         if not self.IsEnabled() or not self._choices:
             return
         now = perf_counter()
@@ -7379,6 +7406,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _remember_window_size(self) -> None:
+        """Stores the normal window dimensions within the allowed size limits.
+        Minimized or maximized sizes are ignored so they do not replace the usual floating-window size.
+        """
         window = self._plugin_window
         if window is None:
             return
@@ -7730,6 +7760,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return max(int(minimum), min(int(maximum), parsed))
 
     def _normalize_limit_fields(self) -> None:
+        """Converts the theme depth and control-count fields to supported numeric values.
+        Invalid text falls back to defaults, and values outside the allowed ranges are limited.
+        """
         depth = self._bounded_int(
             self.max_depth.GetValue(),
             1,
@@ -7800,6 +7833,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         enabled_on_editor_load: Optional[bool] = None,
         log_result: bool = False,
     ) -> bool:
+        """Saves the checked interface settings and returns whether saving succeeded.
+        The caller can also request a visible report of the result.
+        """
         ok, detail = _save_config(
             self._current_config(
                 enabled_on_editor_load=enabled_on_editor_load
@@ -8344,6 +8380,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _on_restore_colors(self, _event) -> None:
+        """Restores captured control colors and disables automatic theming at editor startup.
+        The result is reported even if some controls could not be restored.
+        """
         self._configure_controller()
         self._set_status("Restoring saved colors...")
         self._log("\n=== RESTORE SAVED COLORS ===")

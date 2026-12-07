@@ -1,12 +1,12 @@
 """Blocks to Storage v2.0.0.0 plugin for Amulet Map Editor.
 
 Purpose:
-- Scans the selected Minecraft Bedrock Edition world area.
-- Counts exportable blocks and their resulting inventory items.
-- Clears selected blocks while preserving protected blocks such as bedrock.
-- Stores collected items in chests, barrels or shulker boxes.
-- Supports separated groups, spacing, item-frame labels and nested packing.
-- Presents the complete control set in a self-themed floating window.
+- Scan the selected Minecraft Bedrock Edition world area.
+- Count exportable blocks and their resulting inventory items.
+- Clear selected blocks while preserving protected blocks such as bedrock.
+- Store collected items in chests, barrels or shulker boxes.
+- Support separated groups, spacing, item-frame labels and nested packing.
+- Present the complete control set in a self-themed floating window.
 
 Navigation:
 1. Imports and optional NBT compatibility
@@ -23,11 +23,13 @@ Navigation:
 12. Installed language data and ABC ordering
 13. Item packing, chunk access, scanning and clearing
 14. Storage and item-frame placement
-15. Main operation wrapper and Amulet export registration"""
+15. Main operation wrapper and Amulet export registration
+"""
 
 import ast  # Reads Python-style settings values without executing code.
 import collections  # Counts blocks and items and groups conversion and scan information.
 import ctypes  # Provides Windows API access for custom dropdowns, tooltips and window behavior.
+import heapq  # Merges coordinates from disjoint selection parts in scan order.
 import inspect  # Reads Amulet method signatures for capability reports.
 import json  # Reads and writes local settings and related JSON data.
 import os  # Locates local files, identifies Windows and supports safe file replacement.
@@ -36,12 +38,13 @@ import stat  # Checks file write permission flags.
 import tempfile  # Creates temporary files for safe settings and data writes.
 import time  # Measures export, scan, clear and placement durations.
 from time import perf_counter  # Measures timing for custom selector interactions.
-import weakref  # Keeps references to windows and controls without preventing Python from releasing them.
+import weakref  # Tracks windows and controls without keeping closed ones in memory.
 from pathlib import Path  # Handles paths to settings, reports and local resources.
 from datetime import datetime  # Adds timestamps to reports and report filenames.
 # Describes data types and loads world and canvas imports only for type checking.
 from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, Set
 
+import numpy  # Reads arrays of block IDs and prepares cleared regions while retaining protected blocks.
 import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
@@ -57,10 +60,12 @@ from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
 
 from amulet.api.block import Block  # Represents Minecraft blocks and their saved properties.
 from amulet.api.block_entity import BlockEntity  # Associates storage and item-frame NBT with world positions.
+from amulet.api.errors import ChunkDoesNotExist, ChunkLoadError  # Distinguishes missing chunks from failed chunk reads.
 
 try:
     from amulet.api.item import Item  # Creates an item for Amulet translator capability checks when supported.
-except Exception:  # pragma: no cover
+except Exception:
+    # Item-based capability checks are unavailable without this optional type.
     Item = None
 
 try:
@@ -75,7 +80,8 @@ try:
         TAG_String,  # Stores item identifiers and other text values.
         StringTag,  # Creates text tags using the supported NBT compatibility type.
     )
-except Exception:  # pragma: no cover
+except Exception:
+    # Missing tag helpers remain unset so inventory builders can detect them.
     NBTFile = None
     TAG_Byte = None
     TAG_Compound = None
@@ -102,8 +108,9 @@ FLOATING_MIN_SIZE = (440, 580)
 MANAGE_DIALOG_DEFAULT_SIZE = (560, 460)
 MANAGE_DIALOG_MIN_SIZE = (554, 410)
 
-# Window and card backgrounds use a subdued purple. Interactive controls use a stronger purple
-# accent.
+# Passive surfaces carry a restrained purple tint. Interactive controls use a
+# stronger purple so the plugin remains distinct without bathing every card in
+# saturated color.
 BLOCKS_TO_STORAGE_THEME = {
     "passive_window": wx.Colour(20, 15, 25),
     "passive_surface": wx.Colour(31, 23, 38),
@@ -134,9 +141,10 @@ BLOCKS_TO_STORAGE_THEME = {
 TOOLTIP_BORDER_COLOUR = BLOCKS_TO_STORAGE_THEME["accent_hover"]
 TOOLTIP_BORDER_WIDTH = 2
 
-# The dropdown reserves a near-black color for the area outside its rounded corners. Windows
-# makes that color transparent; other platforms use a matching wx.Region shape to hide those
-# pixels.
+# Expanded dropdown windows reserve one near-black colour for the pixels
+# outside their rounded shell. Windows makes that exact colour transparent
+# through a layered-window colour key, while other platforms clip the same
+# integer scanline outline with wx.Region.
 CHOICE_POPUP_TRANSPARENT_COLOUR = wx.Colour(1, 2, 3)
 
 UI_CARD_MARGIN = 10
@@ -145,8 +153,9 @@ UI_CONTROL_GAP = 7
 UI_FOOTER_MARGIN = 12
 UI_SCROLLBAR_WIDTH = 12
 
-# The floating window can grow wider than the controls. A display-scaled width limit keeps
-# extra space outside the settings column instead of stretching cards.
+# The floating frame may grow freely, but its complete interface column stops
+# widening at this DPI-aware width. Additional horizontal frame space remains
+# as centered themed background instead of stretching cards and controls.
 UI_MAIN_CONTENT_MAX_WIDTH = 588
 
 # Compact checkbox geometry keeps labels readable without making cards tall.
@@ -167,7 +176,8 @@ UI_CHECKBOX_CONTROL_GAP = max(
     UI_CONTROL_GAP - UI_CHECKBOX_GAP_REDUCTION,
 )
 
-# Adds a small gap after the last checkbox in a group, before the next section or card edge.
+# Explicit checkbox-group end spacers provide a small final separation
+# between the last checkbox and its card or section boundary.
 UI_FINAL_CHECKBOX_BOTTOM_EXTRA = 4
 
 # Collapsible content is inset slightly and paints its own rounded shell.
@@ -184,9 +194,7 @@ _CHECKBOX_GROUP_END_SPACERS = {}
 
 
 def _register_checkbox_spacing_sizer(sizer):
-    """Remembers a layout manager (sizer) whose checkbox spacing needs updating as controls
-    appear or disappear.
-    """
+    """Retains one sizer whose checkbox spacing needs responsive maintenance."""
     try:
         _CHECKBOX_SPACING_SIZERS[id(sizer)] = sizer
     except Exception:
@@ -194,7 +202,7 @@ def _register_checkbox_spacing_sizer(sizer):
 
 
 def _sizer_item_window(item):
-    """Returns the window held by a layout item, if it contains one."""
+    """Returns the window owned by one sizer item, if any."""
     try:
         return item.GetWindow()
     except Exception:
@@ -202,7 +210,7 @@ def _sizer_item_window(item):
 
 
 def _sizer_item_is_shown(item):
-    """Checks whether a layout item contains any currently visible content."""
+    """Returns whether a sizer item contains any currently visible content."""
     window = _sizer_item_window(item)
     if window is not None:
         try:
@@ -246,7 +254,7 @@ def _read_spacer_size(item):
 
 
 def _capture_checkbox_spacing_baseline(sizer):
-    """Saves the original layout sizes and borders so visible gaps can be recalculated later."""
+    """Captures the original sizer geometry used to recompute visible gaps."""
     records = []
     item_count = int(sizer.GetItemCount())
 
@@ -279,7 +287,7 @@ def _capture_checkbox_spacing_baseline(sizer):
 
 
 def _restore_checkbox_spacing_baseline(sizer, baseline):
-    """Restores the original layout before applying the current checkbox spacing."""
+    """Restores one sizer before applying its current visible checkbox gaps."""
     for index, record in enumerate(baseline["records"]):
         item = sizer.GetItem(index)
         if record["kind"] == "spacer":
@@ -314,7 +322,7 @@ def _is_checkbox_marker(items, baseline, index):
 
 
 def _spacer_belongs_to_hidden_checkbox(items, index):
-    """Checks whether a spacer follows a checkbox that is hidden."""
+    """Returns whether a spacer follows a checkbox that is currently hidden."""
     if index <= 0:
         return False
 
@@ -329,12 +337,13 @@ def _spacer_belongs_to_hidden_checkbox(items, index):
 
 
 def _refresh_checkbox_spacing(sizer):
-    """Recalculates gaps above visible checkboxes.
+    """Recomputes upper checkbox gaps from the currently visible controls.
 
-    Each checkbox has an initially empty spacer just before it. When controls appear or
-    disappear, the original layout is restored, the gap after the previous visible item is
-    moved into that spacer, and the reduction is applied once. Horizontal borders stay the
-    same.
+    Each checkbox receives a private zero-height marker spacer during UI
+    construction. When optional controls are shown or hidden, this function
+    restores the original sizer geometry, finds the nearest visible predecessor,
+    moves that predecessor's vertical gap into the marker, and applies the
+    configured reduction exactly once. Horizontal borders are preserved.
     """
     try:
         item_count = int(sizer.GetItemCount())
@@ -358,8 +367,9 @@ def _refresh_checkbox_spacing(sizer):
 
     items = [sizer.GetItem(index) for index in range(item_count)]
 
-    # Spacers after hidden checkboxes are hidden too, so optional settings do not leave empty
-    # space in their cards.
+    # Standalone spacers after hidden checkboxes must collapse with the
+    # checkbox. Leaving those spacers visible makes dynamic cards retain
+    # empty height even though the checkbox windows themselves are hidden.
     group_end_indices = _CHECKBOX_GROUP_END_SPACERS.get(id(sizer), ())
     for spacer_index, spacer_item in enumerate(items):
         if spacer_index in group_end_indices:
@@ -409,8 +419,8 @@ def _refresh_checkbox_spacing(sizer):
             record = baseline["records"][scan_index]
 
             if previous_item.IsSpacer():
-                # The gap after a checkbox group stays with that group rather than becoming
-                # the gap above the next checkbox.
+                # Explicit group-end spacers belong to the preceding
+                # checkbox group and must not become an upper gap.
                 if scan_index in _CHECKBOX_GROUP_END_SPACERS.get(
                     id(sizer),
                     (),
@@ -444,8 +454,9 @@ def _refresh_checkbox_spacing(sizer):
                     else None
                 )
                 if isinstance(previous_window, ModernCheckBox):
-                    # This spacer already contains the reduced gap below the previous visible
-                    # checkbox. Moving it here avoids reducing the same gap twice.
+                    # The spacer already represents the compact lower gap of the
+                    # previous visible checkbox. Moving it to this marker avoids
+                    # applying the reduction a second time.
                     try:
                         previous_visible = previous_window.IsShown()
                     except Exception:
@@ -516,9 +527,7 @@ def _refresh_checkbox_spacing(sizer):
 
 
 def _schedule_checkbox_spacing_refresh(sizer=None):
-    """Combines repeated requests to adjust the spacing of each checkbox group into one pending
-    wxPython event-loop update.
-    """
+    """Coalesces checkbox-spacing refreshes on the wx event queue."""
     if sizer is None:
         pending_sizers = list(_CHECKBOX_SPACING_SIZERS.values())
     else:
@@ -538,9 +547,10 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
             )
             _refresh_checkbox_spacing(target)
 
-            # The scroll area is updated once after all checkbox groups have been rearranged.
-            # This lets cards shrink without recalculating the entire scroll layout for every
-            # group.
+            # One deferred viewport synchronization runs after the complete
+            # batch of checkbox sizers has updated. This lets cards shrink to
+            # their visible content without issuing one full scroll-layout pass
+            # for every checkbox group.
             if not _CHECKBOX_SPACING_REFRESH_PENDING:
                 try:
                     containing_window = target.GetContainingWindow()
@@ -562,8 +572,9 @@ def _tighten_gap_before_checkbox(sizer):
     """Inserts and maintains the upper-gap marker for the next checkbox row."""
     _register_checkbox_spacing_sizer(sizer)
 
-    # A marker is placed just before each checkbox. Its height is calculated after the rest of
-    # the card is built.
+    # The marker is inserted immediately before the checkbox by every existing
+    # call site. Its height is calculated after the checkbox and the rest of the
+    # card have been added to the sizer.
     try:
         sizer.AddSpacer(0)
     except Exception:
@@ -600,7 +611,7 @@ def _set_checkbox_group_bottom_spacing_visible(item, visible):
 
 
 def _invalidate_layout_best_size_chain(window):
-    """Clears saved size calculations for the control and its parents when visibility changes."""
+    """Invalidates cached best sizes after a dynamic visibility change."""
     current = window
     for _depth in range(12):
         if current is None:
@@ -616,11 +627,11 @@ def _invalidate_layout_best_size_chain(window):
 
 
 def _set_window_sizer_item_visible(window, visible):
-    """Shows or hides a window through its layout item.
+    """Shows or hides a window through its complete sizer item.
 
-    Calling window.Show alone can leave the item's border in the minimum size. Changing the
-    whole item hides the window and its border, avoiding unwanted gaps at the bottom of a
-    card.
+    Calling ``window.Show`` alone can leave the sizer item's border in the
+    calculated minimum size. Toggling the item itself collapses both the window
+    and that border, which is required for exact card-bottom spacing.
     """
     if window is None:
         return
@@ -729,9 +740,11 @@ STORAGE_ICON_ITEM_IDS = {
 }
 
 STORAGE_ICON_FALLBACK_SPECS = {
-    # Chests and shulker boxes have special Minecraft item models. Barrels use a cube model
-    # with separate top and side textures. These local resources give the icons their familiar
-    # inventory appearance without downloads.
+    # Chest and shulker-box items use Minecraft's special entity-backed
+    # renderers instead of ordinary block-model parents. Barrel uses a normal
+    # cube-bottom-top model, but needs its real top texture rather than applying
+    # the side texture to every face. These local-cache specifications preserve
+    # the recognizable inventory appearance without online assets.
     "Chest": ("chest_entity", "minecraft:entity/chest/normal"),
     "Barrel": ("barrel_block", "minecraft:block/barrel_side"),
     "Shulker Box": ("shulker_entity", "minecraft:entity/shulker/shulker"),
@@ -835,7 +848,7 @@ def _storage_icon_choice_key(choice):
 
 
 def _mark_custom_ui_owned(window, semantic_name=None):
-    """Marks a wx window as having its own theme so Dark Mode UI leaves it and its children alone."""
+    """Marks a wx window as self-themed so Dark Mode UI skips its subtree."""
     try:
         setattr(window, CUSTOM_UI_THEME_OWNED_ATTR, True)
     except Exception:
@@ -871,9 +884,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Scales a logical size for the display and returns a whole number. Older wxPython versions
-    can use the original size if scaling is unavailable.
-    """
+    """Returns a DPI-scaled integer while supporting older wxPython builds."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -893,7 +904,7 @@ def _parent_background(window):
 
 
 def _graphics_text_size(graphics_context, text):
-    """Reads text width and height from wx's two supported measurement formats."""
+    """Returns width and height from either 2-value or 4-value wx extents."""
     try:
         extent = graphics_context.GetTextExtent(str(text))
         return float(extent[0]), float(extent[1])
@@ -902,7 +913,7 @@ def _graphics_text_size(graphics_context, text):
 
 
 def _emit_command_event(window, event_binder):
-    """Sends the normal wx command event when a custom control is used."""
+    """Emits a standard wx command event from a custom control."""
     try:
         event = wx.CommandEvent(event_binder.typeId, window.GetId())
         event.SetEventObject(window)
@@ -912,7 +923,7 @@ def _emit_command_event(window, event_binder):
 
 
 def _make_text(parent, label, point_size=None, bold=False, muted=False):
-    """Creates a text label whose colors are managed by the plugin."""
+    """Creates a theme-owned text label with optional size and emphasis."""
     control = wx.StaticText(parent, label=label)
     _mark_custom_ui_owned(control)
     try:
@@ -965,11 +976,11 @@ def _wrap_static_text_lines(device_context, text, maximum_width):
 
 
 def _refresh_wrapped_text_layout(control_reference):
-    """Recalculates the layout and updates its scroll area.
+    """Relayouts changed content and synchronizes its containing viewport.
 
-    When controls or gaps are hidden, wxPython can still remember their previous minimum size.
-    Clearing those saved sizes up through the parent windows prevents cards from keeping empty
-    space.
+    Dynamic visibility and spacer changes can leave wxPython's cached best size
+    larger than the currently visible controls. Invalidating the complete parent
+    chain before recalculating prevents rounded cards from retaining blank space.
     """
     try:
         control = control_reference()
@@ -1029,10 +1040,11 @@ def _make_wrapped_text(
     bold=False,
     muted=False,
 ):
-    """Creates descriptive text that wraps to the available width.
+    """Creates responsive descriptive text with a tightly measured height.
 
-    The label wraps once wx assigns a usable width. Its height changes only when the layout
-    changes, and multiple parent layout requests are combined to avoid unnecessary updates.
+    The label reflows only after wx assigns a meaningful width. Height changes
+    are applied once per distinct layout, and parent relayout requests are
+    coalesced so a group of cards cannot flood the wx event queue.
     """
     container = wx.Panel(
         parent,
@@ -1108,7 +1120,6 @@ def _make_wrapped_text(
             perform_parent_layout()
 
     def apply_wrap(width=None):
-        """Wraps text once a usable width is available and updates the parent layout only when needed."""
         wrapped_container = container_reference()
         wrapped_control = text_reference()
         if wrapped_container is None or wrapped_control is None:
@@ -1123,8 +1134,10 @@ def _make_wrapped_text(
         except Exception:
             client_width = 0
 
-        # EVT_SIZE wraps the text when the control receives its width. Repeated CallAfter
-        # retries before then could keep the interface too busy to finish opening.
+        # EVT_SIZE performs the wrap when the control has not received a
+        # usable width.
+        # Avoids rescheduling here, because repeated CallAfter retries can starve
+        # the UI thread while a large settings window is being constructed.
         if client_width <= _dip(wrapped_container, 40):
             return
 
@@ -1163,8 +1176,8 @@ def _make_wrapped_text(
         if layout_state["signature"] == layout_signature:
             return
 
-        # The current text and size are recorded before SetMinSize or Layout can trigger
-        # another size event.
+        # The signature is recorded before sizes change. SetMinSize and Layout may
+        # synchronously produce another size event on some wxPython builds.
         layout_state["signature"] = layout_signature
 
         try:
@@ -1229,15 +1242,15 @@ def _make_wrapped_text(
     container.SetMinSize((1, initial_height))
     container.Bind(wx.EVT_SIZE, on_size)
 
-    # Stores the text and its update function so changing descriptions can wrap to the
-    # available width.
+    # Stores the live text state and callback so dynamic descriptions can update
+    # without falling back to fixed-width wx.StaticText.Wrap calls.
     container._responsive_text_state = text_state
     container._responsive_text_control = text_control
     container._responsive_layout_state = layout_state
     container._responsive_wrap_callback = apply_wrap
 
-    # A delayed update handles controls that already have a usable width. Otherwise, EVT_SIZE
-    # wraps them when their width becomes available.
+    # One deferred pass handles controls that already have a usable width.
+    # Otherwise, the later EVT_SIZE event performs the wrap.
     try:
         wx.CallAfter(apply_wrap)
     except Exception:
@@ -1261,12 +1274,13 @@ class AmuletStorageIconCache:
     BASE_ICON_SIZE = 64
 
     def __init__(self):
-        """Sets up resource lookup and limited image caches, loading artwork only when needed."""
+        """Initializes lazy resource discovery and bounded bitmap caches."""
         self._loaded = False
         self._resource_roots = []
         self._base_icons = {}
-        # Keeps the original texture for the small icon shown in the closed selector. Scaling
-        # from the source avoids losing thin outlines through repeated resizing.
+        # Keeps the resolved source texture for compact selected-item icons.
+        # Rendering those icons directly from the original pixels avoids the
+        # double-resampling that can damage one-pixel outlines on thin sprites.
         self._icon_sources = {}
         self._bitmap_cache = {}
         self._compact_bitmap_cache = {}
@@ -1283,7 +1297,7 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _cache_root(cls):
-        """Returns the folder where Amulet has unpacked its local resource packs."""
+        """Returns Amulet's materialized resource-pack cache root."""
         return (
             cls._local_app_data_root()
             / "AmuletTeam"
@@ -1299,7 +1313,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _texture_suffix(texture_reference):
-        """Converts a namespaced texture identifier to the matching end of its cache path."""
+        """Converts a namespaced texture reference to its cache-path suffix."""
         reference = str(texture_reference or "").strip()
         if not reference:
             return ""
@@ -1310,7 +1324,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _safe_json(path, size_limit):
-        """Reads a JSON file within the allowed size limit, or returns None if it is unavailable."""
+        """Reads a bounded JSON file, returning None for unavailable data."""
         try:
             path = Path(path)
             if not path.is_file() or path.stat().st_size > int(size_limit):
@@ -1321,7 +1335,7 @@ class AmuletStorageIconCache:
             return None
 
     def _discover_resource_roots(self):
-        """Finds the Minecraft Java Edition resource folders in Amulet's local cache in lookup order."""
+        """Discovers ordered Minecraft Java resource roots in Amulet's local cache."""
         java_root = self._cache_root() / "java"
         roots = []
         try:
@@ -1329,8 +1343,8 @@ class AmuletStorageIconCache:
         except Exception:
             children = []
 
-        # Custom resource folders are checked first so Amulet's unpacked model / texture
-        # overrides can take priority.
+        # Non-vanilla folders are considered first so a model / texture override
+        # can be used when Amulet has materialized it as a complete resource root.
         children.sort(
             key=lambda child: (
                 child.name.lower() == "vanilla",
@@ -1350,7 +1364,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _safe_mtime(path):
-        """Returns a file's modification time for sorting, without failing if the file cannot be read."""
+        """Returns a sortable modification time without propagating I / O errors."""
         try:
             return float(Path(path).stat().st_mtime)
         except Exception:
@@ -1372,7 +1386,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _model_relative_path(model_reference):
-        """Converts a Minecraft model identifier, including its namespace, to a relative JSON file path."""
+        """Converts a namespaced model reference to a relative JSON path."""
         reference = str(model_reference or "").strip()
         if not reference:
             return None
@@ -1382,7 +1396,7 @@ class AmuletStorageIconCache:
         return Path("models") / f"{reference}.json"
 
     def _resolve_model_spec(self, item_id):
-        """Finds the textures and drawing method for a flat or cube item model."""
+        """Resolves one item model to a supported generated or cube render specification."""
         item_path = self._find_resource_file(Path("items") / f"{item_id}.json")
         item_data = self._safe_json(item_path, self.MODEL_JSON_LIMIT) if item_path else None
         if not isinstance(item_data, dict):
@@ -1410,8 +1424,8 @@ class AmuletStorageIconCache:
             model_path = self._find_resource_file(relative) if relative else None
             model_data = self._safe_json(model_path, self.MODEL_JSON_LIMIT) if model_path else None
             if not isinstance(model_data, dict):
-                # Built-in model parents such as item/generated and cube_all normally have no
-                # separate JSON file in Amulet's unpacked resources.
+                # Built-in abstract parents such as item/generated and cube_all
+                # normally have no physical JSON file in the materialized cache.
                 chain.append({"parent": current, "textures": {}})
                 break
             chain.append(model_data)
@@ -1462,12 +1476,13 @@ class AmuletStorageIconCache:
         return render_kind, texture_value
 
     def _model_specs(self):
-        """Builds drawing instructions for every storage choice."""
+        """Builds render specifications for every configured storage choice."""
         specs = {}
         special_kinds = {"chest_entity", "barrel_block", "shulker_entity"}
         for choice, item_id in STORAGE_ICON_ITEM_IDS.items():
-            # Uses the special local renderer for chests, shulker boxes and the barrel's
-            # distinct top / side textures. Ordinary models use the general renderer.
+            # Prefers the explicit local-cache renderer for special entity items
+            # and for the barrel's separate top / side textures. Generic model
+            # resolution remains available for any additional ordinary choices.
             special_spec = STORAGE_ICON_FALLBACK_SPECS.get(choice)
             if special_spec is not None and special_spec[0] in special_kinds:
                 specs[choice] = special_spec
@@ -1480,7 +1495,7 @@ class AmuletStorageIconCache:
         return specs
 
     def _select_atlas(self, specs):
-        """Chooses the cached combined texture image that contains the most required textures."""
+        """Selects the cached atlas that covers the greatest number of required textures."""
         atlas_root = self._cache_root() / "atlas"
         try:
             json_files = list(atlas_root.glob("*.json"))
@@ -1533,7 +1548,7 @@ class AmuletStorageIconCache:
         return json_path, png_path, mapping
 
     def _atlas_texture(self, atlas_image, atlas_mapping, texture_reference):
-        """Reads one texture's region from Amulet's combined texture image."""
+        """Extracts one texture region from an Amulet atlas mapping."""
         suffix = self._texture_suffix(texture_reference)
         if not suffix:
             return None
@@ -1545,8 +1560,9 @@ class AmuletStorageIconCache:
         if not matches:
             return None
 
-        # Keeps JSON entry order and uses the last match. This approximates the override order
-        # used to build the texture atlas (a combined image containing many textures).
+        # Preserves JSON order and prefers the last matching entry. This is a
+        # best-effort approximation of the override order used while Amulet
+        # assembled the atlas, while vanilla-only atlases remain unambiguous.
         _path, uv = matches[-1]
         if not isinstance(uv, (list, tuple)) or len(uv) != 4:
             return None
@@ -1586,9 +1602,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Returns the Pillow scaling filter that keeps pixel-art edges sharp, supporting older
-        and newer Pillow versions.
-        """
+        """Returns Pillow's nearest-neighbor filter across supported versions."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -1596,7 +1610,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _smooth_filter():
-        """Returns the image filter used to shrink rendered models while smoothing their edges."""
+        """Returns a high-quality filter for reducing rendered 3D geometry."""
         try:
             return Image.Resampling.LANCZOS
         except Exception:
@@ -1632,7 +1646,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _shade_pixel(pixel, factor):
-        """Adjusts brightness while keeping each pixel's original transparency."""
+        """Applies one brightness multiplier while preserving source alpha."""
         red, green, blue, alpha = pixel
         return (
             max(0, min(255, int(round(red * factor)))),
@@ -1654,11 +1668,12 @@ class AmuletStorageIconCache:
         face_scale=1.0,
         side_height_scale=1.0,
     ):
-        """Draws a smooth angled model from three source textures."""
+        """Renders one anti-aliased isometric prism from three source faces."""
         render_size = cls.BASE_ICON_SIZE * 4
         geometry_scale = render_size / 128.0
-        # Keeps each texture face at its original size. Chest and shulker faces are not all
-        # square, and stretching them to 16 x 16 would distort lids, seams and latches.
+        # Keeps each source face at its native pixel dimensions. Chest and
+        # shulker entity faces are not all square, and forcing them to 16 x 16
+        # distorts lids, seams, latches, and overlapping shell geometry.
         top_texture = cls._first_animation_frame(top_texture)
         left_texture = cls._first_animation_frame(left_texture)
         right_texture = cls._first_animation_frame(right_texture)
@@ -1737,10 +1752,12 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_chest_icon(cls, texture):
-        """Draws a closed chest from its local entity texture sheet.
+        """Renders a familiar closed-chest item from the local entity sheet.
 
-        The sheet contains both inside and outside faces. The visible lid, front and latch are
-        selected so the closed chest does not show the underside or back-face details.
+        The chest sheet contains both inward-facing and outward-facing cuboid
+        faces. Use the exterior lid face, the clean lock-facing front, and the
+        matching latch face so the closed chest does not show the recessed lid
+        underside or the rear-face UV notch.
         """
         texture = texture.convert("RGBA")
         if texture.width < 56 or texture.height < 43:
@@ -1753,7 +1770,8 @@ class AmuletStorageIconCache:
         lid_west = texture.crop((0, 14, 14, 19))
         lid_front = texture.crop((14, 14, 28, 19))
 
-        # The clean front face is used instead of the rear face, which contains a dark notch.
+        # Base cuboid: use the clean front face rather than the opposite face,
+        # whose central dark notch belongs to the rear-facing UV arrangement.
         base_west = texture.crop((0, 33, 14, 43))
         base_front = texture.crop((14, 33, 28, 43))
 
@@ -1795,10 +1813,13 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_shulker_icon(cls, texture):
-        """Draws a closed shulker box from its entity texture sheet.
+        """Renders a closed shulker box from its entity texture sheet.
 
-        The 12-pixel lid overlaps four pixels of the eight-pixel base. The base is drawn
-        behind the partly transparent lid so the recessed seam looks like the Minecraft model.
+        The lid is 12 pixels high and overlaps the upper four pixels of the
+        eight-pixel base. The transparent lower lid pixels are intentional, so
+        the base must be composed behind the lid before projection. This
+        reproduces the recessed shell seam instead of painting the particle
+        texture onto a generic cube.
         """
         texture = texture.convert("RGBA")
         if texture.width < 64 or texture.height < 52:
@@ -1830,7 +1851,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _content_bbox(image):
-        """Finds the edges of visible artwork using the icon's transparency."""
+        """Returns the visible alpha bounds for one rendered icon."""
         try:
             return image.convert("RGBA").getchannel("A").getbbox()
         except Exception:
@@ -1871,10 +1892,11 @@ class AmuletStorageIconCache:
 
     @classmethod
     def _render_compact_icon(cls, source, render_kind, size):
-        """Draws the small selector icon using the original artwork.
+        """Renders a compact selector icon directly from original artwork.
 
-        Flat items are enlarged by whole-number steps to keep each source pixel complete. Cube
-        icons use the rendered model and are fitted normally.
+        Flat item sprites use a whole-number nearest-neighbor scale so every
+        source pixel, including one-pixel colored outlines, remains complete.
+        Cube items reuse the already rendered model icon and fit it normally.
         """
         try:
             size = max(12, int(size))
@@ -1918,7 +1940,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _pil_to_bitmap(image):
-        """Converts a Pillow RGBA image to a wx bitmap while keeping transparency."""
+        """Converts a Pillow RGBA image to a wx bitmap with alpha intact."""
         image = image.convert("RGBA")
         width, height = image.size
         raw = image.tobytes()
@@ -1942,9 +1964,9 @@ class AmuletStorageIconCache:
         self._discover_resource_roots()
         specs = self._model_specs()
 
-        # Small Java Edition texture files avoid loading a complete 4096-pixel texture atlas
-        # at startup. The combined atlas is still used when a texture is unavailable as a
-        # separate file.
+        # Direct Java textures are tiny and avoid decoding a complete 4096-pixel
+        # atlas during normal startup. The atlas remains the fallback for packs
+        # whose resolved texture exists only in Amulet's packed cache.
         unresolved = {}
         three_dimensional_kinds = {
             "cube_all",
@@ -2182,8 +2204,9 @@ class RoundedPanel(wx.Panel):
         self._fill = background or BLOCKS_TO_STORAGE_THEME["surface"]
         self._border = border or BLOCKS_TO_STORAGE_THEME["border_soft"]
         self._radius = radius
-        # Dropdowns and tooltips supply a clear color. Their visible edges are drawn pixel by
-        # pixel rather than blended with the wrong background.
+        # Dropdown and tooltip windows pass an explicit clear colour here.
+        # Their scanline painter assigns every visible edge pixel directly
+        # instead of anti-aliasing against an unintended backing surface.
         self._clear_background = clear_background
         self.SetBackgroundColour(self._fill)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
@@ -2202,9 +2225,9 @@ class RoundedPanel(wx.Panel):
 
         radius = max(1, _dip(self, self._radius))
         if self._clear_background is not None:
-            # The portable tooltip uses the same rounded shape for clipping and drawing. Each
-            # visible pixel receives the border or fill color without partly transparent
-            # edges.
+            # Portable tooltip cards use the same integer scanline mask for their
+            # window shape and painted surface. Every visible pixel is assigned
+            # the themed border or fill color without translucent edge pixels.
             width = int(size.width)
             height = int(size.height)
 
@@ -2252,8 +2275,8 @@ class RoundedPanel(wx.Panel):
                     )
             return
 
-        # Cards inside the window use smoothed borders that blend with the background beneath
-        # them.
+        # In-window cards use an anti-aliased stroked border so they blend
+        # naturally with the parent surface.
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return
@@ -2294,13 +2317,17 @@ class ModernButton(wx.Control):
         self._primary = bool(primary)
         self._hovered = False
         self._pressed = False
-        # The busy state changes button colors and blocks clicks without disabling the
-        # underlying wx control. Blocks to Storage can then restore its button after Amulet
-        # finishes processing.
+        # Busy is a visual and interaction state that deliberately does not
+        # disable the native wx control. Some Amulet operation cleanup paths
+        # can reapply a disabled wx state after a worker finishes, leaving a
+        # custom primary button permanently painted as disabled. Keeping busy
+        # separate makes the final accent state fully owned by this control.
         self._busy = False
-        # The custom button manages whether it can be used. Amulet may disable the event
-        # source while an operation runs; keeping the native wx window enabled allows the
-        # button to restore its own appearance and input state afterward.
+        # Availability is owned by the custom control instead of wx's native
+        # enabled flag. Amulet may temporarily disable the event source around
+        # canvas.run_operation and reapply that state after the worker returns.
+        # Keeping the native window enabled lets the custom button reliably
+        # restore its own visual and interaction state afterward.
         self._available = True
         self._protect_from_external_disable = False
         self._compact = bool(compact)
@@ -2343,7 +2370,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def SetAvailable(self, available=True):
-        """Sets whether the custom button accepts input while keeping its underlying wx window enabled."""
+        """Sets the button's logical enabled state while keeping wx enabled."""
         self._available = bool(available)
         if not self._available:
             self._pressed = False
@@ -2376,7 +2403,7 @@ class ModernButton(wx.Control):
         return self.SetAvailable(enable)
 
     def SetBusy(self, busy=True):
-        """Sets the button's busy appearance and input state without disabling the wx control."""
+        """Sets a non-native busy state without disabling the wx control."""
         self._busy = bool(busy)
         if not self._busy:
             self._pressed = False
@@ -2788,10 +2815,11 @@ class ModernSlider(wx.Control):
 
 
 class ModernScrollViewport(wx.Panel):
-    """Provides the scroll area used by Blocks to Storage.
+    """Manual clipped viewport for custom Blocks to Storage scrolling areas.
 
-    The content panel moves vertically inside a fixed viewing area, avoiding mismatched scroll
-    ranges and drawing problems with native wx scrolling.
+    It owns one content panel and scrolls by moving that panel vertically inside
+    a clipped parent. This avoids native wx virtual-range and repaint mismatches
+    in the main settings panel, popup lists, and plugin-management dialogs.
     """
 
     def __init__(self, parent, background=None):
@@ -2828,7 +2856,7 @@ class ModernScrollViewport(wx.Panel):
         self._modern_sync_layout()
 
     def _modern_sync_layout(self):
-        """Recalculates the content layout and keeps the scroll position within its limits."""
+        """Lays out the complete content panel and clamps the current offset."""
         try:
             client = self.GetClientSize()
             width = max(1, int(client.width))
@@ -2841,8 +2869,8 @@ class ModernScrollViewport(wx.Panel):
             content_height = viewport_height
         else:
             try:
-                # Expanding controls receive their final width before the minimum content
-                # height is calculated.
+                # Expanding controls receive their final width before the minimum
+                # total height is calculated.
                 current_height = max(1, int(self._content.GetSize().height))
                 self._content.SetSize((width, current_height))
                 self._content.Layout()
@@ -2886,8 +2914,8 @@ class ModernScrollViewport(wx.Panel):
             return
         self._offset = offset
         try:
-            # Moving the content panel directly is faster than redrawing the entire scroll
-            # area for every small drag movement.
+            # Moving the child window is handled natively and is much cheaper
+            # than repainting the complete clipped viewport for every drag tick.
             self._content.SetPosition((0, -int(round(offset))))
         except Exception:
             return
@@ -2898,7 +2926,7 @@ class ModernScrollViewport(wx.Panel):
                 pass
 
     def ScrollChildIntoView(self, child, margin=4):
-        """Scrolls just enough to show a control inside the content panel."""
+        """Moves just enough to reveal one descendant of the content panel."""
         if child is None:
             return
         try:
@@ -2931,10 +2959,11 @@ class ModernScrollViewport(wx.Panel):
 
 
 class ModernScrollBar(wx.Control):
-    """Draws the vertical scrollbar for ModernScrollViewport.
+    """Self-painted vertical scrollbar for :class:`ModernScrollViewport`.
 
-    The viewport moves the content, while this control draws the track and draggable thumb,
-    handles wheel input and avoids unnecessary full-content repaints during dragging.
+    The viewport owns the content position. This control supplies the visible
+    track and thumb, routes wheel input from descendants and keeps rapid thumb
+    dragging responsive without repeatedly repainting the complete content tree.
     """
 
     def __init__(self, parent, target, on_scrolled=None):
@@ -2981,7 +3010,7 @@ class ModernScrollBar(wx.Control):
             return None
 
     def _bind_wheel_tree(self, root):
-        """Handles mouse wheel input from the viewport and its child controls."""
+        """Routes wheel input from the viewport and all current descendants."""
         pending = [root]
         seen = set()
         while pending:
@@ -3061,7 +3090,7 @@ class ModernScrollBar(wx.Control):
             pass
 
     def sync(self):
-        """Updates the content layout, mouse wheel handling and scrollbar thumb size."""
+        """Synchronizes content layout, wheel routing and thumb geometry."""
         target = self._target()
         if target is None:
             return
@@ -3157,8 +3186,8 @@ class ModernScrollBar(wx.Control):
         except Exception:
             pass
         try:
-            # Windows can combine rapid pointer events. Reading the pointer at regular
-            # intervals keeps the scrollbar responsive during fast dragging.
+            # Windows may combine rapid motion events. Polling the pointer at a
+            # stable cadence keeps the thumb responsive during fast dragging.
             self._drag_timer.Start(8)
         except Exception:
             pass
@@ -3425,8 +3454,9 @@ class ModernIconChoiceOption(ModernChoiceOption):
                 + _dip(self, self._icon_y_offset)
             )
 
-            # All storage choices use the same seven-pixel downward icon offset, with a small
-            # margin at the bottom.
+            # Every storage choice is a full block. Apply the same seven-pixel
+            # downward shift to chests, barrels, the undyed shulker box, and
+            # every dyed shulker box while retaining a small lower margin.
             maximum_icon_y = max(
                 0.0,
                 float(
@@ -3497,11 +3527,11 @@ class ModernIconChoiceOption(ModernChoiceOption):
 
 
 class ModernChoicePopup(wx.Frame):
-    """Displays a dark dropdown that can remain open without blocking the rest of the interface.
+    """Dark, modeless dropdown window with transparent rounded corners.
 
-    It uses ordinary wx controls and supports keyboard focus, outside clicks and Escape.
-    Windows hides rounded corner pixels using a transparent color key; other platforms use a
-    matching window shape.
+    The borderless frame retains ordinary wx child controls, keyboard focus,
+    outside-click dismissal and Escape handling. Windows uses a layered colour
+    key for the reserved corner pixels; other platforms use a matching region.
     """
 
     def __init__(self, owner):
@@ -3544,12 +3574,13 @@ class ModernChoicePopup(wx.Frame):
             clear_background=self._transparent_corner_colour,
         )
         self._shell = shell
-        # The popup reports its normal background color to child controls. Reporting the
-        # transparent corner color instead could make empty space around the controls
-        # disappear too.
+        # Keeps the shell's reported background on the normal popup surface.
+        # Custom-painted children clear against their parent's background, so
+        # assigning the transparent corner key here would also make the empty
+        # space around controls such as the scrollbar transparent.
         shell_sizer = wx.BoxSizer(wx.VERTICAL)
-        # The shared scroll area keeps every option reachable without relying on a
-        # platform-specific scrollbar or virtual layout.
+        # Uses the shared clipped viewport so every option remains reachable
+        # without relying on a platform-owned scrollbar or virtual layout.
         self._scroll = ModernScrollViewport(
             shell,
             background=BLOCKS_TO_STORAGE_THEME["surface"],
@@ -3586,10 +3617,12 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Makes the dropdown's reserved corner color transparent on Windows.
+        """Makes the reserved popup-corner colour transparent on Windows.
 
-        This keeps the normal interactive child controls while hiding the square corners,
-        without blending rounded edges against a temporary white background.
+        A colour-keyed layered frame keeps the dropdown's ordinary interactive
+        child controls while removing the rectangular top-level window corners.
+        Unlike a shaped native region, this does not composite rounded edge
+        pixels against a temporary white backing surface.
         """
         if os.name != "nt":
             return False
@@ -3691,7 +3724,7 @@ class ModernChoicePopup(wx.Frame):
             return False
 
     def _refresh_rounded_window_boundary(self):
-        """Updates the popup's rounded shape using the method supported by the platform."""
+        """Refreshes the platform-appropriate rounded popup boundary."""
         if os.name == "nt":
             self._windows_corner_transparency = (
                 self._configure_windows_corner_transparency()
@@ -3699,8 +3732,8 @@ class ModernChoicePopup(wx.Frame):
             if self._windows_corner_transparency:
                 return True
 
-        # Linux, macOS and Windows without color-key support use the same pixel-based window
-        # shape as the portable tooltip.
+        # Linux, macOS and a failed Windows colour-key setup use the same
+        # one-bit scanline region as the portable tooltip fallback.
         return _apply_rounded_window_shape(
             self,
             self._popup_radius,
@@ -3848,8 +3881,8 @@ class ModernChoicePopup(wx.Frame):
         width = min(width, max(_dip(owner, 260), work_area.width))
         height = min(max(minimum_height, wanted_height), maximum_height)
 
-        # The popup is centered over the selector, opened below when possible or above when
-        # necessary, and kept inside the usable monitor area.
+        # The popup is centered on its field and opens below it when space
+        # allows, or above it otherwise. It stays within the usable screen area.
         x = owner_rect.x + int(round((owner_rect.width - width) / 2.0))
         y = owner_rect.bottom + _dip(owner, 4)
         if y + height > work_area.bottom:
@@ -3887,7 +3920,7 @@ class ModernChoicePopup(wx.Frame):
                 pass
 
     def Dismiss(self, notify_owner=True):
-        """Hides the dropdown once and updates the choice field's open state."""
+        """Hides the dropdown once and synchronizes the owning field."""
         if self._closing:
             return
         self._closing = True
@@ -3923,8 +3956,8 @@ class ModernChoicePopup(wx.Frame):
         except Exception:
             pass
         if not active and self.IsShown():
-            # Hiding is delayed until wx finishes handling the focus change. This avoids
-            # closing a window during the event that caused it to lose focus.
+            # The popup closes after wx finishes delivering the activation event.
+            # This avoids changing the window while that event is still being handled.
             try:
                 wx.CallAfter(self.Dismiss)
             except Exception:
@@ -3950,7 +3983,7 @@ class ModernChoicePopup(wx.Frame):
         event.Skip()
 
     def destroy_safely(self):
-        """Destroys the reusable popup without sending events to an owner that is being deleted."""
+        """Destroys the reusable frame without notifying an owner being deleted."""
         try:
             self.Dismiss(notify_owner=False)
         except Exception:
@@ -3963,7 +3996,7 @@ class ModernChoicePopup(wx.Frame):
 
 
 class ModernChoice(wx.Panel):
-    """Creates a rounded choice field with a dark dropdown that can be opened or closed."""
+    """Rounded composite choice field with a dark toggleable popup."""
 
     def __init__(
         self,
@@ -4012,7 +4045,7 @@ class ModernChoice(wx.Panel):
         self.SetForegroundColour(BLOCKS_TO_STORAGE_THEME["text"])
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
-        # Keeps the closed field compact while leaving enough room to click it comfortably.
+        # Keeps the closed field compact while retaining comfortable hit space.
         self.SetMinSize((-1, _dip(self, 42)))
 
         initial_label = (
@@ -4402,8 +4435,9 @@ class ModernChoice(wx.Panel):
         if popup is not self._popup:
             return
         self._popup_open = False
-        # A dropdown can lose focus before the click reaches the choice field beneath it. The
-        # same click is ignored so the popup does not reopen immediately.
+        # A top-level dropdown can deactivate before the click is delivered to
+        # the underlying field. Suppress that same click from immediately
+        # reopening the popup.
         self._suppress_popup_until = perf_counter() + 0.20
         self._pressed = False
         self._apply_visual_state()
@@ -4737,7 +4771,7 @@ class DarkActionPickerDialog(wx.Dialog):
             self._sync_scroll_area()
 
     def _sync_scroll_area(self):
-        """Updates the action list's height and scrollbar thumb."""
+        """Synchronizes the action-list content height and custom thumb."""
         try:
             self._scroll._modern_sync_layout()
         except Exception:
@@ -4836,8 +4870,9 @@ class ModernTextField(RoundedPanel):
             wx.EXPAND | wx.LEFT | wx.RIGHT,
             _dip(self, 4),
         )
-        # A small gap keeps the native text editor away from the rounded bottom border.
-        # Otherwise, wx.CLIP_CHILDREN can let the editor cover the border.
+        # Leaves the native editor clear of the painted lower border. Without
+        # this small gap, wx.CLIP_CHILDREN lets the child cover the center of
+        # the rounded outline even though the outer field itself is tall enough.
         sizer.AddSpacer(_dip(self, 2) + vertical_offset)
         self.SetSizer(sizer)
         self._text.Bind(wx.EVT_SET_FOCUS, self._on_focus_change)
@@ -4874,10 +4909,10 @@ class ModernTextField(RoundedPanel):
 # ---------------------------
 
 def _apply_rounded_window_shape(window, radius=10):
-    """Clips a popup or tooltip to the shared rounded shape.
+    """Clips a portable top-level window to the shared rounded scanline mask.
 
-    Linux and macOS dropdowns use this shape. Tooltips also use it when the Windows
-    transparent renderer is unavailable.
+    Dropdown popups use this on Linux and macOS, while tooltips use it whenever
+    their Windows per-pixel-alpha renderer is unavailable.
     """
     try:
         size = window.GetClientSize()
@@ -4924,11 +4959,13 @@ def _apply_rounded_window_shape(window, radius=10):
 
 
 def _apply_rounded_child_shape(window, radius=10):
-    """Clips an expandable child panel to keep it from covering the card's rounded corners.
+    """Clips a child panel so its opaque background cannot square off a card.
 
-    Ordinary cards are drawn inside an opaque window. Expandable content has its own child
-    window, which could cover the parent's smoothed corners. Windows uses a native rounded
-    window region; other platforms use wx.Region.
+    RoundedPanel controls normally rely on painting alone because they live
+    inside an already opaque interface. Collapsible content is different: its
+    child window can cover the anti-aliased corners painted by the parent card.
+    Windows therefore receives a native rounded window region, while other
+    platforms use the shared wx.Region fallback.
     """
     try:
         size = window.GetClientSize()
@@ -5000,7 +5037,7 @@ def _apply_rounded_child_shape(window, radius=10):
                 True,
             )
             if result:
-                # Windows owns the region after SetWindowRgn succeeds.
+                # SetWindowRgn owns the region after a successful call.
                 region_handle = None
                 return True
         except Exception:
@@ -5133,7 +5170,7 @@ class _PortableAnchoredConsoleHint(wx.Frame):
 
 
 class _PortableCursorControlHint(wx.Frame):
-    """Portable shaped tooltip displayed near the mouse pointer."""
+    """Portable shaped tooltip displayed near the current pointer."""
 
     def __init__(self, owner):
         style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
@@ -5205,7 +5242,7 @@ class _PortableCursorControlHint(wx.Frame):
             pass
 
     def show_at_pointer(self, anchor):
-        """Shows beside the mouse pointer without taking keyboard focus."""
+        """Shows beside the current pointer without taking keyboard focus."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
             pointer = wx.GetMousePosition()
@@ -5318,7 +5355,7 @@ else:
 
 
 def _wx_colour_tuple(colour, alpha=255):
-    """Returns the red, green, blue and alpha (opacity) values of a wx color."""
+    """Returns one wx colour as an RGBA tuple."""
     return (
         int(colour.Red()),
         int(colour.Green()),
@@ -5376,7 +5413,7 @@ def _pil_text_width(draw, text, font):
 
 
 def _wrap_pil_tooltip_text(draw, text, font, max_width):
-    """Wraps tooltip text to fit a maximum pixel width."""
+    """Wraps tooltip text to a bounded pixel width."""
     lines = []
     paragraphs = str(text).replace("\r\n", "\n").split("\n")
 
@@ -5400,9 +5437,7 @@ def _wrap_pil_tooltip_text(draw, text, font, max_width):
 
 
 def _premultiplied_bgra_bytes(image):
-    """Converts RGBA image pixels to the BGRA order used by Windows GDI, multiplying color values
-    by their opacity as required by layered windows.
-    """
+    """Returns a Pillow RGBA image as premultiplied BGRA bytes for GDI."""
     rgba = image.convert("RGBA").tobytes()
     output = bytearray(len(rgba))
 
@@ -5420,10 +5455,12 @@ def _premultiplied_bgra_bytes(image):
 
 
 class _WindowsLayeredTooltipFrame(wx.Frame):
-    """Draws a Windows tooltip with smoothly rounded, transparent edges.
+    """Per-pixel-alpha tooltip that bypasses wx shaped-window composition.
 
-    UpdateLayeredWindow displays the entire 32-bit bitmap with each pixel's opacity, so the
-    edges blend with the actual Amulet window rather than a temporary background.
+    The complete bubble is rendered into a transparent 32-bit bitmap and sent
+    directly to UpdateLayeredWindow. Curved edge pixels therefore blend with
+    the real Amulet interface underneath rather than a temporary white wx
+    backing surface.
     """
 
     _SUPERSAMPLE = 4
@@ -5449,9 +5486,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             pass
 
     def _configure_layered_window(self):
-        """Enables the Windows layered-window styles so the tooltip stays transparent, does not
-        take focus and lets clicks pass through it.
-        """
+        """Adds the native layered, no-activate, click-through styles."""
         if os.name != "nt":
             return False
         try:
@@ -5560,7 +5595,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _render_text(self, text):
-        """Draws the tooltip at a larger size and then shrinks it for smooth transparent edges."""
+        """Renders a supersampled transparent tooltip bitmap."""
         if (
             Image is None
             or ImageDraw is None
@@ -5724,7 +5759,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             return False
 
     def _update_layered_window(self, x, y):
-        """Sends the current bitmap to Windows with its per-pixel opacity."""
+        """Uploads the current RGBA bitmap with per-pixel alpha."""
         if (
             not self._layered_ready
             or self._rendered_image is None
@@ -5925,7 +5960,7 @@ class _WindowsLayeredAnchoredConsoleHint(
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        """Shows the Windows console help bubble beside the console it describes."""
+        """Positions and displays the layered console hint beside its anchor."""
         try:
             anchor_origin = anchor.ClientToScreen((0, 0))
             anchor_size = anchor.GetClientSize()
@@ -5974,7 +6009,7 @@ class _WindowsLayeredAnchoredConsoleHint(
 class _WindowsLayeredCursorControlHint(
     _WindowsLayeredTooltipFrame
 ):
-    """Layered control tooltip positioned beside the mouse pointer."""
+    """Layered control tooltip positioned beside the current pointer."""
 
     def __init__(self, owner):
         super().__init__(owner, max_text_width=300)
@@ -5986,7 +6021,7 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        """Shows the Windows control tooltip beside the mouse pointer."""
+        """Positions and displays the layered control hint beside the pointer."""
         try:
             pointer = wx.GetMousePosition()
             width, height = self._rendered_size
@@ -6242,7 +6277,7 @@ class DarkMultiChoiceDialog(wx.Dialog):
 # -------------------------
 
 class BlocksToStorageWindow(wx.Frame):
-    """A single floating window that can be used without blocking Amulet's main frame."""
+    """Single modeless floating window owned by the Amulet top-level frame."""
 
     def __init__(self, owner, host):
         style = wx.DEFAULT_FRAME_STYLE
@@ -6317,8 +6352,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     SETTINGS_SAVE_DELAY_MS = 500
     MAX_SETTINGS_CONFIG_BYTES = 1024 * 1024
 
-    # Dark Mode UI recognizes the console's shared name and preserves its black background and
-    # green text.
+    # Dark Mode UI recognizes this shared semantic name and preserves the
+    # report console's intended black background and green text palette.
     CONSOLE_SEMANTIC_NAME = "AmuletPluginConsole:BlocksToStorage"
     MAX_CONVERSION_CANDIDATES_FILE_BYTES = 1024 * 1024
     MAX_CONVERSION_CANDIDATES = 5000
@@ -6330,15 +6365,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     MAX_AMULET_CONVERSION_AUDIT_OMITTED_IDENTITIES = 5000
     MAX_FOUND_ENTRY_SCAN_IDENTITY_DETAILS = 20
 
-    # The plugin's conversion rules have priority. Only the listed Amulet fallbacks can
-    # resolve generic block names that have no safe result. Recorded candidates do not become
-    # active rules automatically.
+    # Built-in conversion rules take priority. Only the Amulet-assisted fallbacks
+    # explicitly listed here may resolve a generic item identity. Recorded
+    # candidates remain report-only and never become active rules automatically.
     REVIEWED_AMULET_NORMALIZATIONS = {
         "minecraft:plant": "minecraft:short_grass",
     }
 
-    # Candidate recording usually skips generic block families already handled by built-in
-    # state checks. The advanced option can also record successful conversion observations.
+    # Normal candidate recording omits generic families already handled by
+    # built-in rules that read block states. Advanced diagnostics can also record
+    # every resolved observation when more detail is needed.
     BUILT_IN_RESOLVED_CANDIDATE_SOURCES = {
         "minecraft:coral",
         "minecraft:coral_fan",
@@ -6403,11 +6439,21 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:glow_frame",
     }
 
-    # Fast direct chunk scans may return older generic Minecraft Bedrock Edition block names.
-    # These can identify blocks for counting but may not be valid inventory or item-frame
-    # names. The scanner rereads those specific blocks through Amulet to obtain a more precise
-    # name.
+    # Fast direct chunk scan can expose older generic Minecraft Bedrock Edition
+    # Edition block names.
+    # These names are useful for counting but are sometimes not safe as item
+    # names in inventories or item frames, so the scanner falls back to the
+    # safer Amulet translation call only for these specific blocks.
     AMBIGUOUS_FAST_SCAN_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:plant",
         "minecraft:sapling",
         "minecraft:double_plant",
@@ -6528,8 +6574,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:wall_head",
     }
 
-    # Most generic block names are excluded from item-frame labels to avoid invalid displayed
-    # items. This list contains the exceptions that can be used as labels.
+    # These ambiguous scan names are still safe to use as item frame labels.
+    # Most ambiguous names are excluded to avoid invalid items in frames,
+    # but these names correspond to supported frame display items.
     SAFE_AMBIGUOUS_ITEM_FRAME_BLOCKS = {
         "minecraft:frame",
         "minecraft:glow_frame",
@@ -6590,6 +6637,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # exporter can see details such as bed color, upper / lower halves, and
     # special block states before deciding which item to create.
     STATE_SENSITIVE_SCAN_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:bed",
         "minecraft:straw_bed",
         "minecraft:lilac",
@@ -6693,9 +6749,23 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:wall_head",
     }
 
-    # Generic names that should not be written directly to inventories. If Amulet cannot
-    # provide a specific item name, these entries remain unresolved rather than being guessed.
+    # Generic fallback names that should not be written directly as items.
+    # If a safer Amulet lookup still returns one of these names, the block is
+    # skipped instead of risking empty or ghost storage entries. These generic
+    # names remain unmapped unless their exact Minecraft Bedrock Edition item
+    # representation is known.
     GENERIC_UNSAFE_ITEM_BLOCKS = {
+        "minecraft:skull",
+        "minecraft:head",
+        "minecraft:wall_head",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
         "minecraft:slab",
         "minecraft:double_slab",
         "minecraft:wooden_slab",
@@ -6737,6 +6807,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # as inventory or item frame item names. This keeps aliases from creating
     # empty / ghost item entries.
     ITEM_NAME_OVERRIDES = {
+        "minecraft:powder_snow": "minecraft:powder_snow_bucket",
+        "minecraft:nether_portal": "minecraft:portal",
         "minecraft:fire_fly_bush": "minecraft:firefly_bush",
         "minecraft:small_dripleaf": "minecraft:small_dripleaf_block",
         "minecraft:bamboo_sapling": "minecraft:bamboo",
@@ -6825,8 +6897,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         "minecraft:double_stone_slab4": "minecraft:stone_slab4",
     }
 
-    # A candle cake is a placed block, not a normal inventory item. When Include unusual
-    # blocks is off, it becomes one cake and a candle of the matching color.
+    # Candle cakes are placed blocks, not normal inventory items. When unusual
+    # blocks are disabled, export them as the survival-friendly items users can
+    # actually handle: one cake plus the matching candle.
     CANDLE_CAKE_CANDLE_BY_BLOCK = {
         "minecraft:candle_cake": "minecraft:candle",
         "minecraft:white_candle_cake": "minecraft:white_candle",
@@ -7043,6 +7116,127 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # lookup hints only. They never change conversion, item identifiers, damage,
     # NBT, storage contents or item-frame data.
     LEGACY_DISPLAY_NAME_ALIASES = {
+        "chipped_anvil": ("anvil_slightly_damaged",),
+        "damaged_anvil": ("anvil_very_damaged",),
+        "tube_coral": ("coral_blue",),
+        "tube_coral_block": ("coral_block_blue",),
+        "tube_coral_fan": ("coral_fan_blue_fan",),
+        "dead_tube_coral": ("coral_blue_dead",),
+        "dead_tube_coral_block": ("coral_block_blue_dead",),
+        "dead_tube_coral_fan": ("coral_fan_dead_blue_fan",),
+        "brain_coral": ("coral_pink",),
+        "brain_coral_block": ("coral_block_pink",),
+        "brain_coral_fan": ("coral_fan_pink_fan",),
+        "dead_brain_coral": ("coral_pink_dead",),
+        "dead_brain_coral_block": ("coral_block_pink_dead",),
+        "dead_brain_coral_fan": ("coral_fan_dead_pink_fan",),
+        "bubble_coral": ("coral_purple",),
+        "bubble_coral_block": ("coral_block_purple",),
+        "bubble_coral_fan": ("coral_fan_purple_fan",),
+        "dead_bubble_coral": ("coral_purple_dead",),
+        "dead_bubble_coral_block": ("coral_block_purple_dead",),
+        "dead_bubble_coral_fan": ("coral_fan_dead_purple_fan",),
+        "fire_coral": ("coral_red",),
+        "fire_coral_block": ("coral_block_red",),
+        "fire_coral_fan": ("coral_fan_red_fan",),
+        "dead_fire_coral": ("coral_red_dead",),
+        "dead_fire_coral_block": ("coral_block_red_dead",),
+        "dead_fire_coral_fan": ("coral_fan_dead_red_fan",),
+        "horn_coral": ("coral_yellow",),
+        "horn_coral_block": ("coral_block_yellow",),
+        "horn_coral_fan": ("coral_fan_yellow_fan",),
+        "dead_horn_coral": ("coral_yellow_dead",),
+        "dead_horn_coral_block": ("coral_block_yellow_dead",),
+        "dead_horn_coral_fan": ("coral_fan_dead_yellow_fan",),
+        "skeleton_skull": ("skull_skeleton",),
+        "wither_skeleton_skull": ("skull_wither",),
+        "zombie_head": ("skull_zombie",),
+        "player_head": ("skull_char",),
+        "creeper_head": ("skull_creeper",),
+        "dragon_head": ("skull_dragon",),
+        "piglin_head": ("skull_piglin",),
+        "oak_fence": ("fence",),
+        "stone_bricks": ("stonebrick_default",),
+        "mossy_stone_bricks": ("stonebrick_mossy",),
+        "cracked_stone_bricks": ("stonebrick_cracked",),
+        "chiseled_stone_bricks": ("stonebrick_chiseled",),
+        "dark_prismarine": ("prismarine_dark",),
+        "prismarine": ("prismarine_rough",),
+        "chiseled_quartz_block": ("quartz_block_chiseled",),
+        "quartz_pillar": ("quartz_block_lines",),
+        "smooth_quartz": ("quartz_block_smooth",),
+        "powder_snow_bucket": ("bucket_powder_snow",),
+        "chiseled_sandstone": ("sandstone_chiseled",),
+        "cut_sandstone": ("sandstone_cut",),
+        "smooth_sandstone": ("sandstone_smooth",),
+        "chiseled_red_sandstone": ("red_sandstone_chiseled",),
+        "cut_red_sandstone": ("red_sandstone_cut",),
+        "smooth_red_sandstone": ("red_sandstone_smooth",),
+        "oak_log": ("log_oak",),
+        "oak_leaves": ("leaves_oak",),
+        "oak_sapling": ("sapling_oak",),
+        "oak_wood": ("wood_oak",),
+        "stripped_oak_wood": ("wood_stripped_oak",),
+        "spruce_log": ("log_spruce",),
+        "spruce_leaves": ("leaves_spruce",),
+        "spruce_sapling": ("sapling_spruce",),
+        "spruce_wood": ("wood_spruce",),
+        "stripped_spruce_wood": ("wood_stripped_spruce",),
+        "birch_log": ("log_birch",),
+        "birch_leaves": ("leaves_birch",),
+        "birch_sapling": ("sapling_birch",),
+        "birch_wood": ("wood_birch",),
+        "stripped_birch_wood": ("wood_stripped_birch",),
+        "jungle_log": ("log_jungle",),
+        "jungle_leaves": ("leaves_jungle",),
+        "jungle_sapling": ("sapling_jungle",),
+        "jungle_wood": ("wood_jungle",),
+        "stripped_jungle_wood": ("wood_stripped_jungle",),
+        "acacia_log": ("log_acacia",),
+        "acacia_leaves": ("leaves_acacia",),
+        "acacia_sapling": ("sapling_acacia",),
+        "acacia_wood": ("wood_acacia",),
+        "stripped_acacia_wood": ("wood_stripped_acacia",),
+        "dark_oak_log": ("log_big_oak",),
+        "dark_oak_leaves": ("leaves_big_oak",),
+        "dark_oak_sapling": ("sapling_big_oak",),
+        "dark_oak_wood": ("wood_dark_oak",),
+        "stripped_dark_oak_wood": ("wood_stripped_dark_oak",),
+        "polished_granite": ("stone_granite_smooth",),
+        "polished_diorite": ("stone_diorite_smooth",),
+        "polished_andesite": ("stone_andesite_smooth",),
+        "red_sand": ("sand_red",),
+        "light_gray_terracotta": ("stained_hardened_clay_silver",),
+        "dark_oak_planks": ("planks_big_oak",),
+        "azure_bluet": ("red_flower_houstonia",),
+        "blue_orchid": ("red_flower_blue_orchid",),
+        "allium": ("red_flower_allium",),
+        "red_tulip": ("red_flower_tulip_red",),
+        "orange_tulip": ("red_flower_tulip_orange",),
+        "white_tulip": ("red_flower_tulip_white",),
+        "pink_tulip": ("red_flower_tulip_pink",),
+        "lily_of_the_valley": ("red_flower_lily_of_the_valley",),
+        "sunflower": ("double_plant_sunflower",),
+        "lilac": ("double_plant_syringa",),
+        "large_fern": ("double_plant_fern",),
+        "rose_bush": ("double_plant_rose",),
+        "peony": ("double_plant_paeonia",),
+        "normal_stone_slab": ("stone_slab4_stone",),
+        "petrified_oak_slab": ("stone_slab_wood",),
+        "andesite": ("stone_andesite",),
+        "coarse_dirt": ("dirt_coarse",),
+        "cornflower": ("red_flower_cornflower",),
+        "dandelion": ("yellow_flower_dandelion",),
+        "diorite": ("stone_diorite",),
+        "granite": ("stone_granite",),
+        "grass_block": ("grass",),
+        "oxeye_daisy": ("red_flower_oxeye_daisy",),
+        "poppy": ("red_flower_poppy",),
+        "seagrass": ("seagrass_seagrass",),
+        "short_grass": ("tallgrass_grass",),
+        "stone": ("stone_stone",),
+        "sugar_cane": ("reeds",),
+        "tall_grass": ("double_plant_grass",),
         "acacia_slab": ("wooden_slab_acacia",),
         "andesite_slab": ("stone_slab3_andesite",),
         "birch_slab": ("wooden_slab_birch",),
@@ -7109,9 +7303,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         color_index: color_name for color_index, color_name in enumerate(BANNER_COLOR_NAMES_BY_DAMAGE)
     }
 
-    # English display names from Minecraft Bedrock Edition's en_US.lang file. They are used
-    # for ABC sorting and the optional display-name audit, not to change item data or
-    # placement.
+    # Names from the Minecraft Bedrock Edition en_US.lang file are used
+    # only for ABC sorting and the optional display-name audit.
+    # They do not change conversion, item NBT, storage contents or placement.
     BEDROCK_EN_US_DISPLAY_NAMES = {'acacia_button': ('tile.acacia_button.name', 'Acacia Button'),
  'acacia_door': ('item.acacia_door.name', 'Acacia Door'),
  'acacia_fence': ('tile.acaciaFence.name', 'Acacia Fence'),
@@ -9054,10 +9248,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         'yellow_wool_stairs': ('tile.yellow_wool_stairs.name', 'Yellow Wool Stairs'),
     })
 
-    # Sulfur and cinnabar names for blocks, slabs, double slabs, stairs and walls. These
-    # built-in names support ABC sorting and recovery of known block identities without
-    # external language files. Entity buckets and spawn eggs are excluded because the plugin
-    # exports selected world blocks.
+    # Built-in Minecraft Bedrock Edition sulfur and cinnabar names cover
+    # blocks, slabs, double slabs, stairs and walls. They support ABC sorting
+    # and help identify the correct items without Found Entries.BTSP or an
+    # installed language file. Entity buckets and spawn eggs are excluded
+    # because this operation exports selected world blocks.
     INTEGRATED_SCAN_IDENTITY_DISPLAY_NAMES = {
         "chiseled_cinnabar": (
             "tile.chiseled_cinnabar.name",
@@ -9201,19 +9396,23 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         INTEGRATED_SCAN_IDENTITY_DISPLAY_NAMES
     )
 
-    # Only listed aliases can use embedded display names to recover block identities. The
-    # allowed aliases are taken from the same table so the two lists stay consistent.
+    # Only aliases in the built-in list may use embedded display-name data
+    # as state-aware identity evidence. Deriving the allowlist from the
+    # integrated table prevents the two collections from drifting apart.
     INTEGRATED_SCAN_IDENTITY_BLOCK_ALIASES = frozenset(
         INTEGRATED_SCAN_IDENTITY_DISPLAY_NAMES
     )
 
-    # These names are excluded from automatic language-based sorting and audit conclusions
-    # because their inventory identity is not established.
+    # Names listed here are excluded from automatic language-based sorting
+    # and audit conclusions when their Minecraft Bedrock Edition item identities
+    # cannot be established.
     DISPLAY_NAME_AUDIT_MANUAL_REVIEW = set()
 
-    # Some inventory identifiers differ from the names players see in Minecraft. This table
-    # provides readable names for sorting and reports without changing saved inventory or
-    # frame data.
+    # Some Minecraft Bedrock Edition inventory item names are legacy /
+    # internal names that do
+    # not match the item name users see in-game. This map is only for ABC
+    # sorting and report / readability order. It does not change the actual
+    # item NBT written into storage or item frames.
     ABC_SORT_NAME_OVERRIDES = {
         "minecraft:cobweb": "cobweb",
         "minecraft:web": "cobweb",
@@ -9241,6 +9440,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # a damage value instead
     # of one unique item ID per color or state.
     ITEM_FRAME_NO_BLOCK_TAG_ITEMS = {
+        "minecraft:powder_snow_bucket",
         "minecraft:bed",
         "minecraft:pitcher_pod",
         "minecraft:pumpkin_seeds",
@@ -9308,14 +9508,395 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) | {"minecraft:sign", "minecraft:banner", "minecraft:straw_bed"}
 
     NON_STACKABLE_ITEMS = {
+        "minecraft:powder_snow_bucket",
         "minecraft:bed",
         "minecraft:shulker_box",
         "minecraft:undyed_shulker_box",
     }
 
-    # Some plants and other paired blocks occupy two positions but represent one item. Their
-    # duplicate half is ignored when counting.
+    # Amulet and Minecraft Bedrock Edition use different states for the number
+    # of items sharing one block position.
+    CLUSTER_EXPORT_STATES = {
+        "minecraft:sea_pickle": ("pickles", "cluster_count"),
+        "minecraft:pink_petals": ("flower_amount", "growth"),
+        "minecraft:wildflowers": ("flower_amount", "growth"),
+        "minecraft:leaf_litter": ("segment_amount", "growth"),
+    }
+
+    # Older Bedrock Edition blocks share an identifier and use metadata to distinguish their material or plant.
+    # Older Bedrock Edition items share a name and use a damage value to distinguish variants.
+    # Tree state metadata contains orientation, persistence, or growth bits in addition to species.
+    LEGACY_TREE_MATERIALS = ("oak", "spruce", "birch", "jungle", "acacia", "dark_oak")
+    LEGACY_TREE_GROUPS = {
+        "minecraft:log": ("old_log_type", 0, 4, "log", 3),
+        "minecraft:log2": ("new_log_type", 4, 2, "log", 3),
+        "minecraft:leaves": ("old_leaf_type", 0, 4, "leaves", 3),
+        "minecraft:leaves2": ("new_leaf_type", 4, 2, "leaves", 3),
+        "minecraft:sapling": ("sapling_type", 0, 6, "sapling", 7),
+        "minecraft:wood": ("wood_type", 0, 6, "wood", 7),
+    }
+    LEGACY_TREE_ITEM_ENCODINGS = {
+        "minecraft:oak_log": ("minecraft:log", 0, (1, 19, 80)),
+        "minecraft:oak_leaves": ("minecraft:leaves", 0, (1, 20, 70)),
+        "minecraft:oak_sapling": ("minecraft:sapling", 0, (1, 20, 80)),
+        "minecraft:oak_wood": ("minecraft:wood", 0, (1, 20, 70)),
+        "minecraft:stripped_oak_wood": ("minecraft:wood", 8, (1, 20, 70)),
+        "minecraft:spruce_log": ("minecraft:log", 1, (1, 19, 80)),
+        "minecraft:spruce_leaves": ("minecraft:leaves", 1, (1, 20, 70)),
+        "minecraft:spruce_sapling": ("minecraft:sapling", 1, (1, 20, 80)),
+        "minecraft:spruce_wood": ("minecraft:wood", 1, (1, 20, 70)),
+        "minecraft:stripped_spruce_wood": ("minecraft:wood", 9, (1, 20, 70)),
+        "minecraft:birch_log": ("minecraft:log", 2, (1, 19, 80)),
+        "minecraft:birch_leaves": ("minecraft:leaves", 2, (1, 20, 70)),
+        "minecraft:birch_sapling": ("minecraft:sapling", 2, (1, 20, 80)),
+        "minecraft:birch_wood": ("minecraft:wood", 2, (1, 20, 70)),
+        "minecraft:stripped_birch_wood": ("minecraft:wood", 10, (1, 20, 70)),
+        "minecraft:jungle_log": ("minecraft:log", 3, (1, 19, 80)),
+        "minecraft:jungle_leaves": ("minecraft:leaves", 3, (1, 20, 70)),
+        "minecraft:jungle_sapling": ("minecraft:sapling", 3, (1, 20, 80)),
+        "minecraft:jungle_wood": ("minecraft:wood", 3, (1, 20, 70)),
+        "minecraft:stripped_jungle_wood": ("minecraft:wood", 11, (1, 20, 70)),
+        "minecraft:acacia_log": ("minecraft:log2", 0, (1, 19, 80)),
+        "minecraft:acacia_leaves": ("minecraft:leaves2", 0, (1, 20, 70)),
+        "minecraft:acacia_sapling": ("minecraft:sapling", 4, (1, 20, 80)),
+        "minecraft:acacia_wood": ("minecraft:wood", 4, (1, 20, 70)),
+        "minecraft:stripped_acacia_wood": ("minecraft:wood", 12, (1, 20, 70)),
+        "minecraft:dark_oak_log": ("minecraft:log2", 1, (1, 19, 80)),
+        "minecraft:dark_oak_leaves": ("minecraft:leaves2", 1, (1, 20, 70)),
+        "minecraft:dark_oak_sapling": ("minecraft:sapling", 5, (1, 20, 80)),
+        "minecraft:dark_oak_wood": ("minecraft:wood", 5, (1, 20, 70)),
+        "minecraft:stripped_dark_oak_wood": ("minecraft:wood", 13, (1, 20, 70)),
+    }
+
+    LEGACY_MATERIAL_VARIANTS = {
+        "minecraft:fence": ("wood_type", (1, 19, 80), (
+            ("oak", "oak_fence"),
+            ("spruce", "spruce_fence"),
+            ("birch", "birch_fence"),
+            ("jungle", "jungle_fence"),
+            ("acacia", "acacia_fence"),
+            ("dark_oak", "dark_oak_fence"),
+        )),
+        "minecraft:stonebrick": ("stone_brick_type", (1, 21, 20), (
+            ("default", "stone_bricks"),
+            ("mossy", "mossy_stone_bricks"),
+            ("cracked", "cracked_stone_bricks"),
+            ("chiseled", "chiseled_stone_bricks"),
+        )),
+        "minecraft:sandstone": ("sand_stone_type", (1, 21, 20), (
+            ("default", "sandstone"),
+            ("heiroglyphs", "chiseled_sandstone"),
+            ("cut", "cut_sandstone"),
+            ("smooth", "smooth_sandstone"),
+        )),
+        "minecraft:red_sandstone": ("sand_stone_type", (1, 21, 20), (
+            ("default", "red_sandstone"),
+            ("heiroglyphs", "chiseled_red_sandstone"),
+            ("cut", "cut_red_sandstone"),
+            ("smooth", "smooth_red_sandstone"),
+        )),
+        "minecraft:prismarine": ("prismarine_block_type", (1, 21, 20), (
+            ("default", "prismarine"),
+            ("dark", "dark_prismarine"),
+            ("bricks", "prismarine_bricks"),
+        )),
+        "minecraft:quartz_block": ("chisel_type", (1, 21, 20), (
+            ("default", "quartz_block"),
+            ("chiseled", "chiseled_quartz_block"),
+            ("lines", "quartz_pillar"),
+            ("smooth", "smooth_quartz"),
+        )),
+        "minecraft:stone": ("stone_type", (1, 20, 50), (
+            ("stone", "stone"),
+            ("granite", "granite"),
+            ("granite_smooth", "polished_granite"),
+            ("diorite", "diorite"),
+            ("diorite_smooth", "polished_diorite"),
+            ("andesite", "andesite"),
+            ("andesite_smooth", "polished_andesite"),
+        )),
+        "minecraft:dirt": ("dirt_type", (1, 21, 20), (
+            ("normal", "dirt"),
+            ("coarse", "coarse_dirt"),
+        )),
+        "minecraft:sand": ("sand_type", (1, 21, 20), (
+            ("normal", "sand"),
+            ("red", "red_sand"),
+        )),
+        "minecraft:planks": ("wood_type", (1, 20, 50), (
+            ("oak", "oak_planks"),
+            ("spruce", "spruce_planks"),
+            ("birch", "birch_planks"),
+            ("jungle", "jungle_planks"),
+            ("acacia", "acacia_planks"),
+            ("dark_oak", "dark_oak_planks"),
+        )),
+        "minecraft:red_flower": ("flower_type", (1, 20, 80), (
+            ("poppy", "poppy"),
+            ("orchid", "blue_orchid"),
+            ("allium", "allium"),
+            ("houstonia", "azure_bluet"),
+            ("tulip_red", "red_tulip"),
+            ("tulip_orange", "orange_tulip"),
+            ("tulip_white", "white_tulip"),
+            ("tulip_pink", "pink_tulip"),
+            ("oxeye", "oxeye_daisy"),
+            ("cornflower", "cornflower"),
+            ("lily_of_the_valley", "lily_of_the_valley"),
+        )),
+        "minecraft:wool": ("color", (1, 19, 70), (
+            ("white", "white_wool"),
+            ("orange", "orange_wool"),
+            ("magenta", "magenta_wool"),
+            ("light_blue", "light_blue_wool"),
+            ("yellow", "yellow_wool"),
+            ("lime", "lime_wool"),
+            ("pink", "pink_wool"),
+            ("gray", "gray_wool"),
+            ("silver", "light_gray_wool"),
+            ("cyan", "cyan_wool"),
+            ("purple", "purple_wool"),
+            ("blue", "blue_wool"),
+            ("brown", "brown_wool"),
+            ("green", "green_wool"),
+            ("red", "red_wool"),
+            ("black", "black_wool"),
+        )),
+        "minecraft:concrete": ("color", (1, 20, 10), (
+            ("white", "white_concrete"),
+            ("orange", "orange_concrete"),
+            ("magenta", "magenta_concrete"),
+            ("light_blue", "light_blue_concrete"),
+            ("yellow", "yellow_concrete"),
+            ("lime", "lime_concrete"),
+            ("pink", "pink_concrete"),
+            ("gray", "gray_concrete"),
+            ("silver", "light_gray_concrete"),
+            ("cyan", "cyan_concrete"),
+            ("purple", "purple_concrete"),
+            ("blue", "blue_concrete"),
+            ("brown", "brown_concrete"),
+            ("green", "green_concrete"),
+            ("red", "red_concrete"),
+            ("black", "black_concrete"),
+        )),
+        "minecraft:concrete_powder": ("color", (1, 20, 30), (
+            ("white", "white_concrete_powder"),
+            ("orange", "orange_concrete_powder"),
+            ("magenta", "magenta_concrete_powder"),
+            ("light_blue", "light_blue_concrete_powder"),
+            ("yellow", "yellow_concrete_powder"),
+            ("lime", "lime_concrete_powder"),
+            ("pink", "pink_concrete_powder"),
+            ("gray", "gray_concrete_powder"),
+            ("silver", "light_gray_concrete_powder"),
+            ("cyan", "cyan_concrete_powder"),
+            ("purple", "purple_concrete_powder"),
+            ("blue", "blue_concrete_powder"),
+            ("brown", "brown_concrete_powder"),
+            ("green", "green_concrete_powder"),
+            ("red", "red_concrete_powder"),
+            ("black", "black_concrete_powder"),
+        )),
+        "minecraft:stained_glass": ("color", (1, 20, 30), (
+            ("white", "white_stained_glass"),
+            ("orange", "orange_stained_glass"),
+            ("magenta", "magenta_stained_glass"),
+            ("light_blue", "light_blue_stained_glass"),
+            ("yellow", "yellow_stained_glass"),
+            ("lime", "lime_stained_glass"),
+            ("pink", "pink_stained_glass"),
+            ("gray", "gray_stained_glass"),
+            ("silver", "light_gray_stained_glass"),
+            ("cyan", "cyan_stained_glass"),
+            ("purple", "purple_stained_glass"),
+            ("blue", "blue_stained_glass"),
+            ("brown", "brown_stained_glass"),
+            ("green", "green_stained_glass"),
+            ("red", "red_stained_glass"),
+            ("black", "black_stained_glass"),
+        )),
+        "minecraft:stained_glass_pane": ("color", (1, 20, 30), (
+            ("white", "white_stained_glass_pane"),
+            ("orange", "orange_stained_glass_pane"),
+            ("magenta", "magenta_stained_glass_pane"),
+            ("light_blue", "light_blue_stained_glass_pane"),
+            ("yellow", "yellow_stained_glass_pane"),
+            ("lime", "lime_stained_glass_pane"),
+            ("pink", "pink_stained_glass_pane"),
+            ("gray", "gray_stained_glass_pane"),
+            ("silver", "light_gray_stained_glass_pane"),
+            ("cyan", "cyan_stained_glass_pane"),
+            ("purple", "purple_stained_glass_pane"),
+            ("blue", "blue_stained_glass_pane"),
+            ("brown", "brown_stained_glass_pane"),
+            ("green", "green_stained_glass_pane"),
+            ("red", "red_stained_glass_pane"),
+            ("black", "black_stained_glass_pane"),
+        )),
+        "minecraft:stained_hardened_clay": ("color", (1, 20, 30), (
+            ("white", "white_terracotta"),
+            ("orange", "orange_terracotta"),
+            ("magenta", "magenta_terracotta"),
+            ("light_blue", "light_blue_terracotta"),
+            ("yellow", "yellow_terracotta"),
+            ("lime", "lime_terracotta"),
+            ("pink", "pink_terracotta"),
+            ("gray", "gray_terracotta"),
+            ("silver", "light_gray_terracotta"),
+            ("cyan", "cyan_terracotta"),
+            ("purple", "purple_terracotta"),
+            ("blue", "blue_terracotta"),
+            ("brown", "brown_terracotta"),
+            ("green", "green_terracotta"),
+            ("red", "red_terracotta"),
+            ("black", "black_terracotta"),
+        )),
+        "minecraft:carpet": ("color", (1, 20, 0), (
+            ("white", "white_carpet"),
+            ("orange", "orange_carpet"),
+            ("magenta", "magenta_carpet"),
+            ("light_blue", "light_blue_carpet"),
+            ("yellow", "yellow_carpet"),
+            ("lime", "lime_carpet"),
+            ("pink", "pink_carpet"),
+            ("gray", "gray_carpet"),
+            ("silver", "light_gray_carpet"),
+            ("cyan", "cyan_carpet"),
+            ("purple", "purple_carpet"),
+            ("blue", "blue_carpet"),
+            ("brown", "brown_carpet"),
+            ("green", "green_carpet"),
+            ("red", "red_carpet"),
+            ("black", "black_carpet"),
+        )),
+    }
+
+    LEGACY_HEAD_ITEMS = ("minecraft:skeleton_skull", "minecraft:wither_skeleton_skull", "minecraft:zombie_head", "minecraft:player_head", "minecraft:creeper_head", "minecraft:dragon_head", "minecraft:piglin_head")
+    LEGACY_CONSTRUCTION_ITEM_ENCODINGS = {
+        "minecraft:anvil": ("minecraft:anvil", 0, (1, 21, 20)),
+        "minecraft:chipped_anvil": ("minecraft:anvil", 4, (1, 21, 20)),
+        "minecraft:damaged_anvil": ("minecraft:anvil", 8, (1, 21, 20)),
+        "minecraft:tube_coral": ("minecraft:coral", 0, (1, 20, 0)),
+        "minecraft:tube_coral_block": ("minecraft:coral_block", 0, (1, 21, 0)),
+        "minecraft:tube_coral_fan": ("minecraft:coral_fan", 0, (1, 20, 80)),
+        "minecraft:dead_tube_coral": ("minecraft:coral", 8, (1, 20, 0)),
+        "minecraft:dead_tube_coral_block": ("minecraft:coral_block", 8, (1, 21, 0)),
+        "minecraft:dead_tube_coral_fan": ("minecraft:coral_fan_dead", 0, (1, 20, 80)),
+        "minecraft:brain_coral": ("minecraft:coral", 1, (1, 20, 0)),
+        "minecraft:brain_coral_block": ("minecraft:coral_block", 1, (1, 21, 0)),
+        "minecraft:brain_coral_fan": ("minecraft:coral_fan", 1, (1, 20, 80)),
+        "minecraft:dead_brain_coral": ("minecraft:coral", 9, (1, 20, 0)),
+        "minecraft:dead_brain_coral_block": ("minecraft:coral_block", 9, (1, 21, 0)),
+        "minecraft:dead_brain_coral_fan": ("minecraft:coral_fan_dead", 1, (1, 20, 80)),
+        "minecraft:bubble_coral": ("minecraft:coral", 2, (1, 20, 0)),
+        "minecraft:bubble_coral_block": ("minecraft:coral_block", 2, (1, 21, 0)),
+        "minecraft:bubble_coral_fan": ("minecraft:coral_fan", 2, (1, 20, 80)),
+        "minecraft:dead_bubble_coral": ("minecraft:coral", 10, (1, 20, 0)),
+        "minecraft:dead_bubble_coral_block": ("minecraft:coral_block", 10, (1, 21, 0)),
+        "minecraft:dead_bubble_coral_fan": ("minecraft:coral_fan_dead", 2, (1, 20, 80)),
+        "minecraft:fire_coral": ("minecraft:coral", 3, (1, 20, 0)),
+        "minecraft:fire_coral_block": ("minecraft:coral_block", 3, (1, 21, 0)),
+        "minecraft:fire_coral_fan": ("minecraft:coral_fan", 3, (1, 20, 80)),
+        "minecraft:dead_fire_coral": ("minecraft:coral", 11, (1, 20, 0)),
+        "minecraft:dead_fire_coral_block": ("minecraft:coral_block", 11, (1, 21, 0)),
+        "minecraft:dead_fire_coral_fan": ("minecraft:coral_fan_dead", 3, (1, 20, 80)),
+        "minecraft:horn_coral": ("minecraft:coral", 4, (1, 20, 0)),
+        "minecraft:horn_coral_block": ("minecraft:coral_block", 4, (1, 21, 0)),
+        "minecraft:horn_coral_fan": ("minecraft:coral_fan", 4, (1, 20, 80)),
+        "minecraft:dead_horn_coral": ("minecraft:coral", 12, (1, 20, 0)),
+        "minecraft:dead_horn_coral_block": ("minecraft:coral_block", 12, (1, 21, 0)),
+        "minecraft:dead_horn_coral_fan": ("minecraft:coral_fan_dead", 4, (1, 20, 80)),
+    }
+
+    LEGACY_MATERIAL_ITEM_ENCODINGS = {
+        "minecraft:" + item: (group, damage, split_version)
+        for group, (_property_name, split_version, variants) in LEGACY_MATERIAL_VARIANTS.items()
+        for damage, (_state, item) in enumerate(variants)
+    }
+
+    LEGACY_DOUBLE_PLANT_VARIANTS = (
+        ("sunflower", "sunflower"),
+        ("syringa", "lilac"),
+        ("grass", "tall_grass"),
+        ("fern", "large_fern"),
+        ("rose", "rose_bush"),
+        ("paeonia", "peony"),
+    )
+
+    LEGACY_SLAB_VARIANTS = {
+        "stone_slab": ("stone_slab_type", (
+            ("smooth_stone", "smooth_stone"),
+            ("sandstone", "sandstone"),
+            ("wood", "petrified_oak"),
+            ("cobblestone", "cobblestone"),
+            ("brick", "brick"),
+            ("stone_brick", "stone_brick"),
+            ("quartz", "quartz"),
+            ("nether_brick", "nether_brick"),
+        )),
+        "stone_slab2": ("stone_slab_type_2", (
+            ("red_sandstone", "red_sandstone"),
+            ("purpur", "purpur"),
+            ("prismarine_rough", "prismarine"),
+            ("prismarine_dark", "dark_prismarine"),
+            ("prismarine_brick", "prismarine_brick"),
+            ("mossy_cobblestone", "mossy_cobblestone"),
+            ("smooth_sandstone", "smooth_sandstone"),
+            ("red_nether_brick", "red_nether_brick"),
+        )),
+        "stone_slab3": ("stone_slab_type_3", (
+            ("end_stone_brick", "end_stone_brick"),
+            ("smooth_red_sandstone", "smooth_red_sandstone"),
+            ("polished_andesite", "polished_andesite"),
+            ("andesite", "andesite"),
+            ("diorite", "diorite"),
+            ("polished_diorite", "polished_diorite"),
+            ("granite", "granite"),
+            ("polished_granite", "polished_granite"),
+        )),
+        "stone_slab4": ("stone_slab_type_4", (
+            ("mossy_stone_brick", "mossy_stone_brick"),
+            ("smooth_quartz", "smooth_quartz"),
+            ("stone", "normal_stone"),
+            ("cut_sandstone", "cut_sandstone"),
+            ("cut_red_sandstone", "cut_red_sandstone"),
+        )),
+        "wooden_slab": ("wood_type", (
+            ("oak", "oak"),
+            ("spruce", "spruce"),
+            ("birch", "birch"),
+            ("jungle", "jungle"),
+            ("acacia", "acacia"),
+            ("dark_oak", "dark_oak"),
+        )),
+    }
+
+    LEGACY_GROUPED_SLAB_BLOCKS = {
+        "minecraft:stone_slab",
+        "minecraft:double_stone_slab",
+        "minecraft:stone_block_slab",
+        "minecraft:double_stone_block_slab",
+        "minecraft:stone_slab2",
+        "minecraft:double_stone_slab2",
+        "minecraft:stone_block_slab2",
+        "minecraft:double_stone_block_slab2",
+        "minecraft:stone_slab3",
+        "minecraft:double_stone_slab3",
+        "minecraft:stone_block_slab3",
+        "minecraft:double_stone_block_slab3",
+        "minecraft:stone_slab4",
+        "minecraft:double_stone_slab4",
+        "minecraft:stone_block_slab4",
+        "minecraft:double_stone_block_slab4",
+        "minecraft:wooden_slab",
+        "minecraft:double_wooden_slab",
+    }
+
+    # These blocks can occupy two positions but normally produce only one item.
+    # The counting rules identify the secondary half to avoid duplicate items.
     DOUBLE_HEIGHT_DEDUP_BLOCKS = {
+        "minecraft:double_plant",
         "minecraft:bed",
         "minecraft:straw_bed",
         "minecraft:lilac",
@@ -9353,6 +9934,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     # Technical or normally unobtainable blocks are skipped unless Include unusual blocks is enabled.
     DEFAULT_EXCLUDED_BLOCKS = {
+        "minecraft:monster_egg",
         "minecraft:air",
         "minecraft:cave_air",
         "minecraft:void_air",
@@ -9432,8 +10014,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._control_help_call = None
         self._control_help_anchor_ref = None
         self._control_help_text = ""
-        # Tooltips are hidden while Amulet starts or runs an operation. Focus can change
-        # during processing, so delayed tooltips are also prevented from appearing.
+        # Tooltips are suspended while an operation is starting or running.
+        # Amulet may move focus and temporarily interrupt normal enter / leave
+        # events during canvas.run_operation, so explicit suspension prevents a
+        # delayed tooltip from appearing away from the plugin and remaining open.
         self._tooltips_suspended = False
         self._console_help_window = None
         self._console_help_call = None
@@ -9526,7 +10110,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._show_plugin_window()
 
     def _build_launcher_ui(self):
-        """Builds the small launcher panel in Amulet's Operations tab."""
+        """Builds the compact compatibility host shown in Amulet's Operations tab."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
         margin = 6
@@ -9593,7 +10177,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return card, sizer
 
     def _create_collapsible_card(self, parent, label, subtitle=None, expanded=True, parent_sizer=None):
-        """Creates a rounded card that remembers whether it is expanded."""
+        """Creates a rounded card whose content keeps a persisted expanded state."""
         card = RoundedPanel(
             parent,
             background=BLOCKS_TO_STORAGE_THEME["passive_surface"],
@@ -9622,8 +10206,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
                 _dip(card, UI_CARD_PADDING),
             )
-        # A normal square wx.Panel can cover the outer card's rounded corners. The expandable
-        # section uses a rounded child with the same background as the card.
+        # A normal wx.Panel paints a square opaque background. When expanded,
+        # that square background can cover the rounded card's lower corners.
+        # Uses a borderless rounded child with the same fill as the card so its
+        # clipping and painting follow the outer geometry.
         content_fill = card.GetBackgroundColour()
         content_panel = RoundedPanel(
             card,
@@ -9632,8 +10218,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             radius=UI_COLLAPSIBLE_CONTENT_RADIUS,
         )
 
-        # Drawing a rounded rectangle alone does not hide a child window's square corners. Its
-        # window shape is kept rounded as it resizes.
+        # Painting a rounded rectangle is not enough for an opaque child window:
+        # its native rectangular region can still cover the parent's smooth
+        # corners. The child-window region remains rounded as it resizes.
         def reshape_content_panel(event=None):
             _apply_rounded_child_shape(
                 content_panel,
@@ -9724,8 +10311,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         control = ModernCheckBox(parent, label, value)
         setattr(self, attribute, control)
         self._set_control_tooltip(control, tooltip)
-        # The smaller checkbox gap keeps consecutive options grouped without changing the
-        # controls themselves.
+        # The smaller shared gap keeps consecutive checkboxes visually grouped
+        # without changing the checkbox control itself.
         _tighten_gap_before_checkbox(sizer)
         sizer.Add(
             control,
@@ -9737,10 +10324,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return control
 
     def _sync_main_content_width(self):
-        """Centers the settings column within its maximum width.
+        """Centers the responsive interface inside its configured width cap.
 
-        The window can be resized freely. Below the maximum, the column fills the available
-        width; above it, equal space on both sides keeps the column centered.
+        The frame itself remains unrestricted. Below the cap, the content column
+        follows the available client width. Above the cap, the horizontal root
+        sizer gives the remaining space equally to its two stretch spacers.
         """
         root = getattr(self, "_main_content_root", None)
         panel = getattr(self, "_main_content_panel", None)
@@ -10190,7 +10778,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "fast_direct_clear",
             "Fast direct chunk clear",
             True,
-            "Clears directly in chunk data using one cached air block ID per chunk. If it fails, the plugin falls back to the safer clear method.",
+            "Clears selected chunk regions together while preserving protected blocks. If it fails, the plugin falls back to the safer clear method.",
         )
         _add_checkbox_group_bottom_spacing(performance_sizer)
 
@@ -10346,7 +10934,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             UI_CARD_MARGIN,
         )
 
-        # Conversion reports and diagnostic options, including the nested Advanced section.
+        # Diagnostics and controlled conversion simulations, including the
+        # nested Advanced section.
         _diagnostics_card, diagnostics_sizer = self._create_collapsible_card(
             self.settings_content_panel,
             "Diagnostics",
@@ -10796,7 +11385,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._window_geometry_events_ready = False
 
     def _on_plugin_window_size(self, event):
-        """Saves the normal floating-window size after resizing and layout finish."""
+        """Persists the normal floating-window size after layout has settled."""
         try:
             event.Skip()
         except Exception:
@@ -10993,6 +11582,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._schedule_settings_config_save(event)
 
     def _on_settings_scroll(self, event):
+        """Queues a redraw during scrolling and another shortly after scrolling settles."""
         try:
             event.Skip()
         except Exception:
@@ -11015,7 +11605,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._scroll_refresh_call = None
 
     def _refresh_scrolled_custom_controls(self):
-        """Redraws the scroll area and its visible controls after scrolling finishes."""
+        """Refreshes visible custom-painted controls after the settings area moves."""
         self._scroll_refresh_pending = False
         self._scroll_refresh_call = None
         scroll = getattr(self, "scroll", None)
@@ -11050,6 +11640,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _sync_settings_viewport(self):
+        """Synchronizes the scrollable content size and its custom scrollbar."""
         scroll = getattr(self, "scroll", None)
         if scroll is None:
             return
@@ -11074,9 +11665,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _begin_operation_ui(self):
+        """Marks the interface busy and returns the number identifying this operation."""
         if self._operation_running:
             return self._operation_ui_generation
         self._set_tooltips_suspended(True)
+        # Each operation has its own number so delayed callbacks from a previous
+        # export cannot reset the controls while a newer export is running.
         self._operation_ui_generation += 1
         generation = self._operation_ui_generation
         self._operation_running = True
@@ -11097,6 +11691,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return generation
 
     def _restore_operation_buttons(self, generation):
+        """Restores buttons only if this operation is still current and has finished."""
         if self._destroying or generation != self._operation_ui_generation or self._operation_running:
             return
         try:
@@ -11113,11 +11708,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _finish_operation_ui(self, status_label, generation):
+        """Shows the result and restores the controls for the matching operation."""
         if self._destroying or generation != self._operation_ui_generation:
             return
         self._operation_running = False
-        # Hides any queued tooltip before Amulet starts processing. Normal hover behavior
-        # returns after processing finishes.
+        # Help windows queued before processing are dismissed. Hover help
+        # becomes available again after the operation controls are restored.
         self._set_tooltips_suspended(True)
         try:
             self.status.SetLabel(status_label)
@@ -11128,6 +11724,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._set_tooltips_suspended(False)
 
     def _schedule_operation_button_restore(self, generation, attempt):
+        """Schedules a limited series of button refreshes after processing ends."""
+        # A short, finite series of refreshes keeps the custom buttons in sync
+        # as pending window events finish processing.
         delays = (80, 180, 320, 520, 800)
         if (
             self._destroying
@@ -11147,6 +11746,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._operation_button_restore_call = None
 
     def _settle_operation_buttons(self, generation, attempt):
+        """Refreshes completed-operation buttons without interrupting a newer export."""
         self._operation_button_restore_call = None
         if self._destroying or generation != self._operation_ui_generation or self._operation_running:
             return
@@ -11154,6 +11754,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._schedule_operation_button_restore(generation, attempt + 1)
 
     def _on_host_destroy(self, event):
+        """Stops delayed callbacks, saves settings and closes the plugin-owned windows."""
         try:
             if event.GetEventObject() is not self:
                 event.Skip()
@@ -11260,11 +11861,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _set_tooltips_suspended(self, suspended):
-        """Hides or restores all custom tooltips.
+        """Suspends or resumes all custom help bubbles.
 
-        Amulet's progress dialog and operation can interrupt pointer events. While processing,
-        both visible and delayed help bubbles are prevented from appearing away from the
-        plugin.
+        Amulet's operation dialog and canvas worker can interrupt the normal
+        pointer leave sequence. Hiding both tooltip types and rejecting pending
+        delayed callbacks while processing prevents orphaned bubbles.
         """
         self._tooltips_suspended = bool(suspended)
         if self._tooltips_suspended:
@@ -11282,7 +11883,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _hide_control_help(self, clear_anchor=True):
-        """Hides the current tooltip and cancels any delayed tooltip updates."""
+        """Dismisses the current control tooltip and cancels delayed callbacks."""
         self._cancel_control_help()
         window = self._control_help_window
         if window is not None:
@@ -11351,15 +11952,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._control_help_call = None
 
     def _on_control_help_leave(self, event, anchor_ref):
-        """Hides the tooltip only after the pointer leaves the control and all its children."""
+        """Hides only after the pointer has left the complete control tree."""
         try:
             event.Skip()
         except Exception:
             pass
 
-        # Moving the pointer between parts of a custom control can trigger both leave and
-        # enter events. The tooltip checks the pointer after wx updates it so moving within
-        # the control does not cancel the help bubble.
+        # Composite custom controls emit leave / enter pairs while the pointer
+        # moves between their child windows. Defer the decision until wx has
+        # updated the pointer position so those internal transitions do not
+        # randomly cancel the pending tooltip.
         try:
             wx.CallAfter(
                 self._hide_control_help_if_pointer_left,
@@ -11369,7 +11971,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._hide_control_help_if_pointer_left(anchor_ref)
 
     def _hide_control_help_if_pointer_left(self, anchor_ref):
-        """Hides the tooltip when the pointer is no longer over the control that opened it."""
+        """Dismisses a tooltip only when its original root is no longer hovered."""
         try:
             current_anchor = (
                 self._control_help_anchor_ref()
@@ -11401,7 +12003,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._hide_control_help()
 
     def _show_control_help(self):
-        """Shows a delayed tooltip only if the pointer is still over the control or its children."""
+        """Shows a pending tooltip only while its complete control is hovered."""
         self._control_help_call = None
         if (
             getattr(self, "_tooltips_suspended", False)
@@ -11428,8 +12030,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
                 return
             if wx.GetMouseState().LeftIsDown():
-                # If a click overlaps the delayed tooltip update, the tooltip briefly tries
-                # again while the pointer remains over the same control.
+                # A click can overlap the delayed callback. Retry briefly while
+                # the pointer remains over the same control instead of silently
+                # consuming that hover for the rest of the visit.
                 self._control_help_call = wx.CallLater(
                     120,
                     self._show_control_help,
@@ -11542,7 +12145,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         except Exception:
             pass
 
-    # Amulet calls these methods when the plugin is activated or its operation ends.
+    # Amulet calls these lifecycle methods outside this module. They remain
+    # explicit because ordinary in-file call searches cannot see framework-owned
+    # entry points.
     def bind_events(self):
         """Connects selection handlers when Amulet activates the operation."""
         super().bind_events()
@@ -11611,11 +12216,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # Scan-identity recovery helpers
     # ---------------------------------------------------------------------
     def _needs_safe_block_lookup(self, item_name: Optional[str]) -> bool:
-        """Checks whether a fast-scan block needs to be reread through Amulet.
+        """
+        Returns whether a fast-scan name should be re-read through Amulet.
 
-        Older Minecraft Bedrock Edition palettes and imported Java Edition / universal
-        structures may expose generic names. Amulet can sometimes provide a more precise block
-        name.
+        Imported Java structures, universal blocks and legacy Minecraft Bedrock Edition palettes
+        can expose generic placed-block names even when Amulet can translate the
+        block more precisely. This helper keeps those checks in one place.
         """
         if not item_name:
             return False
@@ -11646,11 +12252,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _get_scan_identity_property_values(self, block) -> List[str]:
-        """Reads block property values that may identify the material.
+        """
+        Returns normalized block-state values that may identify a new material.
 
-        These are hints for comparing an ambiguous direct name with Amulet's translated name.
-        Shape and toggle values such as top / bottom and true / false do not identify the
-        material.
+        The values are used only as conservative hints when an ambiguous direct
+        scan name is translated by Amulet into a different existing block.
+        Structural states such as top / bottom and true / false are ignored.
         """
         properties = getattr(block, "properties", None) or {}
         ignored_values = {
@@ -11685,11 +12292,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         block,
         block_key: Optional[str] = None,
     ) -> bool:
-        """Checks whether a placed block represents a double slab.
+        """
+        Returns whether a placed block represents a double slab.
 
-        Some palettes store minecraft:slab with type=double rather than a specific double-slab
-        name. Recognizing both forms preserves the two-slab count and allows the double-slab
-        item when unusual blocks are enabled and its identity is known.
+        Modern palettes may store a double slab as ``minecraft:slab`` with
+        ``type=double`` instead of exposing a ``*_double_slab`` identifier.
+        Detecting both forms preserves the correct two-item export count and,
+        when unusual blocks are enabled, allows an exact double-slab identity
+        to be recovered from trusted built-in or external evidence.
         """
         normalized_key = self._normalize_conversion_identifier(
             block_key or self._get_namespaced_block_name(block) or ""
@@ -11769,11 +12379,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return suffixes
 
     def _get_scan_identity_source(self, alias: str) -> str:
-        """Finds the trusted source of a placed-block name alias.
+        """
+        Returns the trusted source containing one placed-block alias.
 
-        Built-in entries take priority, followed by Found Entries and then the installed
-        language file. Only tile.* and block.* entries can provide evidence of a placed
-        block's identity.
+        Built-in entries have priority because they contain supported block
+        identities. Found Entries keeps priority over the
+        installed language fallback for all remaining aliases. Only ``tile.*``
+        and ``block.*`` entries may provide placed-block identity evidence.
         """
         alias = self._normalize_language_alias(alias)
         if not alias:
@@ -11828,10 +12440,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         item_key: Optional[str],
         material_variants: Set[str],
     ) -> bool:
-        """Checks whether the translated item name agrees with the original material.
+        """
+        Checks whether a concrete item identity agrees with raw material state.
 
-        The check compares parts of names, allowing known differences such as stone versus
-        normal_stone_slab while rejecting clear conflicts such as sulfur versus mangrove_slab.
+        This is intentionally token-based and conservative. It allows known
+        naming differences such as ``stone`` versus ``normal_stone_slab`` while
+        still detecting clear conflicts such as ``sulfur`` versus
+        ``mangrove_slab``.
         """
         normalized_key = self._normalize_conversion_identifier(
             item_key or ""
@@ -11886,11 +12501,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         *,
         direct_identity: bool = False,
     ) -> bool:
-        """Checks whether trusted name evidence should replace Amulet's translation.
+        """
+        Returns whether trusted identity evidence should replace Amulet output.
 
-        An alias can correct a missing, unsafe or clearly conflicting name. It does not
-        replace an identical translation or a specific item that already matches the original
-        material. An exact direct block name is also strong evidence.
+        Integrated or external aliases may correct a missing, unsafe or clearly
+        conflicting translation. They do not replace an identical translation
+        or a concrete Amulet item that already agrees with the raw material
+        state. Exact direct block identifiers remain strong evidence when the
+        translated identity differs.
         """
         candidate_key = self._normalize_conversion_identifier(
             candidate_item_key or ""
@@ -11910,8 +12528,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         candidate_alias = candidate_key.split(":", 1)[1]
         safe_alias = safe_key.split(":", 1)[1]
 
-        # The slab's shape matters as well as its material. Amulet can translate type=double
-        # to a regular slab name, even though the original block represents two slab items.
+        # Structural slab state takes priority over material-only agreement.
+        # Amulet may translate ``type=double`` into the matching regular slab,
+        # which has the correct material but represents only one inventory item.
         if (
             self._is_double_slab_state(raw_block)
             and candidate_alias.endswith("_double_slab")
@@ -11948,12 +12567,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         raw_scan_key: Optional[str],
         safe_item_key: Optional[str],
     ) -> Tuple[Optional[str], str]:
-        """Recovers a specific item name using trusted language data.
+        """
+        Recovers an exact item identifier from trusted language-name evidence.
 
-        The built-in list covers sulfur and cinnabar families. Found Entries and installed
-        language data can provide evidence for other aliases. The helper does not guess
-        between multiple names, record an identical name as a recovery, or replace an Amulet
-        result that already matches the material.
+        The embedded allowlist provides built-in state-aware recovery for the
+        sulfur and cinnabar families. Optional Found Entries and
+        installed-language data remain conservative external evidence for other
+        aliases. The helper never guesses between multiple identities, never
+        records an identical Amulet translation as a recovery, and retains a
+        concrete Amulet result when it already agrees with the raw material.
         """
         external_sources_enabled = getattr(
             self,
@@ -12043,7 +12665,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return None, ""
 
     def _format_scan_identity_properties(self, block) -> str:
-        """Returns a limited set of block properties for the scan identity report."""
+        """
+        Returns bounded block properties for scan-identity diagnostics.
+        """
         try:
             properties = getattr(block, "properties", None) or {}
             parts = []
@@ -12066,7 +12690,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         recovered_item_key: Optional[str],
         recovery_source: str = "",
     ) -> None:
-        """Records a limited number of details about ambiguous direct and translated names."""
+        """
+        Records bounded evidence for ambiguous direct / translated identities.
+        """
         raw_name = str(raw_scan_key or "<unknown>")
         safe_name = str(safe_item_key or "<none>")
         recovered_name = str(recovered_item_key or "<none>")
@@ -12403,30 +13029,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # Warning helpers
     # ---------------------------------------------------------------------
     def _estimate_selection_volume(self) -> Optional[int]:
-        """
-        Estimates selected block count before the heavy operation starts.
-        """
-        selection = list(self.canvas.selection.selection_group.selection_boxes)
-        total = 0
-
-        for box in selection:
-            try:
-                total += int(len(box))
-                continue
-            except Exception:
-                pass
-
-            try:
-                x_len = int(box.max_x) - int(box.min_x)
-                y_len = int(box.max_y) - int(box.min_y)
-                z_len = int(box.max_z) - int(box.min_z)
-
-                if x_len > 0 and y_len > 0 and z_len > 0:
-                    total += x_len * y_len * z_len
-            except Exception:
-                return None
-
-        return total
+        """Estimates the number of distinct selected positions for the large selection warning."""
+        try:
+            return sum(int(box.volume) for parts in self._iter_selected_box_parts() for box in parts)
+        except Exception:
+            return None
 
     def _confirm_large_selection(self) -> bool:
         """
@@ -12616,9 +13223,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         content: str,
         replace_existing: bool = True,
     ) -> None:
-        """Writes the full text to a temporary file before publishing it at the destination. It
-        replaces an existing file only when requested; otherwise it creates a new file without
-        overwriting one.
+        """
+        Writes UTF-8 text through a temporary file in the target directory.
+
+        Replacement uses os.replace so an existing destination changes only
+        after the complete temporary file has been flushed. New managed files
+        use an atomic hard-link step so an existing file is never overwritten.
         """
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -12704,30 +13314,58 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # ---------------------------------------------------------------------
     # Selection helpers
     # ---------------------------------------------------------------------
+    def _iter_selected_box_parts(self):
+        """Yields each selection box minus positions covered by earlier boxes.
+
+        Overlapping selections are divided into nonoverlapping pieces so blocks
+        are counted and cleared once without storing every selected coordinate.
+        """
+        previous_boxes = []
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if not box.volume:
+                continue
+            remaining = [box]
+            for previous in previous_boxes:
+                remaining = [part for region in remaining for part in region.subtract(previous).selection_boxes]
+                if not remaining:
+                    break
+            if remaining:
+                previous_boxes.extend(remaining)
+                yield remaining
+
     def _iter_selected_positions(self):
-        """
-        Yields every selected block coordinate from Amulet selection boxes.
-        """
-        selection = list(self.canvas.selection.selection_group.selection_boxes)
+        """Yields each selected coordinate once, in its original first-seen order."""
+        # Subtraction can divide a box into pieces. Merging their sorted coordinates
+        # retains the order of the original box without keeping every coordinate in memory.
+        for parts in self._iter_selected_box_parts():
+            positions = iter(parts[0]) if len(parts) == 1 else heapq.merge(*(iter(box) for box in parts))
+            for x, y, z in positions:
+                yield int(x), int(y), int(z)
 
-        for box in selection:
-            for pos in box:
-                yield int(pos[0]), int(pos[1]), int(pos[2])
+    def _validate_selection_bounds(self) -> None:
+        """Checks build limits before the exporter reads or changes any selected blocks."""
+        minimum, maximum = self.world.bounds(self.canvas.dimension).bounds
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if box.volume and not all(lo <= start < stop <= hi for lo, start, stop, hi in zip(minimum, box.min, box.max, maximum)):
+                raise RuntimeError(
+                    "The selection extends outside this dimension's build limits. "
+                    f"Valid Y levels: {minimum[1]} to {maximum[1] - 1}. "
+                    "Adjust the selection and try again. No world changes were made."
+                )
 
-    # ---------------------------------------------------------------------
-    # Direction helpers
-    # ---------------------------------------------------------------------
     def _get_single_storage_row_facing(
         self,
         x: int,
         z: int,
         bounds: Tuple[int, int, int, int, int, int],
     ) -> str:
-        """Chooses a consistent inward-facing direction for each row.
+        """
+        Chooses an inward-facing direction that is consistent across a storage row.
 
-        Rows follow the shorter horizontal side of the selection. Their facing depends on the
-        position across the rows, not the container's position along one row, so end
-        containers do not turn sideways.
+        Storage rows are planned along the shorter horizontal side of the selection.
+        Facing is based only on the row's secondary axis position, not the chest's
+        position along the row. This keeps end containers from turning sideways
+        while still pointing the row back toward the inside of the selection.
         """
         min_x, _min_y, min_z, max_x, _max_y, max_z = bounds
 
@@ -12793,10 +13431,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         primary_len: int,
         bounds: Tuple[int, int, int, int, int, int],
     ) -> int:
-        """Converts a container's left-to-right row number into its actual coordinate offset.
+        """
+        Converts a visual left-to-right row index into the actual primary-axis offset.
 
-        Depending on the row's facing, coordinates increase or decrease from the player's
-        left. This keeps ABC order starting from the visible left side for both X and Z rows.
+        The row still faces inward. This helper only decides whether the row
+        should be filled from low-to-high or high-to-low coordinates so ABC
+        order starts from the visual left side for both X rows and Z rows.
         """
         min_x, _min_y, min_z, _max_x, _max_y, _max_z = bounds
 
@@ -12939,7 +13579,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return self._normalize_name(f"{namespace}:{str(base_name)}")
 
     def _tag_to_python_value(self, value):
-        """Converts Amulet's NBT (Named Binary Tag) and property values to ordinary Python values."""
+        """
+        Converts common Amulet NBT / property tag values into plain Python values.
+        """
         for attr in ("py_data", "value"):
             try:
                 return getattr(value, attr)
@@ -13016,6 +13658,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if seagrass_type is not None:
                 return self._normalize_state_text(seagrass_type) == "double_top"
 
+        if key == "minecraft:double_plant" and getattr(block, "namespace", None) == "minecraft":
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data <= 15:
+                return bool(data & 8)
+
         upper_value = self._get_block_property(
             block,
             (
@@ -13032,7 +13679,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return self._is_truthy_state_value(upper_value)
 
     def _get_nbt_child(self, nbt, key: str):
-        """Reads a child NBT tag from a block entity using compatible Amulet methods."""
+        """
+        Reads a child tag from a block entity NBT object using compatible APIs.
+        """
         if nbt is None:
             return None
 
@@ -13221,6 +13870,25 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             coral_type = canonical_type
                             break
 
+        if coral_type is None and getattr(block, "namespace", None) == "minecraft":
+            types = ("tube", "brain", "bubble", "fire", "horn")
+            data = self._get_block_property(block, ("block_data",))
+            if key_text in ("coral", "coral_block", "coral_fan", "coral_fan_dead"):
+                if isinstance(data, int) and 0 <= data <= 15:
+                    color = data & 7
+                    if color < len(types) and (data < 8 or key_text in ("coral", "coral_block")):
+                        coral_type = types[color]
+                        if key_text in ("coral", "coral_block") and data & 8:
+                            is_dead = True
+            elif key_text in ("coral_fan_hang", "coral_fan_hang2", "coral_fan_hang3"):
+                offset = ("coral_fan_hang", "coral_fan_hang2", "coral_fan_hang3").index(key_text) * 2
+                variant = self._get_block_property(block, ("coral_hang_type_bit",))
+                if variant is None and isinstance(data, int) and 0 <= data <= 15:
+                    variant = data & 1
+                    is_dead = bool(data & 2)
+                if variant in (0, 1) and offset + variant < len(types):
+                    coral_type = types[offset + variant]
+
         dead_value = self._get_block_property(
             block,
             (
@@ -13364,6 +14032,43 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return 1
 
+    def _get_cluster_export_amount(self, block, item_name: str) -> int:
+        """Counts the pieces in a group of pickles, flowers or leaf litter.
+
+        Amulet's universal state stores the actual count, while Minecraft Bedrock
+        Edition stores a zero-based count. Older pickle blocks pack the count
+        into the low two metadata bits. Only the matching source block is used,
+        so an external item conversion cannot accidentally borrow another count.
+        """
+        if self._get_namespaced_block_name(block) != item_name:
+            return 1
+
+        universal_state, native_state = self.CLUSTER_EXPORT_STATES[item_name]
+        universal = getattr(block, "namespace", None) == "universal_minecraft"
+        value = self._get_block_property(block, (universal_state if universal else native_state,))
+
+        if value is None and not universal and item_name == "minecraft:sea_pickle":
+            try:
+                data = int(self._get_block_property(block, ("block_data",)))
+            except (TypeError, ValueError):
+                return 1
+            if 0 <= data <= 7:
+                return (data & 3) + 1
+            return 1
+
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            return 1
+
+        if universal:
+            return amount if 1 <= amount <= 4 else 1
+        if 0 <= amount <= 3:
+            return amount + 1
+        if native_state == "growth" and 4 <= amount <= 7:
+            return amount + 1
+        return 1
+
     def _normalize_state_text(self, value) -> str:
         """
         Normalizes a block-state value into a lowercase identifier fragment.
@@ -13442,9 +14147,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         sign_type = self._normalize_state_text(sign_type)
 
-        # Older Minecraft Bedrock Edition palettes and imported Java Edition / universal
-        # structures may use compact wood names. Only known aliases are normalized when
-        # finding the sign item.
+        # Imported Java / universal structures and older Minecraft Bedrock Edition palettes may
+        # expose compact wood-family spellings. Only recognized aliases are
+        # normalized before resolving the inventory sign item.
         sign_type_aliases = {
             "darkoak": "dark_oak",
             "paleoak": "pale_oak",
@@ -13667,9 +14372,282 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         tag["Type"] = TAG_Int(int(banner_type))
         return tag
 
+    def _get_legacy_tree_export_key(self, block, key: Optional[str]) -> Optional[str]:
+        """Resolves legacy tree species and bark form without retaining placement-only state bits."""
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        group = self.LEGACY_TREE_GROUPS.get(key)
+        if group is None:
+            if key and key.startswith("minecraft:stripped_") and key.endswith("_log"):
+                material = key[len("minecraft:stripped_"):-len("_log")]
+                if material in self.LEGACY_TREE_MATERIALS and self._get_block_property(block, ("block_data",)) == 3:
+                    return "minecraft:stripped_" + material + "_wood"
+            return None
+        # The mask reads only the species bits, excluding orientation, persistence, or age.
+        property_name, offset, count, suffix, mask = group
+        value = self._get_block_property(block, (property_name,))
+        stripped = False
+        if value is not None:
+            material = self._normalize_state_text(value)
+            if material not in self.LEGACY_TREE_MATERIALS[offset:offset + count]:
+                return None
+            if suffix == "wood":
+                stripped_value = self._get_block_property(block, ("stripped_bit",))
+                if stripped_value not in (0, 1):
+                    return None
+                stripped = bool(stripped_value)
+        else:
+            data = self._get_block_property(block, ("block_data",))
+            if not isinstance(data, int) or not 0 <= data <= 15:
+                return None
+            index = data & mask
+            if index >= count:
+                return None
+            material = self.LEGACY_TREE_MATERIALS[offset + index]
+            # Older logs use both orientation bits for wood with bark on all sides.
+            if suffix == "log" and data & 12 == 12:
+                suffix = "wood"
+            elif suffix == "wood":
+                stripped = bool(data & 8)
+        return "minecraft:" + ("stripped_" if stripped else "") + material + "_" + suffix
+
+    def _get_head_export_key(self, block, key: str, block_entity=None) -> Optional[str]:
+        """Identifies a head by its mob type rather than its placement direction.
+
+        Universal head blocks store the mob as a property. Older native skulls
+        store it in their block entity. Unrecognized types return None.
+        """
+        if getattr(block, "namespace", None) == "universal_minecraft" and key in ("minecraft:head", "minecraft:wall_head"):
+            mob = self._normalize_state_text(self._get_block_property(block, ("mob",)))
+            mobs = ("skeleton", "wither_skeleton", "zombie", "player", "creeper", "dragon", "piglin")
+            if mob in mobs:
+                return self.LEGACY_HEAD_ITEMS[mobs.index(mob)]
+        if getattr(block, "namespace", None) == "minecraft" and key == "minecraft:skull":
+            skull_type = self._get_block_entity_nbt_value(block_entity, "SkullType")
+            if isinstance(skull_type, int) and 0 <= skull_type < len(self.LEGACY_HEAD_ITEMS):
+                return self.LEGACY_HEAD_ITEMS[skull_type]
+        return None
+
+    def _get_anvil_export_key(self, block) -> Optional[str]:
+        """Identifies supported anvil damage states, ignoring placement direction.
+
+        Older numeric metadata combines damage and orientation. The broken
+        state has no mapping here.
+        """
+        state = self._normalize_state_text(self._get_block_property(block, ("damage",)))
+        states = {"normal": "anvil", "undamaged": "anvil", "chipped": "chipped_anvil", "slightly_damaged": "chipped_anvil", "damaged": "damaged_anvil", "very_damaged": "damaged_anvil"}
+        if state in states:
+            return "minecraft:" + states[state]
+        if getattr(block, "namespace", None) == "minecraft":
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data < 12:
+                return ("minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil")[data >> 2]
+        return None
+
+    def _get_universal_construction_variant(self, block, key: str) -> Optional[str]:
+        """Reads the material or variant from grouped universal construction blocks.
+
+        The resulting identity stays separate from the version-specific item
+        name and damage value used when writing the inventory.
+        """
+        if getattr(block, "namespace", None) != "universal_minecraft":
+            return None
+        if key == "minecraft:fence":
+            material = self._normalize_state_text(self._get_block_property(block, ("material",)))
+            if material in self.LEGACY_TREE_MATERIALS:
+                return "minecraft:" + material + "_fence"
+            return None
+        if key == "minecraft:stone_bricks":
+            state = self._normalize_state_text(self._get_block_property(block, ("variant",)))
+            if state == "normal":
+                return key
+            if state in ("mossy", "cracked", "chiseled"):
+                return "minecraft:" + state + "_stone_bricks"
+            return None
+        if key in ("minecraft:sandstone", "minecraft:red_sandstone"):
+            state = self._normalize_state_text(self._get_block_property(block, ("variant",)))
+            if state == "normal":
+                return key
+            if state in ("chiseled", "cut", "smooth"):
+                return "minecraft:" + state + "_" + key.split(":", 1)[1]
+        return None
+
+    def _get_legacy_material_export_key(self, block, key: str) -> Optional[str]:
+        """Reads named states or exact numeric metadata without confusing different materials."""
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        # Historical block spellings share the same inventory item and color metadata.
+        if key in ("minecraft:concretePowder", "minecraft:concretepowder"):
+            key = "minecraft:concrete_powder"
+        group = self.LEGACY_MATERIAL_VARIANTS.get(key)
+        if group is None:
+            return None
+        property_name, _split_version, variants = group
+        value = self._get_block_property(block, (property_name,))
+        if value is not None:
+            state = self._normalize_state_text(value)
+            if property_name == "color" and state == "light_gray":
+                state = "silver"
+            for native_state, item in variants:
+                if state == native_state:
+                    return "minecraft:" + item
+            return None
+        data = self._get_block_property(block, ("block_data",))
+        # Quartz metadata also stores the pillar axis; only the lower two bits describe the item.
+        if key == "minecraft:quartz_block" and isinstance(data, int) and 0 <= data <= 11:
+            data &= 3
+        if isinstance(data, int) and 0 <= data < len(variants):
+            return "minecraft:" + variants[data][1]
+        return None
+
+    def _get_snow_layer_export_amount(self, block) -> int:
+        """Counts the thin snow layers represented by one layered snow block.
+
+        Universal states are one-based; native height is zero-based. Older numeric
+        metadata uses its low three bits for height and another bit for covered snow.
+        """
+        universal = getattr(block, "namespace", None) == "universal_minecraft"
+        value = self._get_block_property(block, ("layers" if universal else "height",))
+        if value is None and not universal:
+            data = self._get_block_property(block, ("block_data",))
+            if isinstance(data, int) and 0 <= data <= 15:
+                return (data & 7) + 1
+            return 1
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            return 1
+        if universal:
+            return amount if 1 <= amount <= 8 else 1
+        return amount + 1 if 0 <= amount <= 7 else 1
+
+    def _get_legacy_variant_index(
+        self, block, property_name: str, variants: Sequence[Tuple[str, str]],
+    ) -> Optional[int]:
+        """Finds the variant by named state or by the low three bits of older metadata."""
+        value = self._get_block_property(block, (property_name,))
+        if value is not None:
+            state = self._normalize_state_text(value)
+            for index, (native_state, _item) in enumerate(variants):
+                if state == native_state:
+                    return index
+            return None
+        data = self._get_block_property(block, ("block_data",))
+        if not isinstance(data, int) or not 0 <= data <= 15:
+            return None
+        index = data & 7
+        return index if index < len(variants) else None
+
+    def _get_legacy_group_export_key(self, block, key: Optional[str]) -> Optional[str]:
+        """Keeps different materials separate even when they share a native block identifier."""
+        if getattr(block, "namespace", None) != "minecraft":
+            return None
+        if key == "minecraft:double_plant":
+            variants = self.LEGACY_DOUBLE_PLANT_VARIANTS
+            index = self._get_legacy_variant_index(block, "double_plant_type", variants)
+            return "minecraft:" + variants[index][1] if index is not None else None
+        if key not in self.LEGACY_GROUPED_SLAB_BLOCKS:
+            return None
+        name = key.split(":", 1)[1]
+        double = name.startswith("double_")
+        group = (name[7:] if double else name).replace("stone_block_slab", "stone_slab")
+        property_name, variants = self.LEGACY_SLAB_VARIANTS[group]
+        index = self._get_legacy_variant_index(block, property_name, variants)
+        if index is None:
+            return None
+        suffix = "_double_slab" if double else "_slab"
+        return "minecraft:" + variants[index][1] + suffix
+
+    def _get_shulker_export_key(self, block) -> Optional[str]:
+        """Identifies a shulker box color from its named state or older metadata."""
+        if getattr(block, "namespace", None) not in ("minecraft", "universal_minecraft"):
+            return None
+        # Amulet stores the color separately from the shared shulker box name.
+        color = self._get_block_property(block, ("color",))
+        if color is not None:
+            color = self._normalize_state_text(color)
+            if color == "default":
+                return "minecraft:undyed_shulker_box"
+            color = self.COLOR_NAME_ALIASES.get(color, color)
+            if color in self.BED_COLOR_NAMES:
+                return "minecraft:" + color + "_shulker_box"
+            return None
+        # Older worlds store the same color as a number from 0 to 15.
+        data = self._get_block_property(block, ("block_data",))
+        if isinstance(data, int) and 0 <= data < len(self.BED_COLOR_NAMES):
+            return "minecraft:" + self.BED_COLOR_NAMES[data] + "_shulker_box"
+        return None
+
+    def _get_legacy_item_encoding(self, item_name: str) -> Optional[Tuple[str, int]]:
+        """Uses the item identifier and damage value required before each family was split.
+
+        Logical item names remain separate for counting, sorting and packing.
+        Modern worlds keep their separate item identifiers.
+        """
+        version = getattr(self, "_world_version", None)
+        if (
+            getattr(self, "_world_platform", None) != "bedrock"
+            or not isinstance(version, (tuple, list))
+        ):
+            return None
+        version = tuple(version[:3])
+        if len(version) != 3 or not item_name.startswith("minecraft:"):
+            return None
+        if version < (1, 21, 40) and item_name in self.LEGACY_HEAD_ITEMS:
+            return "minecraft:skull", self.LEGACY_HEAD_ITEMS.index(item_name)
+        if version >= (1, 21, 20):
+            return None
+        encoding = self.LEGACY_CONSTRUCTION_ITEM_ENCODINGS.get(item_name)
+        if encoding is not None:
+            native, damage, split_version = encoding
+            if version < split_version:
+                return native, damage
+        name = item_name.split(":", 1)[1]
+        # Before 1.20.10, dyed boxes share one item name and a color number.
+        if version < (1, 20, 10) and name.endswith("_shulker_box"):
+            color = name[:-len("_shulker_box")]
+            if color in self.BED_ITEM_DAMAGE_BY_COLOR:
+                return "minecraft:shulker_box", self.BED_ITEM_DAMAGE_BY_COLOR[color]
+        material_encoding = self.LEGACY_TREE_ITEM_ENCODINGS.get(item_name)
+        if material_encoding is None:
+            material_encoding = self.LEGACY_MATERIAL_ITEM_ENCODINGS.get(item_name)
+        if material_encoding is not None:
+            native, damage, split_version = material_encoding
+            if version < split_version:
+                return native, damage
+        if version < (1, 21, 0):
+            for damage, (_state, variant) in enumerate(self.LEGACY_DOUBLE_PLANT_VARIANTS):
+                if name == variant:
+                    return "minecraft:double_plant", damage
+        double = name.endswith("_double_slab")
+        suffix = "_double_slab" if double else "_slab"
+        if not name.endswith(suffix):
+            return None
+        material = name[:-len(suffix)]
+        for group, (_property_name, variants) in self.LEGACY_SLAB_VARIANTS.items():
+            split_version = (1, 21, 20)
+            if group == "wooden_slab":
+                split_version = (1, 20, 70)
+            elif group == "stone_slab" and not double:
+                split_version = (1, 21, 0)
+            if version >= split_version:
+                continue
+            for damage, (_state, variant) in enumerate(variants):
+                if material == variant:
+                    native = (
+                        group.replace("stone_slab", "stone_block_slab")
+                        if version >= (1, 19, 0) else group
+                    )
+                    return "minecraft:" + ("double_" if double else "") + native, damage
+        return None
+
     def _get_item_nbt_name_damage(self, item_name: str) -> Tuple[str, int]:
         """
-        Converts display item names into the Minecraft Bedrock Edition inventory name and damage value.
+        Converts item identities into the Minecraft Bedrock Edition inventory name and damage value.
+
+        The internal counting key keeps variants separate even when the saved
+        inventory uses a shared item name. Damage stores the variant number for
+        those grouped items, not necessarily durability lost through use.
         """
         item_name = self.ITEM_NAME_OVERRIDES.get(str(item_name), str(item_name))
 
@@ -13685,6 +14663,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             color_name = self.CARPET_COLOR_BY_ITEM_NAME[item_name]
             return "minecraft:carpet", self.BED_ITEM_DAMAGE_BY_COLOR.get(color_name, 0)
 
+        legacy = self._get_legacy_item_encoding(item_name)
+        if legacy is not None:
+            return legacy
+
         return item_name, 0
 
     def _get_cached_item_nbt_name_damage(
@@ -13692,11 +14674,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         item_name: str,
         item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
     ) -> Tuple[str, int]:
-        """Returns an inventory item name and damage value, reusing saved results during the
-        operation.
+        """
+        Returns inventory item name / damage data with an optional per-run cache.
 
-        Nested shulker storage may contain thousands of repeated stacks. Reusing these
-        conversions avoids rebuilding the same item data while preserving the output.
+        Nested shulker packing can write thousands of repeated item stacks. This
+        keeps repeated banner, bed, shulker and normal item-name conversions out
+        of the tight NBT-writing loops while preserving the same output.
         """
         cache_key = str(item_name)
 
@@ -13712,13 +14695,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return value
 
     def _should_write_item_block_tag(self, item_name: str) -> bool:
-        """Decides whether an item frame needs a Block tag.
+        """
+        Decides whether the item frame item should include a Block tag.
 
-        Some valid inventory items must not include block-display data in Minecraft Bedrock
-        Edition's item-frame NBT.
+        Some items are valid inventory items but should not be written as block
+        display data in Minecraft Bedrock Edition item frame NBT.
         """
         actual_name, _damage = self._get_item_nbt_name_damage(item_name)
-        return actual_name not in self.ITEM_FRAME_NO_BLOCK_TAG_ITEMS
+        # A default Block tag would conflict with the material selected by legacy metadata.
+        return (
+            actual_name not in self.ITEM_FRAME_NO_BLOCK_TAG_ITEMS
+            and self._get_legacy_item_encoding(str(item_name)) is None
+        )
 
     def _get_sapling_item_name(self, block) -> Optional[str]:
         """
@@ -13751,10 +14739,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         block_entity=None,
         source_key: Optional[str] = None,
     ) -> Tuple[Optional[str], Optional[str]]:
-        """Decides whether a block is exportable, skipped or air.
+        """
+        Decides whether a block should be exported, skipped or treated as air.
 
-        The fast scan can pass in source_key so the block name does not need to be normalized
-        a second time.
+        Returns an item key and a skipped-block key. Only one is populated for
+        a classified block; both are absent for air and duplicate block halves.
+        Built-in state conversions come before optional external rules, which
+        are considered only if the original key has not already changed.
+
+        ``source_key`` may be supplied by the direct scan path so the same
+        block identifier is not normalized twice for every selected position.
         """
         key = (
             source_key
@@ -13766,12 +14760,29 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if key is None:
             return None, "unknown_block"
 
-        if key == "minecraft:snow":
+        # Amulet's universal representation and the saved world can use
+        # different names for full snow blocks and layers of snow.
+        if key == "minecraft:snow" and getattr(block, "namespace", None) == "universal_minecraft":
             key = "minecraft:snow_layer"
         elif key == "minecraft:snow_block":
             key = "minecraft:snow"
 
-        if key in ("minecraft:item_frame_block", "minecraft:frame", "minecraft:glow_frame"):
+        tree_variant = self._get_legacy_tree_export_key(block, key)
+        if tree_variant is not None:
+            key = tree_variant
+        elif key in ("minecraft:head", "minecraft:wall_head", "minecraft:skull"):
+            head_item = self._get_head_export_key(block, key, block_entity)
+            if head_item is not None:
+                key = head_item
+        elif key == "minecraft:anvil":
+            anvil_item = self._get_anvil_export_key(block)
+            if anvil_item is not None:
+                key = anvil_item
+        elif key == "minecraft:shulker_box":
+            shulker_item = self._get_shulker_export_key(block)
+            if shulker_item is not None:
+                key = shulker_item
+        elif key in ("minecraft:item_frame_block", "minecraft:frame", "minecraft:glow_frame"):
             key = self._get_item_frame_item_name(block, key)
         elif key in ("minecraft:banner", "minecraft:standing_banner", "minecraft:wall_banner"):
             key = self._get_banner_item_name(block, block_entity)
@@ -13815,8 +14826,28 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if key in self.AIR_BLOCKS or key.endswith(":air"):
             return None, None
 
+        # The extra half of a recognized multi-block item is not counted again.
         if self._is_upper_half_block(block, key):
             return None, None
+
+        if key in ("minecraft:fence", "minecraft:stone_bricks", "minecraft:sandstone", "minecraft:red_sandstone"):
+            variant = self._get_universal_construction_variant(block, key)
+            if variant is not None:
+                key = variant
+
+        if key in self.LEGACY_MATERIAL_VARIANTS or key in ("minecraft:concretePowder", "minecraft:concretepowder"):
+            variant = self._get_legacy_material_export_key(block, key)
+            if variant is not None:
+                key = variant
+
+        if key in ("minecraft:granite", "minecraft:diorite", "minecraft:andesite") and getattr(block, "namespace", None) == "universal_minecraft":
+            if self._normalize_state_text(self._get_block_property(block, ("polished",))) == "true":
+                key = "minecraft:polished_" + key.split(":", 1)[1]
+
+        if key == "minecraft:double_plant" or key in self.LEGACY_GROUPED_SLAB_BLOCKS:
+            variant = self._get_legacy_group_export_key(block, key)
+            if variant is not None:
+                key = variant
 
         if key == "minecraft:bed":
             bed_color = self._get_bed_color_name(block, block_entity)
@@ -13911,8 +14942,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             and conversion_entries
             and source_key in conversion_entries
         ):
-            # External conversion rules are indexed by their validated source names. A quick
-            # dictionary check skips the full resolver for blocks that have no rule.
+            # Conversion Entries are indexed by their already validated source
+            # identifier. Most selected blocks will not match an external rule,
+            # so reject them with one dictionary membership check before calling
+            # the full resolver.
             conversion_entry_item = self._resolve_conversion_entry_item(
                 source_key,
                 key,
@@ -13968,7 +15001,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _is_safe_item_key(self, item_name: Optional[str]) -> bool:
         """
-        Checks whether a scanned block name is safe to write as an item.
+        Checks the plugin's item exclusions before writing an item.
+
+        Known unusable identifiers are rejected. Unresolved generic identifiers
+        require the user's explicit option. Passing this check does not establish
+        that an item exists in every world version or works in the game.
         """
         if item_name is None:
             return False
@@ -14046,11 +15083,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         raw_scan_key: Optional[str],
         export_key: Optional[str],
     ) -> int:
-        """Returns the extra count for a generic double-slab block.
+        """
+        Returns a safety-net multiplier for generic double-slab states.
 
-        Specific *_double_slab names are already handled by _record_export_count. This covers
-        a generic type=double state that translates to a regular slab item, preserving both
-        slabs when unusual blocks are disabled.
+        Exact ``*_double_slab`` identities are already converted and doubled by
+        :meth:`_record_export_count`. This helper only handles a generic
+        ``type=double`` block that still resolves to a regular slab item, so the
+        operation never loses one of the two slab items when unusual blocks are
+        disabled.
         """
         raw_scan_key_text = str(raw_scan_key or "")
         if "slab" not in raw_scan_key_text:
@@ -14091,7 +15131,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         audit_source: Optional[Tuple[str, str]] = None,
     ) -> None:
         """
-        Adds an exported item count and preserves first-seen scan order.
+        Adds a planned item quantity and preserves first-seen scan order.
+
+        A double slab may contribute two single slabs. Rejected items do not
+        enter the inventory counts. When auditing is enabled, the recorded
+        outcome describes planning, not items already saved to the world.
         """
         item_name = str(item_name)
         item_name = self.ITEM_NAME_OVERRIDES.get(item_name, item_name)
@@ -14194,10 +15238,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         pair_lead: Optional[bool] = None,
         item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
     ):
-        """Builds the saved inventory data (NBT) for one storage container.
+        """
+        Builds the inventory NBT payload for one storage container.
 
-        For double chests, pairlead identifies the lead half of the connected chest in
-        Minecraft Bedrock Edition.
+        For double chests, pairlead is set so Minecraft Bedrock Edition has
+        a stable lead half.
         """
         if NBTFile is None:
             raise RuntimeError("amulet_nbt is unavailable in this environment.")
@@ -14282,10 +15327,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._display_name_resolution_cache = {}
 
     def _release_operation_display_name_caches(self) -> None:
-        """Clears display-name lookup data gathered during the latest operation.
+        """
+        Releases per-operation display-name cache data after reporting.
 
-        The built-in name table stays loaded. Temporary lookup results, usage counts and
-        pending cache updates are released.
+        The embedded display-name table stays loaded because it is static plugin
+        data. This clears only data gathered during the latest operation, such
+        as resolver results, external source usage and pending cache writes.
         """
         self._external_language_used = {}
         self._found_entries_used = {}
@@ -14454,7 +15501,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _settings_control_registry(self):
-        """Returns the saved setting names and their corresponding controls."""
+        """Returns the persisted setting names and their corresponding controls."""
         control_names = (
             "storage_choice",
             "show_storage_icons_cb",
@@ -14496,6 +15543,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         }
 
     def _read_settings_control_value(self, control):
+        """Converts control values to plain data for the settings file."""
         if isinstance(control, (wx.CheckBox, ModernCheckBox)):
             return bool(control.GetValue())
         if isinstance(control, (wx.Choice, ModernChoice)):
@@ -14513,7 +15561,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         raise TypeError(f"Unsupported settings control: {type(control)!r}")
 
     def _apply_settings_control_value(self, control, value) -> bool:
-        """Applies a saved setting only if its type, available choices or numeric range are valid."""
+        """Restores a saved value only when its type, range or choice is valid."""
         try:
             if isinstance(control, (wx.CheckBox, ModernCheckBox)):
                 if not isinstance(value, bool):
@@ -14640,9 +15688,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 section = self._collapsible_settings_sections.get(label)
                 if section is not None and isinstance(expanded, bool):
                     section[0].SetValue(expanded)
-            # Console visibility is restored before the window size so a saved 580-pixel
-            # window with the console hidden is not enlarged to the 720-pixel visible-console
-            # minimum.
+            # Visibility must be restored before size so hidden-console 580px
+            # windows are not clamped to the visible-console 720px minimum.
             self._apply_saved_console_visibility(data)
             self._apply_saved_window_size(data)
             self._apply_saved_manage_dialog_size(data)
@@ -14677,7 +15724,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         create_if_missing: bool = True,
     ) -> bool:
-        """Writes the complete settings data before replacing the active config file."""
+        """
+        Atomically writes the current settings to the single active config.
+        """
         if self._settings_config_applying:
             return False
 
@@ -14751,12 +15800,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             pass
 
     def _save_settings_config_after_delay(self) -> None:
-        """Writes settings after the short save delay ends."""
+        """
+        Writes settings after the debounce delay expires.
+        """
         self._settings_config_save_call = None
         self._write_settings_config(create_if_missing=True)
 
     def _bind_settings_persistence_events(self) -> None:
-        """Connects control changes to automatic settings saves."""
+        """Binds controls that schedule automatic settings persistence."""
         custom_handled = {
             id(self.storage_choice),
             id(self.show_storage_icons_cb),
@@ -14785,6 +15836,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 continue
 
     def _initialize_settings_persistence(self) -> None:
+        """Captures defaults, restores available saved settings and connects automatic saving."""
         self._capture_settings_defaults()
         path = self._get_settings_config_path()
         self._settings_config_load_error = ""
@@ -14883,7 +15935,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         content: str,
     ) -> Tuple[Optional[dict], List[str]]:
-        """Attempts limited repairs to settings and returns the names of successful repairs."""
+        """
+        Attempts bounded, conservative repairs and returns applied repair names.
+        """
         attempts = []
 
         def try_json(candidate: str, repair_name: str):
@@ -15152,7 +16206,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _import_settings_config(self) -> None:
-        """Imports a JSON settings backup into the active config location."""
+        """
+        Imports a JSON-backed config into the stable active config location.
+        """
         dialog = wx.FileDialog(
             self,
             "Import Blocks to Storage settings",
@@ -15948,7 +17004,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _conversion_candidate_state_text(self, block) -> str:
-        """Returns a repeatable, limited representation of the source block properties."""
+        """
+        Returns a bounded deterministic representation of source properties.
+        """
         try:
             properties = getattr(block, "properties", {}) or {}
             parts = [
@@ -15967,11 +17025,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         target_key: str,
         allow_resolved_family: bool = False,
     ) -> None:
-        """Records an observation without making it an active conversion rule.
+        """
+        Queues one inactive observation without changing conversion results.
 
-        Normally, recording skips generic families already handled by built-in state checks.
-        External language-assisted recovery can include a newly identified, state-specific
-        item for review without changing conversion rules.
+        Normal candidate recording omits generic families already handled by
+        built-in state-aware resolvers. External language-assisted scan recovery
+        may explicitly bypass that omission because it identifies a new,
+        state-specific item that still needs review before built-in adoption.
         """
         candidate_recording = getattr(
             self,
@@ -15990,9 +17050,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not source_key or not target_key or source_key == target_key:
             return
 
-        # Candidate recording collects observations about unresolved conversions. Blocks
-        # deliberately excluded, protected or unsafe to export are omitted so the file does
-        # not suggest inappropriate rules.
+        # Candidate recording collects export-conversion observations for
+        # unresolved mappings. Intentionally excluded, protected, or unsafe
+        # targets are omitted so
+        # the file does not suggest rules that normal exports must not use.
         if (
             target_key == "minecraft:bedrock"
             or target_key in self.DEFAULT_EXCLUDED_BLOCKS
@@ -16021,10 +17082,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         ] += 1
 
     def _write_pending_conversion_candidates(self) -> None:
-        """Merges recorded observations into the candidate file without activating them.
+        """
+        Atomically merges inactive observations into the candidate file.
 
-        Counts start fresh for each operation and are combined with existing observation
-        totals before the file is replaced.
+        Per-operation counters are reset before every attempt. Existing records
+        are read only to merge observation totals; candidate data never becomes
+        active conversion authority.
         """
         self._conversion_candidates_new_record_count = 0
         self._conversion_candidates_updated_record_count = 0
@@ -16362,7 +17425,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if source_key is None or current_key is None:
             return None
 
-        # Built-in conversions and verified overrides keep priority. External
+        # Built-in conversions and explicitly listed overrides keep priority. External
         # entries only fill unresolved same-name cases, never replace a result
         # that the plugin already converted to a different item.
         if source_key != current_key:
@@ -16380,9 +17443,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not use_conversion_entries:
             return None
 
-        # The rule table is checked once before scanning. The scan already supplies normalized
-        # block identifiers, so the table can be searched directly without repeating name and
-        # safety checks for each block.
+        # The operation prepares and validates the rule table once before
+        # scanning. Runtime block identifiers are already canonical namespaced
+        # keys, so use the indexed table directly instead of repeating regex
+        # normalization and source-safety checks for every selected block.
         if not self._conversion_entries_prepared:
             self._ensure_conversion_entries_loaded()
 
@@ -16402,8 +17466,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return item_key
 
     def _safe_conversion_diagnostic_text(self, value, max_length: Optional[int] = None) -> str:
-        """Shortens report text, removes line breaks and hides common local path patterns. It is
-        not a general-purpose privacy filter.
+        """
+        Converts diagnostic values to short report-safe text without local paths.
         """
         if max_length is None:
             max_length = self.MAX_CONVERSION_DIAGNOSTIC_TEXT_LENGTH
@@ -16432,7 +17496,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return self._safe_conversion_diagnostic_text(class_name)
 
     def _diagnostic_signature_text(self, obj) -> str:
-        """Returns a short function signature (its accepted arguments) when Python can read it."""
+        """
+        Returns a short callable signature when Python can inspect it safely.
+        """
         try:
             signature = inspect.signature(obj)
         except Exception:
@@ -16449,7 +17515,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return False, None, type(exc).__name__
 
     def _diagnostic_attribute_status(self, obj, attribute_name: str) -> str:
-        """Reports whether an attribute exists and can be called as a function."""
+        """
+        Describes whether an attribute exists and whether it is callable.
+        """
         ok, value, error_name = self._diagnostic_get_attribute(obj, attribute_name)
         if not ok:
             return f"{attribute_name}: unavailable ({error_name})"
@@ -16514,7 +17582,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return candidates
 
     def _diagnostic_lookup_version_object(self, manager_label: str, manager_obj):
-        """Attempts to read Amulet's translation data for a particular world version."""
+        """
+        Attempts one safe version lookup for a translation manager.
+        """
         lookup_attempts = (
             ("get_version", (self._world_platform, self._world_version)),
             ("get_version_container", (self._world_platform, self._world_version)),
@@ -16543,7 +17613,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return False, None, manager_label, last_error
 
     def _log_amulet_conversion_capability_diagnostic(self) -> None:
-        """Reports Amulet conversion capabilities without including private paths."""
+        """
+        Adds privacy-safe Amulet conversion capability information to the report.
+        """
         self._log("Amulet conversion capability diagnostic:")
         self._log("  Purpose: reports local API capabilities only; no paths or world block data are included.")
         self._log(f"  World platform: {self._safe_conversion_diagnostic_text(self._world_platform)}")
@@ -16689,7 +17761,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return self._diagnostic_type_name(value)
 
     def _diagnostic_call_summary(self, callable_obj, *args) -> Tuple[bool, str]:
-        """Performs one limited capability check and returns success or the error type."""
+        """
+        Runs one bounded diagnostic call and returns success or exception type.
+        """
         try:
             result = callable_obj(*args)
         except Exception as exc:
@@ -16732,7 +17806,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._reviewed_amulet_normalization_cache.clear()
 
     def _prepare_amulet_translator_capabilities(self) -> None:
-        """Checks available translator methods once and remembers the results for this operation."""
+        """
+        Probes translator support once and caches the result for this operation.
+        """
         if self._amulet_translator_capabilities_prepared:
             return
 
@@ -16805,7 +17881,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         block,
         source_key: str,
     ) -> Tuple[str, Tuple[Tuple[str, str], ...]]:
-        """Builds a limited lookup key using the block name and its properties."""
+        """
+        Builds a bounded, hashable key from the block identity and properties.
+        """
         properties = getattr(block, "properties", None)
         normalized_properties: List[Tuple[str, str]] = []
 
@@ -16848,7 +17926,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         # The Amulet fallback is allowed only for an unresolved generic
         # identity. It may never replace a result already chosen by
-        # built-in state-aware logic, a verified override or a safe identity.
+        # built-in state-aware logic, an explicit override or a safe identity.
         if source_key not in self.GENERIC_UNSAFE_ITEM_BLOCKS:
             self._reviewed_amulet_normalization_failures[
                 "reviewed source is not an unresolved generic identity"
@@ -16955,8 +18033,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         conversion_entry_item: Optional[str],
         reviewed_normalization_item: Optional[str] = None,
     ) -> str:
-        """Labels the conversion rule or fallback used during classification. The final scan may
-        resolve an ambiguous block differently after a safe lookup.
+        """
+        Describes which resolver layer produced the reported item identity.
         """
         item_text = str(item_key) if item_key is not None else "(not exported)"
 
@@ -16987,7 +18065,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         audit_key: Tuple[str, str],
     ) -> None:
-        """Tracks unique omitted audit entries within a memory limit."""
+        """
+        Tracks one omitted unique audit identity without unbounded growth.
+        """
         if audit_key in self._amulet_conversion_audit_omitted_identities:
             return
 
@@ -17002,7 +18082,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     def _amulet_conversion_audit_worst_entry_key(
         self,
     ) -> Optional[Tuple[str, str]]:
-        """Returns a retained audit entry from the lowest-priority group."""
+        """
+        Returns one retained entry from the lowest-value priority bucket.
+        """
         for priority in range(7, -1, -1):
             bucket = self._amulet_conversion_audit_buckets.get(priority)
             if bucket:
@@ -17056,8 +18138,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         conversion_entry_item: Optional[str] = None,
         reviewed_normalization_item: Optional[str] = None,
     ) -> None:
-        """Keeps the most useful conversion comparisons within the report's size limit. They do
-        not change export results.
+        """
+        Retains the most useful bounded report-only conversion comparisons.
         """
         audit_enabled = getattr(
             self,
@@ -17456,8 +18538,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         round_trip_identity: str,
         normalization_candidate: str,
     ) -> str:
-        """Describes whether Amulet agrees with the conversion, uses an equivalent name, differs
-        or only suggests a possible item.
+        """
+        Classifies whether Amulet confirms, aliases, differs or only suggests.
         """
         if resolver_source == "reviewed Amulet normalization":
             return "reviewed normalization used"
@@ -17564,7 +18646,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _log_amulet_conversion_decision_summary(self) -> None:
-        """Summarizes retained comparisons without repeating work during the scan."""
+        """
+        Summarizes retained audit outcomes without adding scan-time work.
+        """
         outcome_counts = collections.Counter(
             entry[5]
             for entry in self._amulet_conversion_audit_entries.values()
@@ -17627,9 +18711,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._log(f"  Not exportable: {not_exportable:,}")
 
     def _record_final_scan_conversion(self, source, item_name: str, outcome: str, amount: int) -> None:
-        """Counts final scan decisions and keeps a limited list of source-to-item details."""
-        # Adds each item quantity or skipped position to the totals, even after
-        # the detailed report reaches its entry limit.
+        """Counts the final scan decisions, with a bounded list of source-to-item details."""
         self._final_scan_audit_totals[outcome] += amount
         raw_key, selected_key = source
         key = (outcome, raw_key or "(unknown)", selected_key or "(unknown)", item_name)
@@ -17642,9 +18724,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._final_scan_audit_details[key] = self._final_scan_audit_details.get(key, 0) + amount
 
     def _log_final_scan_conversion_audit(self) -> None:
-        """Reports the planned item counts separately from earlier translator comparisons. These
-        counts describe the storage plan, not a check of the saved inventories.
-        """
+        """Reports the planned inventory counts separately from translator observations."""
         self._log("Final scan conversion decisions:")
         self._log(
             "  Counts reflect the storage plan after safe lookup, item conversion and safety checks, "
@@ -17754,8 +18834,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
 
     def _log_amulet_translator_validation_probe(self) -> None:
-        """Reports remembered translator capabilities and a limited set of block translation
-        checks in both directions.
+        """
+        Reports cached translator capabilities and bounded block round-trip checks.
         """
         self._log("Amulet translator validation probe:")
         self._log(
@@ -17986,9 +19066,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         require_enabled: bool = True,
     ) -> Optional[Path]:
-        """Finds the configured or automatically detected language file. Normal exports use it
-        only when the language fallback or Found Entries update setting is enabled. Manual
-        file-management actions can look up the file even when both settings are disabled.
+        """
+        Returns the configured or automatically detected language file.
+
+        Normal operation access requires either runtime language fallback or
+        the dedicated pre-operation Found Entries update setting. Explicit
+        file-management synchronization may resolve the configured file even
+        when both operation-time settings are disabled.
         """
         if require_enabled and not (
             self.use_installed_language_data.GetValue()
@@ -18083,8 +19167,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return bool(self._found_entries_aliases)
 
         try:
-            # Live name lookups use the alias map. Found Entries also keeps the original
-            # entries so it can merge new names without losing existing data.
+            # Live fallback lookups need only the alias map. Found Entries
+            # keeps its own raw-entry map because that file supports merge-safe
+            # updates.
             (
                 self._external_language_aliases,
                 _,
@@ -18110,8 +19195,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         language_key: str,
         display_name: str,
     ) -> None:
-        """Remembers an accepted external display name for a later Found Entries.BTSP save, if
-        saving found entries is enabled.
+        """
+        Queues one safe external entry for optional atomic BTSP writing.
         """
         if not self.save_found_language_entries.GetValue():
             return
@@ -18128,9 +19213,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         require_save_setting: bool = True,
     ) -> int:
-        """Prepares accepted tile.*.name, item.*.name and block.*.name display names for saving
-        to Found Entries.BTSP. Equivalent names already available in the built-in table or
-        existing file are not added again.
+        """
+        Queues every relevant installed-language entry missing from local data.
+
+        Relevance is intentionally limited to safe ``tile.*.name``,
+        ``item.*.name`` and ``block.*.name`` entries accepted by the existing
+        display-name parser. Entries already represented by the embedded table
+        or by Found Entries.BTSP are skipped by normalized alias so equivalent
+        language keys are not duplicated.
         """
         self._found_entries_sync_queued_count = 0
 
@@ -18146,8 +19236,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         existing_aliases = dict(self._found_entries_aliases)
         existing_raw_entries = dict(self._found_entries_raw_entries)
 
-        # The file manager reads the existing cache for comparison even when using it during
-        # exports is disabled.
+        # File-manager synchronization must also respect an existing cache when
+        # runtime cache use is disabled, so read it directly for comparison.
         existing_path = self._get_existing_found_entries_path()
         if existing_path is not None:
             try:
@@ -18159,8 +19249,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 for language_key, display_name in file_raw_entries.items():
                     existing_raw_entries.setdefault(language_key, display_name)
             except Exception:
-                # The file writer checks the existing data itself and reports an error if it
-                # cannot safely preserve it.
+                # The atomic writer performs its own guarded read and reports a
+                # concrete error if the destination cannot be preserved.
                 pass
 
         queued_count = 0
@@ -18268,8 +19358,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
 
     def _write_pending_found_entries(self) -> None:
-        """Merges newly used names into Found Entries.BTSP and replaces the file only after
-        writing the complete result.
+        """
+        Atomically merges newly used entries into Found Entries.BTSP.
         """
         if not self._pending_found_entries:
             return
@@ -18456,15 +19546,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         item_name = str(item_name)
         actual_name, _damage_value = self._get_item_nbt_name_damage(item_name)
 
+        # A shared native name must not hide the exact variant's display name.
+        legacy_variant = self._get_legacy_item_encoding(item_name) is not None
         raw_candidates = [
             item_name,
-            actual_name,
-            self.ABC_SORT_NAME_OVERRIDES.get(item_name, ""),
+            "" if legacy_variant else actual_name,
+            "" if legacy_variant else self.ABC_SORT_NAME_OVERRIDES.get(item_name, ""),
         ]
 
-        # Older Minecraft Bedrock Edition language keys, including wood and stone slabs, may
-        # be grouped under names such as ``tile.wooden_slab.oak.name``. Only the listed
-        # aliases for the matching item are considered when a direct key is missing.
+        # Several older Minecraft Bedrock Edition families, especially wooden
+        # and stone slabs, use grouped language keys such as
+        # ``tile.wooden_slab.oak.name``. Only aliases listed for the matching
+        # variant are considered, so missing names do not select another material.
         item_alias = self._normalize_display_name_for_audit(item_name)
         actual_alias = self._normalize_display_name_for_audit(actual_name)
         for legacy_lookup_alias in (item_alias, actual_alias):
@@ -18569,9 +19662,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         item_name: str,
     ) -> Optional[Tuple[str, str, str]]:
-        """Looks for a display name in the built-in table and, when enabled, Found Entries.BTSP
-        or the installed language file. Remembers both matches and missing results so sorting
-        and reports do not repeat the lookup.
+        """
+        Resolves one item through embedded, BTSP and installed language data.
+
+        Each result, including an unresolved result, is cached for the current
+        operation so sorting and diagnostics do not repeat file or alias work.
         """
         item_name = str(item_name)
 
@@ -18801,8 +19896,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return display_name
 
     def _get_fallback_display_sort_key(self, item_name: str) -> str:
-        """Creates the alphabetical sort key from a built-in name override or the item identifier
-        when no language display name is used.
+        """
+        Returns the ABC sort key using built-in overrides or the item identifier.
         """
         item_name = str(item_name)
         display_name = self.ABC_SORT_NAME_OVERRIDES.get(item_name, item_name)
@@ -18813,9 +19908,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         Returns the layered display-name sort key used by ABC item order.
 
         Priority:
-        1. Verified banner color handling.
-        2. Verified Minecraft Bedrock Edition English display name.
-        3. Verified ABC override.
+        1. Built-in banner color handling.
+        2. Minecraft Bedrock Edition English display name.
+        3. Built-in ABC override.
         4. Humanized internal item name.
 
         This affects sorting only. It does not change item names, damage values,
@@ -18937,6 +20032,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) -> bool:
         """
         Decides whether one block group should be nested into generated shulker boxes.
+
+        Compact mode packs any nonempty eligible group. Practical mode does so
+        only when the group needs more than 27 stacks. Collected shulker boxes
+        remain outside the generated nested boxes in either mode.
         """
         if self._is_shulker_item_name(item_name):
             return False
@@ -18964,8 +20063,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         nested_items: Sequence[Tuple[str, int]],
         item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
     ):
-        """Builds the inventory data stored inside a shulker box item when it is packed into
-        another container.
+        """
+        Builds the nested inventory tag for a shulker box item inside another container.
+
+        NBT (Named Binary Tag) is the structured data Minecraft uses for saved
+        inventories. Each contained stack receives its own slot, item name,
+        count and variant value, plus additional item data when applicable.
         """
         if TAG_Compound is None or TAG_List is None or TAG_Byte is None or TAG_String is None or TAG_Short is None:
             raise RuntimeError("amulet_nbt tag helpers are unavailable in this environment.")
@@ -19010,9 +20113,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if shulker_item_name is None:
             shulker_item_name = self._get_nested_shulker_item_name()
 
-        stack_list = list(stacks)
+        stack_list = stacks if isinstance(stacks, list) else list(stacks)
         return [
-            (shulker_item_name, 1, list(stack_list[index:index + self.SHULKER_BOX_SLOT_COUNT]))
+            (shulker_item_name, 1, stack_list[index:index + self.SHULKER_BOX_SLOT_COUNT])
             for index in range(0, len(stack_list), self.SHULKER_BOX_SLOT_COUNT)
         ]
 
@@ -19030,9 +20133,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return total
 
     def _get_item_stack_limit(self, item_name: str) -> int:
-        """Returns the stack limit used by the plugin for this item. Most block items use 64.
-        Signs, banners and straw beds use 16; ordinary beds, shulker boxes and other listed
-        non-stackable items use one.
+        """
+        Returns the stack limit used by the plugin when packing an item.
+
+        Most block items use the default limit of 64. Known exceptions include
+        signs, banners and straw beds (16), and regular beds, shulker boxes and
+        filled powder snow buckets (1). The limit comes from the built-in item
+        rules, not a live query of Minecraft's inventory rules.
         """
         item_name = self.ITEM_NAME_OVERRIDES.get(str(item_name), str(item_name))
         actual_name, _damage_value = self._get_item_nbt_name_damage(item_name)
@@ -19053,7 +20160,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _split_into_stacks(self, item_name: str, total_count: int) -> List[Tuple[str, int]]:
         """
-        Splits a counted block type into valid Minecraft-sized item stacks.
+        Divides an item quantity into full stacks and a final partial stack.
+
+        Each stack uses the plugin's item-specific limit. Excluded identifiers
+        and nonpositive quantities produce no stacks.
         """
         item_name = self.ITEM_NAME_OVERRIDES.get(item_name, item_name)
 
@@ -19084,10 +20194,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         Packs item stacks into storage-container slot lists.
         """
         slot_count = max(1, int(slot_count))
-        stack_list = list(stacks)
+        stack_list = stacks if isinstance(stacks, list) else list(stacks)
 
         return [
-            list(stack_list[index:index + slot_count])
+            stack_list[index:index + slot_count]
             for index in range(0, len(stack_list), slot_count)
         ]
 
@@ -19097,7 +20207,22 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     ) -> Tuple[List[List[Tuple]], List[Tuple[str, int]]]:
         """
         Builds storage inventories and remembers where each separated block group starts.
+
+        Each group marker pairs an item key with the index of its first storage
+        inventory, so placement and optional item frames can identify the same
+        group. Without separated groups, stacks share available container slots.
         """
+        # A shulker box cannot hold another shulker box. The plan is rejected
+        # before clearing rather than omitting the collected shulker boxes.
+        if self._get_selected_container() == self.CONTAINER_SHULKER and any(
+            count > 0 and self._is_shulker_item_name(item_name)
+            for item_name, count in counts.items()
+        ):
+            raise RuntimeError(
+                "The selection contains shulker boxes. Choose Chest or Barrel "
+                "storage because shulker boxes cannot contain other shulker boxes."
+            )
+
         if self._use_nested_shulker_storage():
             return self._build_nested_shulker_payloads_and_group_starts(counts)
 
@@ -19196,6 +20321,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 chunk = attempt()
                 if chunk is not None:
                     return chunk
+            except ChunkLoadError:
+                # A real chunk read error is not a different method signature.
+                raise
             except Exception as exc:
                 last_error = exc
 
@@ -19208,24 +20336,28 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return x // 16, z // 16
 
     def _local_coords(self, x: int, z: int) -> Tuple[int, int]:
-        """Converts world coordinates to the corresponding positions within a chunk."""
+        """
+        Converts world x, z coordinates to local chunk coordinates.
+        """
         return x % 16, z % 16
 
     def _try_get_palette_block(self, palette, block_id):
-        """Reads a block using the chunk's palette (the table of block types used in that chunk),
-        with support for different Amulet APIs.
         """
-        attempts = (
-            lambda: palette[block_id],
-            lambda: palette.get_block(block_id),
-            lambda: palette.block(block_id),
-            lambda: palette.get(block_id),
-        )
+        Reads a block from a chunk palette using compatible palette APIs.
+        """
+        # Standard Amulet palettes support direct indexing. Other palette methods remain available as fallbacks.
+        try:
+            block = palette[block_id]
+            if block is not None:
+                return block
+        except Exception as exc:
+            last_error = exc
+        else:
+            last_error = None
 
-        last_error = None
-        for attempt in attempts:
+        for method_name in ("get_block", "block", "get"):
             try:
-                block = attempt()
+                block = getattr(palette, method_name)(block_id)
                 if block is not None:
                     return block
             except Exception as exc:
@@ -19253,43 +20385,46 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         y: int,
         z: int,
         chunk_cache: Dict[Tuple[int, int], object],
+        scan_air: Block,
     ):
-        """Uses the direct chunk scan when enabled. During that scan, known missing chunks are
-        treated as air; other read failures switch to Amulet's version-specific block lookup.
+        """Reads directly from chunks or uses Amulet translation when direct access fails.
+
+        Missing chunks have no saved blocks. Read failures in existing chunks are not treated as air.
         """
+        cx, cz = self._chunk_coords(x, z)
+        key = (cx, cz)
+        if key in self._missing_scan_chunks:
+            return scan_air
+
         if self.fast_direct_scan.GetValue() and not self._fast_scan_failed:
-            cx, cz = self._chunk_coords(x, z)
-            key = (cx, cz)
-
-            if key in self._missing_scan_chunks:
-                return self._make_scan_air()
-
             try:
                 if key not in chunk_cache:
                     chunk_cache[key] = self._get_chunk(cx, cz)
 
                 chunk = chunk_cache[key]
                 return self._get_block_direct_from_chunk(chunk, x, y, z)
+            except ChunkDoesNotExist:
+                self._missing_scan_chunks.add(key)
+                chunk_cache.pop(key, None)
+                return scan_air
             except Exception as exc:
-                error_text = str(exc)
-
-                if error_text.startswith("Could not load chunk"):
-                    self._missing_scan_chunks.add(key)
-                    chunk_cache.pop(key, None)
-                    return self._make_scan_air()
-
                 self._fast_scan_failed = True
-                self._fast_scan_fail_reason = error_text
+                self._fast_scan_fail_reason = str(exc)
                 self._log(
                     "Fast direct chunk scan failed. Falling back to safe scan. "
                     f"Reason: {exc}"
                 )
 
-        return self._get_block_safe_for_scan(x, y, z)
+        try:
+            return self._get_block_safe_for_scan(x, y, z)
+        except ChunkDoesNotExist:
+            self._missing_scan_chunks.add(key)
+            chunk_cache.pop(key, None)
+            return scan_air
 
     def _get_block_safe_for_scan(self, x: int, y: int, z: int):
-        """Reads a block through Amulet's version-specific lookup. This is used by safe scanning
-        and when direct chunk names are too generic.
+        """
+        Reads a block through Amulet translation for cases where direct chunk names are too generic.
         """
         block, _ent = self.world.get_version_block(
             x,
@@ -19301,8 +20436,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         return block
 
     def _get_block_and_entity_safe_for_scan(self, x: int, y: int, z: int):
-        """Reads a block and its additional saved data through Amulet when conversion depends on
-        block states or block entity information.
+        """
+        Reads a block and block entity through Amulet translation for state-sensitive blocks.
         """
         block, ent = self.world.get_version_block(
             x,
@@ -19322,66 +20457,132 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         universal_block: Block,
         universal_block_entity: Optional[BlockEntity] = None,
     ) -> None:
-        """Writes a block in Amulet's shared block format, with its block entity data if
-        supplied, directly into a chunk.
+        """
+        Writes a universal block and optional block entity into chunk data.
+
+        A block entity stores data attached to a position, such as a chest's
+        inventory. When a replacement has no block entity, the old entry is
+        removed so its data does not remain attached to the new block.
         """
         dx, dz = self._local_coords(x, z)
 
+        # The chunk is marked before editing so an interrupted write can be restored.
+        chunk.changed = True
         block_id = chunk.block_palette.get_add_block(universal_block)
         chunk.blocks[dx, y, dz] = block_id
 
+        position = (x, y, z)
         if universal_block_entity is None:
-            try:
-                chunk.block_entities.pop((x, y, z), None)
-            except Exception:
-                try:
-                    if (x, y, z) in chunk.block_entities:
-                        del chunk.block_entities[(x, y, z)]
-                except Exception:
-                    pass
+            if position in chunk.block_entities:
+                del chunk.block_entities[position]
         else:
-            chunk.block_entities[(x, y, z)] = universal_block_entity
+            chunk.block_entities[position] = universal_block_entity
 
-        try:
-            chunk.changed = True
-        except Exception:
-            pass
+    def _iter_scan_runs(self, box, chunk_cache, scan_air, scan_decisions):
+        """Reads bounded strips of palette IDs and groups reusable decisions.
 
-    def _write_air_direct_to_chunk(
-        self,
-        chunk,
-        x: int,
-        y: int,
-        z: int,
-        air_id,
-    ) -> None:
+        A palette is a table of block states. Chunk arrays store numeric IDs
+        referring to that table rather than a separate block object at every
+        coordinate. Consecutive matching IDs can share a conversion decision
+        when it does not depend on an individual position.
         """
-        Writes cached air directly into chunk data during fast clear.
+        min_x, min_y, min_z = map(int, box.min)
+        max_x, max_y, max_z = map(int, box.max)
+        width = max_z - min_z
+        # The caller limits strip width, and this step limits height so each
+        # strip contains at most 65,536 positions. Chunks must share the same
+        # palette ID mapping before their arrays can be combined.
+        height_step = max(1, 65536 // width)
+        for x in range(min_x, max_x):
+            for start_y in range(min_y, max_y, height_step):
+                stop_y = min(max_y, start_y + height_step)
+                size = (stop_y - start_y) * width
+                ids = None
+                if not self._fast_scan_failed and not self._missing_scan_chunks:
+                    try:
+                        strips = []
+                        palette = None
+                        for cz in range(min_z // 16, (max_z - 1) // 16 + 1):
+                            key = (x // 16, cz)
+                            if key not in chunk_cache:
+                                chunk_cache[key] = self._get_chunk(*key)
+                            chunk = chunk_cache[key]
+                            if palette is None:
+                                palette = chunk.block_palette
+                            elif chunk.block_palette is not palette:
+                                raise ValueError("Chunk palettes differ")
+                            z0 = max(min_z, cz * 16) - cz * 16
+                            z1 = min(max_z, (cz + 1) * 16) - cz * 16
+                            strip = numpy.asarray(chunk.blocks[x % 16:x % 16 + 1, start_y:stop_y, z0:z1])
+                            if strip.shape != (1, stop_y - start_y, z1 - z0) or strip.dtype.kind not in "iu":
+                                raise ValueError("Unexpected chunk array")
+                            strips.append(strip[0])
+                        ids = numpy.concatenate(strips, axis=1).reshape(-1) if len(strips) > 1 else strips[0].reshape(-1)
+                        if ids.size != size:
+                            ids = None
+                    except Exception:
+                        # The ordinary reader distinguishes absent chunks from read failures
+                        # and reports the fallback reason at the affected position.
+                        ids = None
+                offset = 0
+                if ids is not None:
+                    stops = numpy.flatnonzero(ids[1:] != ids[:-1]).tolist()
+                    stops.append(size - 1)
+                    for last in stops:
+                        stop = last + 1
+                        try:
+                            block = self._try_get_palette_block(palette, ids[offset])
+                        except Exception:
+                            break
+                        cache_key = id(block)
+                        # The first position establishes whether its conversion can be reused.
+                        # Protected positions and blocks needing individual lookups stay separate.
+                        while offset < stop:
+                            dy, dz = divmod(offset, width)
+                            cached = scan_decisions.get(cache_key)
+                            reusable = cached is not None and not (
+                                cached[3] == "minecraft:bedrock" and self._operation_preserve_bedrock
+                            )
+                            # An audit entry must still be in the report before
+                            # its decision can be reused for the entire run.
+                            if reusable and cached[4] is not None:
+                                reusable = cached[4] in self._amulet_conversion_audit_entries
+                            count = stop - offset if reusable else 1
+                            yield x, start_y + dy, min_z + dz, block, count
+                            offset += count
+                # Unsupported array access or a failed palette read returns to the
+                # ordinary coordinate reader without recounting earlier positions.
+                for index in range(offset, size):
+                    dy, dz = divmod(index, width)
+                    y, z = start_y + dy, min_z + dz
+                    block = self._get_block_for_scan(x, y, z, chunk_cache, scan_air)
+                    yield x, y, z, block, 1
+
+    def _iter_direct_scan_batches(self, chunk_cache, scan_air, scan_decisions):
+        """Groups large rectangular parts while preserving first-seen scan order.
+
+        Parts split by overlapping selections are merged in coordinate order.
+        Small or unsuitable regions use the individual block reader instead.
         """
-        dx, dz = self._local_coords(x, z)
-        chunk.blocks[dx, y, dz] = air_id
+        for parts in self._iter_selected_box_parts():
+            if len(parts) == 1 and parts[0].volume >= 4096 and parts[0].max[2] - parts[0].min[2] <= 65536:
+                yield from self._iter_scan_runs(parts[0], chunk_cache, scan_air, scan_decisions)
+            else:
+                positions = iter(parts[0]) if len(parts) == 1 else heapq.merge(*(iter(box) for box in parts))
+                for x, y, z in positions:
+                    x, y, z = int(x), int(y), int(z)
+                    block = self._get_block_for_scan(x, y, z, chunk_cache, scan_air)
+                    yield x, y, z, block, 1
 
-        try:
-            chunk.block_entities.pop((x, y, z), None)
-        except Exception:
-            try:
-                if (x, y, z) in chunk.block_entities:
-                    del chunk.block_entities[(x, y, z)]
-            except Exception:
-                pass
-
-        try:
-            chunk.changed = True
-        except Exception:
-            pass
-
-    # ---------------------------------------------------------------------
-    # Scan / layout / edit
-    # ---------------------------------------------------------------------
     def _scan_selection(self):
         """
-        Scans the selection, counts source blocks and resulting items,
-        and records protected positions.
+        Scans the selection without editing the world.
+
+        Returns planned item quantities, skipped block totals and reasons,
+        protected coordinates, inclusive selection bounds, the number of
+        positions examined and the number of exportable source blocks.
+        Source block counts and item counts can differ because one placed
+        block can represent multiple items, such as a group of sea pickles.
         """
         counts: Dict[str, int] = collections.defaultdict(int)
         skipped_counts: Dict[str, int] = collections.defaultdict(int)
@@ -19411,70 +20612,140 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         exportable_source_blocks = 0
         scan_progress_start = time.perf_counter()
         chunk_cache: Dict[Tuple[int, int], object] = {}
+        tracking_enabled = getattr(self, "_operation_conversion_tracking_enabled", None)
+        candidate_only = (
+            not final_scan_audit_enabled
+            and getattr(self, "_operation_record_conversion_candidates", None) is True
+        )
+        cache_decisions = (
+            tracking_enabled is False or final_scan_audit_enabled or candidate_only
+        )
+        scan_decisions = {}
+        scan_air = self._make_scan_air()
 
-        for x, y, z in self._iter_selected_positions():
-            scanned_positions += 1
+        # Large rectangular parts can be read as ordered strips, including when
+        # diagnostics are enabled. Parts split by overlaps retain individual checks.
+        bulk_boxes = ()
+        if cache_decisions and self.fast_direct_scan.GetValue():
+            selection = getattr(getattr(self.canvas, "selection", None), "selection_group", None)
+            boxes = getattr(selection, "selection_boxes", ())
+            if any(box.volume >= 4096 and box.max[2] - box.min[2] <= 65536 for box in boxes):
+                bulk_boxes = tuple(box for box in boxes if box.volume)
+        if bulk_boxes:
+            min_x, min_y, min_z = (min(int(box.min[i]) for box in bulk_boxes) for i in range(3))
+            max_x, max_y, max_z = (max(int(box.max[i]) for box in bulk_boxes) - 1 for i in range(3))
+            runs = self._iter_direct_scan_batches(chunk_cache, scan_air, scan_decisions)
+        else:
+            runs = ((x, y, z, self._get_block_for_scan(x, y, z, chunk_cache, scan_air), 1)
+                    for x, y, z in self._iter_selected_positions())
+        next_progress = self.PROGRESS_INTERVAL
 
-            if scanned_positions % self.PROGRESS_INTERVAL == 0:
+        for x, y, z, block, position_count in runs:
+            scanned_positions += position_count
+            while scanned_positions >= next_progress:
                 elapsed = time.perf_counter() - scan_progress_start
                 self._log(
-                    f"Scan progress: {scanned_positions:,} selected positions checked "
+                    f"Scan progress: {next_progress:,} selected positions checked "
                     f"({self._format_seconds(elapsed)} elapsed)"
                 )
+                next_progress += self.PROGRESS_INTERVAL
 
-            if min_x is None:
-                min_x = max_x = x
-                min_y = max_y = y
-                min_z = max_z = z
-            else:
-                min_x = x if x < min_x else min_x
-                min_y = y if y < min_y else min_y
-                min_z = z if z < min_z else min_z
-                max_x = x if x > max_x else max_x
-                max_y = y if y > max_y else max_y
-                max_z = z if z > max_z else max_z
+            if not bulk_boxes:
+                if min_x is None:
+                    min_x = max_x = x
+                    min_y = max_y = y
+                    min_z = max_z = z
+                else:
+                    min_x = x if x < min_x else min_x
+                    min_y = y if y < min_y else min_y
+                    min_z = z if z < min_z else min_z
+                    max_x = x if x > max_x else max_x
+                    max_y = y if y > max_y else max_y
+                    max_z = z if z > max_z else max_z
 
-            block = self._get_block_for_scan(x, y, z, chunk_cache)
             scan_block = block
-            raw_scan_key = self._get_namespaced_block_name(block)
-            scan_block_key = raw_scan_key
-            export_key, skipped_key = self._classify_block(
-                block,
-                source_key=raw_scan_key,
-            )
-
-            raw_scan_needs_safe_lookup = self._needs_safe_block_lookup(
-                raw_scan_key
-            )
-            ambiguous_lookup_needed = (
-                export_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
-                or raw_scan_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
-            )
-
-            # Most direct-scan blocks keep the same source and export identity.
-            # Reuse the first lookup result instead of repeating the complete
-            # state-sensitive suffix check for the same string.
-            export_needs_safe_lookup = (
-                raw_scan_needs_safe_lookup
-                if export_key == raw_scan_key
-                else self._needs_safe_block_lookup(export_key)
-            )
-            skipped_needs_safe_lookup = (
-                False
-                if skipped_key is None
-                else (
-                    raw_scan_needs_safe_lookup
-                    if skipped_key == raw_scan_key
-                    else self._needs_safe_block_lookup(skipped_key)
+            # Repeated block objects can reuse decisions that need no position-specific lookup.
+            # Audit entries can be replaced by more useful observations, so cached decisions
+            # that depend on a retained entry are checked against the current report each time.
+            # The cached block reference keeps the object alive so Python cannot
+            # reuse its identity for a different block. Every position still
+            # contributes its full quantity and any required audit totals.
+            cache_key = id(block) if cache_decisions and not self._fast_scan_failed else None
+            cached = scan_decisions.get(cache_key) if cache_key is not None else None
+            if cached is not None and cached[4] is not None:
+                if cached[4] not in self._amulet_conversion_audit_entries:
+                    cached = None
+            if cached is not None:
+                _, raw_scan_key, export_key, skipped_key, _audit_key = cached
+                needs_safe_lookup = False
+            else:
+                raw_scan_key = self._get_namespaced_block_name(block)
+                export_key, skipped_key = self._classify_block(
+                    block,
+                    source_key=raw_scan_key,
                 )
-            )
-            needs_safe_lookup = (
-                raw_scan_needs_safe_lookup
-                or ambiguous_lookup_needed
-                or export_needs_safe_lookup
-                or skipped_needs_safe_lookup
-            )
 
+                raw_scan_needs_safe_lookup = self._needs_safe_block_lookup(
+                    raw_scan_key
+                )
+                ambiguous_lookup_needed = (
+                    export_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
+                    or raw_scan_key in self.AMBIGUOUS_FAST_SCAN_BLOCKS
+                )
+
+                # Most direct-scan blocks keep the same source and export identity.
+                # Reuse the first lookup result instead of repeating the complete
+                # state-sensitive suffix check for the same string.
+                export_needs_safe_lookup = (
+                    raw_scan_needs_safe_lookup
+                    if export_key == raw_scan_key
+                    else self._needs_safe_block_lookup(export_key)
+                )
+                skipped_needs_safe_lookup = (
+                    False
+                    if skipped_key is None
+                    else (
+                        raw_scan_needs_safe_lookup
+                        if skipped_key == raw_scan_key
+                        else self._needs_safe_block_lookup(skipped_key)
+                    )
+                )
+                needs_safe_lookup = (
+                    raw_scan_needs_safe_lookup
+                    or ambiguous_lookup_needed
+                    or export_needs_safe_lookup
+                    or skipped_needs_safe_lookup
+                )
+
+                if (
+                    cache_key is not None
+                    and not needs_safe_lookup
+                    and raw_scan_key not in (getattr(self, "_conversion_entries", None) or {})
+                    and raw_scan_key not in self.REVIEWED_AMULET_NORMALIZATIONS
+                    and len(scan_decisions) < 4096
+                ):
+                    audit_key = None
+                    reusable = tracking_enabled is False and not final_scan_audit_enabled
+                    # Air returns before conversion tracking, so repeated air
+                    # can be counted together without changing the report.
+                    if raw_scan_key and export_key is None and skipped_key is None and (
+                        raw_scan_key in self.AIR_BLOCKS or raw_scan_key.endswith(":air")
+                    ):
+                        reusable = True
+                    elif raw_scan_key and (export_key == raw_scan_key or skipped_key == raw_scan_key):
+                        if final_scan_audit_enabled:
+                            audit_key = (raw_scan_key, raw_scan_key)
+                            reusable = audit_key in self._amulet_conversion_audit_entries
+                        elif candidate_only:
+                            reusable = raw_scan_key not in self.GENERIC_UNSAFE_ITEM_BLOCKS
+                    if reusable:
+                        scan_decisions[cache_key] = (block, raw_scan_key, export_key, skipped_key, audit_key)
+
+            scan_block_key = raw_scan_key
+
+            # Generic block names can conceal a material, color or other state.
+            # Translation and block-entity data are read individually when the
+            # direct chunk representation cannot settle the item identity.
             if needs_safe_lookup:
                 try:
                     safe_block, safe_block_entity = (
@@ -19486,14 +20757,35 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         safe_block_entity,
                         source_key=safe_scan_key,
                     )
-                    (
-                        recovered_item_key,
-                        recovery_source,
-                    ) = self._resolve_scan_identity(
-                        block,
-                        raw_scan_key,
-                        safe_export_key or safe_skipped_key,
-                    )
+                    if (
+                        safe_export_key is not None
+                        and (
+                            (
+                                (safe_scan_key == "minecraft:double_plant" or safe_scan_key in self.LEGACY_GROUPED_SLAB_BLOCKS)
+                                and self._get_legacy_group_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                self._get_legacy_material_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                self._get_legacy_tree_export_key(safe_block, safe_scan_key) == safe_export_key
+                            )
+                            or (
+                                safe_scan_key in ("minecraft:skull", "minecraft:head", "minecraft:wall_head")
+                                and self._get_head_export_key(safe_block, safe_scan_key, safe_block_entity) == safe_export_key
+                            )
+                        )
+                    ):
+                        recovered_item_key, recovery_source = None, ""
+                    else:
+                        (
+                            recovered_item_key,
+                            recovery_source,
+                        ) = self._resolve_scan_identity(
+                            block,
+                            raw_scan_key,
+                            safe_export_key or safe_skipped_key,
+                        )
 
                     self._record_scan_identity_result(
                         block,
@@ -19534,6 +20826,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     elif export_key in self.STATE_SENSITIVE_SCAN_BLOCKS or skipped_key in self.STATE_SENSITIVE_SCAN_BLOCKS:
                         export_key = safe_export_key
                         skipped_key = safe_skipped_key
+                except ChunkLoadError as exc:
+                    # A failed chunk read is not an unresolved item conversion.
+                    # The scan stops before any selected blocks can be cleared.
+                    raise RuntimeError(
+                        f"Could not read block at ({x}, {y}, {z}) during conversion: {exc}"
+                    ) from exc
                 except Exception:
                     pass
 
@@ -19567,23 +20865,29 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         if skipped_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
                         else "Skipped positions"
                     )
-                    self._record_final_scan_conversion(audit_source, skipped_key, outcome, 1)
+                    self._record_final_scan_conversion(audit_source, skipped_key, outcome, position_count)
                 skipped_reason = self._get_skipped_block_reason(skipped_key)
-                skipped_counts[skipped_key] += 1
-                skipped_by_reason[skipped_reason][skipped_key] += 1
+                skipped_counts[skipped_key] += position_count
+                skipped_by_reason[skipped_reason][skipped_key] += position_count
                 if extra_export_items:
-                    exportable_source_blocks += 1
+                    exportable_source_blocks += position_count
                 for extra_item_name, extra_amount in extra_export_items:
-                    self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
+                    self._record_export_count(counts, extra_item_name, extra_amount * position_count, audit_source)
                 continue
 
             if export_key is not None:
-                exportable_source_blocks += 1
+                exportable_source_blocks += position_count
+                # Each block's quantity comes from its state when applicable.
+                # A repeated run contributes that quantity for every position.
                 export_amount = (
                     self._get_candle_export_amount(scan_block, export_key)
                     if export_key in self.CANDLE_ITEM_BLOCKS
                     else 1
                 )
+                if export_key in self.CLUSTER_EXPORT_STATES:
+                    export_amount = self._get_cluster_export_amount(scan_block, export_key)
+                elif export_key == "minecraft:snow_layer":
+                    export_amount = self._get_snow_layer_export_amount(scan_block)
                 if "slab" in str(raw_scan_key or ""):
                     export_amount *= (
                         self._get_raw_double_slab_export_multiplier(
@@ -19592,16 +20896,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             export_key,
                         )
                     )
-                self._record_export_count(counts, export_key, export_amount, audit_source)
+                self._record_export_count(counts, export_key, export_amount * position_count, audit_source)
 
                 if (
                     export_key in self.GENERIC_UNSAFE_ITEM_BLOCKS
                     and self._operation_attempt_unresolved_item_writes
                 ):
-                    self._unresolved_write_attempt_counts[export_key] += export_amount
+                    self._unresolved_write_attempt_counts[export_key] += export_amount * position_count
 
             for extra_item_name, extra_amount in extra_export_items:
-                self._record_export_count(counts, extra_item_name, extra_amount, audit_source)
+                self._record_export_count(counts, extra_item_name, extra_amount * position_count, audit_source)
 
         if min_x is None:
             return (
@@ -19636,6 +20940,26 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         return (x, y, z) in protected_positions
 
+    def _storage_position_filter(self, protected_positions):
+        """Returns the shared placement check for storage layouts.
+
+        Selection bounds alone may enclose unselected gaps. A position must
+        belong to the actual selection, avoid protected blocks and not be in
+        a chunk found to be missing during scanning.
+        """
+        selection = self.canvas.selection.selection_group
+        missing_chunks = self._missing_scan_chunks
+
+        def available(x, y, z):
+            position = (x, y, z)
+            return (
+                position not in protected_positions
+                and position in selection
+                and (not missing_chunks or self._chunk_coords(x, z) not in missing_chunks)
+            )
+
+        return available
+
     def _get_group_spacing_value(self) -> int:
         """
         Returns the user-selected side spacing between separated block groups.
@@ -19646,7 +20970,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return self.DEFAULT_GROUP_SPACING
 
     def _get_front_line_stride(self) -> int:
-        """Calculates the gap between rows needed to leave room for item frames."""
+        """
+        Returns the secondary-line stride needed to keep item frames clear.
+        """
         if self.separate_types.GetValue() and self.add_group_item_frames.GetValue():
             return 3
         return 1
@@ -19656,8 +20982,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         group_starts: Sequence[Tuple[str, int]],
         container_count: int,
     ) -> List[Tuple[str, int, int]]:
-        """Converts the start of each item group into the item name and the range of storage
-        units it occupies.
+        """
+        Converts group-start markers into item-name, start-index and end-index ranges.
         """
         ranges: List[Tuple[str, int, int]] = []
 
@@ -19670,6 +20996,33 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return ranges
 
+    def _iter_storage_lines(self, bounds, primary_axis, stack_height, secondary_len, stride=1):
+        """Yields only rows that intersect selected blocks at the planned storage height.
+
+        Selection boxes are projected onto the axis across the storage rows.
+        This skips potentially large empty gaps without changing the spacing
+        pattern. Individual positions are checked separately during planning.
+        """
+        axis = 2 if primary_axis == "x" else 0
+        origin = bounds[axis]
+        min_y = bounds[1]
+        intervals = []
+        for box in self.canvas.selection.selection_group.selection_boxes:
+            if not box.volume or box.max[1] <= min_y or box.min[1] >= min_y + stack_height:
+                continue
+            start = max(0, box.min[axis] - origin)
+            stop = min(secondary_len, box.max[axis] - origin)
+            if start < stop:
+                intervals.append((start, stop))
+
+        # Rows keep their original spacing and order, even across overlapping or distant selections.
+        next_line = 0
+        for start, stop in sorted(intervals):
+            start = max(next_line, ((start + stride - 1) // stride) * stride)
+            if start < stop:
+                yield from range(start, stop, stride)
+                next_line = ((stop + stride - 1) // stride) * stride
+
     def _plan_single_storage_positions(
         self,
         container_count: int,
@@ -19679,6 +21032,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Plans single-container positions inside the selection while avoiding protected blocks.
         """
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -19703,7 +21057,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if container_count <= 0:
             return positions
 
-        for line_index in range(secondary_len):
+        for line_index in self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len):
             for visual_primary_index in range(primary_len):
                 primary_offset = self._get_primary_offset_for_visual_index(
                     primary_axis,
@@ -19723,7 +21077,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         x = min_x + line_index
                         z = min_z + primary_offset
 
-                    if self._is_protected_position(x, y, z, protected_positions):
+                    if not available(x, y, z):
                         continue
 
                     positions.append((x, y, z))
@@ -19733,7 +21087,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         raise RuntimeError(
             f"Not enough non-protected room in the selected area for {container_count} storage containers. "
-            f"Protected bedrock positions may be blocking storage placement."
+            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
         )
 
     def _plan_single_storage_positions_by_group(
@@ -19746,6 +21100,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Plans single-container positions by separated block group and reserves side / front spacing.
         """
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -19778,7 +21133,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         positions: List[Tuple[int, int, int]] = [None] * container_count
         group_ranges = self._get_group_ranges(group_starts, container_count)
 
-        current_line = 0
+        lines = self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len, front_line_stride)
+        current_line = next(lines, secondary_len)
         current_primary = 0
 
         def make_pos(visual_primary_index: int, line_index: int, vertical_offset: int) -> Tuple[int, int, int]:
@@ -19809,7 +21165,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
                 if current_primary >= primary_len:
-                    current_line += front_line_stride
+                    current_line = next(lines, secondary_len)
                     current_primary = 0
                     continue
 
@@ -19819,7 +21175,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
                     x, y, z = make_pos(current_primary, current_line, vertical_offset)
 
-                    if self._is_protected_position(x, y, z, protected_positions):
+                    if not available(x, y, z):
                         continue
 
                     positions[start_index + group_placed] = (x, y, z)
@@ -19829,7 +21185,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
             current_primary += group_spacing
             if current_primary >= primary_len:
-                current_line += front_line_stride
+                current_line = next(lines, secondary_len)
                 current_primary = 0
 
         if any(pos is None for pos in positions):
@@ -19867,6 +21223,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Plans paired double-chest positions while avoiding protected blocks.
         """
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -19893,7 +21250,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             primary_len = z_len // 2
             secondary_len = x_len
 
-        for line_index in range(secondary_len):
+        for line_index in self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len):
             for visual_pair_index in range(primary_len):
                 visual_primary_block = visual_pair_index * 2
                 primary_block_offset = self._get_double_chest_primary_offset_for_visual_index(
@@ -19918,10 +21275,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         x2 = x1
                         z2 = z1 + 1
 
-                    if self._is_protected_position(x1, y, z1, protected_positions):
+                    if not available(x1, y, z1):
                         continue
 
-                    if self._is_protected_position(x2, y, z2, protected_positions):
+                    if not available(x2, y, z2):
                         continue
 
                     pairs.append(((x1, y, z1), (x2, y, z2), pair_axis))
@@ -19931,7 +21288,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         raise RuntimeError(
             f"Not enough non-protected room in the selected area for {container_count} double chests. "
-            f"Protected bedrock positions may be blocking storage placement."
+            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
         )
 
     def _plan_double_chest_positions_by_group(
@@ -19944,6 +21301,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         """
         Plans double-chest positions by separated block group and reserves side / front spacing.
         """
+        available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
 
         x_len = (max_x - min_x) + 1
@@ -19976,7 +21334,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         pairs: List[Optional[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]] = [None] * container_count
         group_ranges = self._get_group_ranges(group_starts, container_count)
 
-        current_line = 0
+        lines = self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len, front_line_stride)
+        current_line = next(lines, secondary_len)
         current_primary_block = 0
 
         def make_pair(visual_primary_block: int, line_index: int, vertical_offset: int):
@@ -20011,7 +21370,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
                 if current_primary_block + 1 >= primary_block_len:
-                    current_line += front_line_stride
+                    current_line = next(lines, secondary_len)
                     current_primary_block = 0
                     continue
 
@@ -20023,10 +21382,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     x1, y1, z1 = first_pos
                     x2, y2, z2 = second_pos
 
-                    if self._is_protected_position(x1, y1, z1, protected_positions):
+                    if not available(x1, y1, z1):
                         continue
 
-                    if self._is_protected_position(x2, y2, z2, protected_positions):
+                    if not available(x2, y2, z2):
                         continue
 
                     pairs[start_index + group_placed] = (first_pos, second_pos, planned_pair_axis)
@@ -20036,7 +21395,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
             current_primary_block += group_spacing
             if current_primary_block + 1 >= primary_block_len:
-                current_line += front_line_stride
+                current_line = next(lines, secondary_len)
                 current_primary_block = 0
 
         if any(pair is None for pair in pairs):
@@ -20076,6 +21435,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             cx, cz = self._chunk_coords(x, z)
             key = (cx, cz)
 
+            if key in self._missing_scan_chunks:
+                continue
+
             if key not in chunk_cache:
                 chunk_cache[key] = self._get_chunk(cx, cz)
 
@@ -20096,51 +21458,75 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         protected_positions: Set[Tuple[int, int, int]],
     ) -> Tuple[int, int]:
-        """
-        Clears selected blocks using cached direct chunk writes.
+        """Clears selected chunk regions together while retaining protected blocks and their data.
+
+        Whole regions are assigned the palette ID for air. Protected positions
+        retain their original IDs and block entities. Missing chunks are skipped
+        rather than generated merely to clear them.
         """
         universal_air = self._make_universal_air()
         chunk_cache = {}
         air_id_cache = {}
+        # Each chunk needs only the protected coordinates that belong to it.
+        protected_by_chunk = collections.defaultdict(list)
+        for position in protected_positions:
+            x, _y, z = position
+            protected_by_chunk[self._chunk_coords(x, z)].append(position)
 
         checked_positions = 0
         preserved_bedrock = 0
         cleared_blocks = 0
+        next_progress = self.PROGRESS_INTERVAL
         clear_progress_start = time.perf_counter()
+        selection = (box for parts in self._iter_selected_box_parts() for box in parts)
 
-        for x, y, z in self._iter_selected_positions():
-            checked_positions += 1
+        for box in selection:
+            for key, region in box.chunk_boxes(16):
+                volume = int(region.volume)
+                if not volume:
+                    continue
+                checked_positions += volume
+                while checked_positions >= next_progress:
+                    elapsed = time.perf_counter() - clear_progress_start
+                    self._log(
+                        f"Clear progress: {next_progress:,} selected positions checked "
+                        f"({self._format_seconds(elapsed)} elapsed)"
+                    )
+                    next_progress += self.PROGRESS_INTERVAL
 
-            if checked_positions % self.PROGRESS_INTERVAL == 0:
-                elapsed = time.perf_counter() - clear_progress_start
-                self._log(
-                    f"Clear progress: {checked_positions:,} selected positions checked "
-                    f"({self._format_seconds(elapsed)} elapsed)"
-                )
+                if key in self._missing_scan_chunks:
+                    continue
 
-            if self._is_protected_position(x, y, z, protected_positions):
-                preserved_bedrock += 1
-                continue
+                protected = [position for position in protected_by_chunk.get(key, ()) if position in region]
+                preserved_bedrock += len(protected)
+                cleared_blocks += volume - len(protected)
 
-            cx, cz = self._chunk_coords(x, z)
-            key = (cx, cz)
+                if len(protected) != volume:
+                    if key not in chunk_cache:
+                        chunk_cache[key] = self._get_chunk(*key)
+                    chunk = chunk_cache[key]
+                    if key not in air_id_cache:
+                        air_id_cache[key] = chunk.block_palette.get_add_block(universal_air)
+                    air_id = air_id_cache[key]
+                    slices = region.chunk_slice(*key, 16)
+                    chunk.changed = True
 
-            if key not in chunk_cache:
-                chunk_cache[key] = self._get_chunk(cx, cz)
+                    # Protected block IDs are copied into the replacement array before the write.
+                    if protected:
+                        array = numpy.asarray(chunk.blocks[slices]).copy()
+                        min_x, min_y, min_z = region.min
+                        indices = tuple(zip(*((x - min_x, y - min_y, z - min_z) for x, y, z in protected)))
+                        retained = array[indices].copy()
+                        array.fill(air_id)
+                        array[indices] = retained
+                        chunk.blocks[slices] = array
+                    else:
+                        chunk.blocks[slices] = air_id
 
-            chunk = chunk_cache[key]
-
-            if key not in air_id_cache:
-                air_id_cache[key] = chunk.block_palette.get_add_block(universal_air)
-
-            self._write_air_direct_to_chunk(
-                chunk,
-                x,
-                y,
-                z,
-                air_id_cache[key],
-            )
-            cleared_blocks += 1
+                    # Only block entities inside the cleared region are removed.
+                    for position in tuple(chunk.block_entities.keys()):
+                        if position in region and position not in protected_positions:
+                            del chunk.block_entities[position]
 
         return preserved_bedrock, cleared_blocks
 
@@ -20229,10 +21615,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         inventories: Sequence[Sequence[Tuple[str, int]]],
         bounds: Tuple[int, int, int, int, int, int],
     ) -> None:
-        """Places single containers and fills their inventories.
+        """
+        Places single storage containers and their inventories into chunks.
 
-        Repeated block data and settings are prepared before the loop so each container does
-        not require new interface lookups or identical block objects.
+        Repeated storage setup data is cached before the loop so single-container
+        placement does not repeatedly query wx UI controls or rebuild identical
+        universal blocks for every storage block.
         """
         placement_context = self._build_single_storage_placement_context()
         entity_name = str(placement_context["entity_name"])
@@ -20334,12 +21722,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     # Item frame placement
     # ---------------------------------------------------------------------
     def _is_valuable_item_for_frame(self, item_name: str) -> bool:
-        """Checks whether the item is in the list of valuable blocks used to choose glow item frames."""
+        """
+        Chooses glow item frames for valuable block groups and regular item frames for common block groups.
+        """
         return item_name in self.VALUABLE_ITEM_FRAME_BLOCKS
 
     def _make_universal_item_frame_block(self, facing: str, glowing: bool) -> Block:
-        """Creates an item frame in Amulet's shared block format with the requested direction and
-        glow state.
+        """
+        Builds the universal item frame block with regular or glow frame state.
         """
         return Block(
             "universal_minecraft",
@@ -20455,12 +21845,17 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         Dict[str, Dict[str, int]],
         List[Tuple[str, str, int, Tuple[int, int, int], Tuple[int, int, int], bool]],
     ]:
-        """Places an item frame in front of the first storage unit of each separated group.
-
-        Returns placed and skipped totals, reasons for skips and details of successful labels.
-        The audit includes the group key, actual item name, damage value, storage and frame
-        positions, and whether a Block tag was written.
         """
+        Places one item frame at the first storage unit of each separated block type group.
+
+        Returns placed and skipped totals, skipped label details grouped by
+        reason, and a successful label audit. The audit records the internal
+        group key, final Minecraft Bedrock Edition item name, damage value,
+        storage position,
+        frame position and whether a Block tag was written.
+        """
+        # Labels are associated with separated storage groups, not individual
+        # slots or every container in a group.
         if not self.separate_types.GetValue():
             return 0, 0, {}, []
 
@@ -20468,6 +21863,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return 0, 0, {}, []
 
         chunk_cache = {}
+        selection = self.canvas.selection.selection_group
         storage_occupied_positions = self._collect_storage_occupied_positions(use_double_chests, storage_positions)
 
         placed_frames = 0
@@ -20520,6 +21916,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     record_skip(item_name, "Frame position outside selection bounds")
                     continue
 
+                if (frame_x, frame_y, frame_z) not in selection:
+                    record_skip(item_name, "Frame position outside selected blocks")
+                    continue
+
+                if self._chunk_coords(frame_x, frame_z) in self._missing_scan_chunks:
+                    record_skip(item_name, "Frame position in a missing chunk")
+                    continue
+
                 if self._is_protected_position(frame_x, frame_y, frame_z, protected_positions):
                     record_skip(item_name, "Frame position is protected")
                     continue
@@ -20540,35 +21944,37 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 frame_nbt = self._make_item_frame_nbt(item_name)
                 entity_name = "GlowItemFrame" if glowing else "ItemFrame"
                 frame_entity = BlockEntity("", entity_name, frame_x, frame_y, frame_z, frame_nbt)
-
-                cx, cz = self._chunk_coords(frame_x, frame_z)
-                key = (cx, cz)
-
-                if key not in chunk_cache:
-                    chunk_cache[key] = self._get_chunk(cx, cz)
-
-                chunk = chunk_cache[key]
-                self._write_universal_block_to_chunk(
-                    chunk,
-                    frame_x,
-                    frame_y,
-                    frame_z,
-                    frame_block,
-                    frame_entity,
-                )
-                placed_frames += 1
-                label_audit.append(
-                    (
-                        str(item_name),
-                        str(actual_name),
-                        int(damage_value),
-                        (int(x), int(y), int(z)),
-                        (int(frame_x), int(frame_y), int(frame_z)),
-                        bool(writes_block_tag),
-                    )
-                )
             except Exception:
-                record_skip(item_name, "Item-frame payload or world write failed")
+                record_skip(item_name, "Item-frame payload could not be prepared")
+                continue
+
+            # Failed world edits are reported to Amulet so the operation can be restored.
+            cx, cz = self._chunk_coords(frame_x, frame_z)
+            key = (cx, cz)
+
+            if key not in chunk_cache:
+                chunk_cache[key] = self._get_chunk(cx, cz)
+
+            chunk = chunk_cache[key]
+            self._write_universal_block_to_chunk(
+                chunk,
+                frame_x,
+                frame_y,
+                frame_z,
+                frame_block,
+                frame_entity,
+            )
+            placed_frames += 1
+            label_audit.append(
+                (
+                    str(item_name),
+                    str(actual_name),
+                    int(damage_value),
+                    (int(x), int(y), int(z)),
+                    (int(frame_x), int(frame_y), int(frame_z)),
+                    bool(writes_block_tag),
+                )
+            )
 
         return (
             placed_frames,
@@ -20629,10 +22035,17 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._finish_operation_ui("Failed to start. Review the report.", generation)
 
     def _run_export_operation_guarded(self):
-        """Runs the operation and restores the custom UI after preflight failures."""
+        """Runs the export and restores the interface after preparation failures.
+
+        Errors after world edits have started are passed back to Amulet rather
+        than being handled as ordinary preparation errors.
+        """
+        self._operation_edit_started = False
         try:
             self._run_export_operation()
         except Exception as exc:
+            if self._operation_edit_started:
+                raise
             self._log("")
             self._log(f"Operation failed during preparation: {exc}")
             try:
@@ -20655,16 +22068,23 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _run_export_operation(self):
         """
-        Main workflow: scan, plan, clear, place storage and write the report.
+        Runs the export from selection validation through reporting.
+
+        Item conversion, inventory packing and storage position planning occur
+        before world edits. Once clearing starts, unprotected selected blocks
+        are removed, including blocks skipped by the item conversion rules.
+        The planned inventories and optional item frames are then placed.
         """
+        self._operation_edit_started = False
+        self._validate_selection_bounds()
         total_start = time.perf_counter()
         operation_failed = False
         self._reset_external_language_operation_state()
         self._reset_conversion_operation_state()
         self._reset_amulet_translator_capability_state()
 
-        # Saves frequently used settings before scanning so the operation does not repeatedly
-        # read interface controls and files for every block.
+        # Frequently used settings are captured before scanning. This avoids
+        # reading the same controls for every block while the export is running.
         self._operation_include_unusual = bool(
             self.include_unusual.GetValue()
         )
@@ -20709,8 +22129,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._queue_missing_installed_language_entries()
             self._write_pending_found_entries()
 
-        # External conversion rules are parsed and checked once before scanning, allowing
-        # quick dictionary lookups during the scan.
+        # External conversion rules are read and checked once before scanning
+        # so repeated lookups can use a dictionary directly.
         if self._operation_use_conversion_entries:
             self._ensure_conversion_entries_loaded()
 
@@ -20851,6 +22271,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Total operation time: {self._format_seconds(time.perf_counter() - total_start)}")
                 return
 
+            # Inventory capacity and storage coordinates are planned before
+            # changing the world. An insufficient-space error can therefore
+            # stop the export without clearing any selected blocks.
             planning_start = time.perf_counter()
 
             total_items = sum(counts.values())
@@ -20986,6 +22409,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log_skipped_block_report(skipped_counts, skipped_by_reason)
 
+            # From this point a failure may leave partial world edits. The
+            # exception handler passes such failures to Amulet's operation
+            # system rather than reporting a normal completion.
+            self._operation_edit_started = True
             clear_start = time.perf_counter()
             preserved_bedrock, cleared_blocks, fast_clear_result = self._clear_selection_in_chunks(protected_positions)
             clear_time = time.perf_counter() - clear_start
@@ -21018,6 +22445,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Preserved bedrock blocks during clear: {preserved_bedrock:,}")
 
             self._log(f"Selected positions cleared: {cleared_blocks:,}")
+            missing_positions = scanned_positions - preserved_bedrock - cleared_blocks
+            if missing_positions > 0:
+                self._log(f"Selected positions in missing chunks not cleared: {missing_positions:,}")
             self._log(f"Clear time: {self._format_seconds(clear_time)}")
             self._log(f"Clear speed: {self._format_rate(cleared_blocks, clear_time, 'positions')}")
             self._log(f"Fast direct chunk clear result: {fast_clear_result}")
@@ -21065,11 +22495,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log("Finished. The selected blocks were moved into storage.")
 
-        except Exception as exc:
+        except BaseException as exc:
             operation_failed = True
             self._log("")
             self._log(f"Operation failed: {exc}")
             self._log(f"Total operation time before failure: {self._format_seconds(time.perf_counter() - total_start)}")
+            # Propagating a write failure allows Amulet to restore its last undo
+            # point. Returning normally could leave partial changes in the world.
+            if self._operation_edit_started or not isinstance(exc, Exception):
+                raise
         finally:
             try:
                 self._finalize_report()
