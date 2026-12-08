@@ -2,7 +2,7 @@
 
 A collection of free utility plugins for Amulet Map Editor and optional companion tools for Minecraft Bedrock Edition. The project focuses on practical world-editing automation, cleanup, interface improvements, quality-of-life features, and reducing repetitive manual work. For download and installation instructions, see [Plugin Installation and Compatibility](#plugin-installation-and-compatibility).
 
-Some tools are broadly useful, while others are designed for specific workflows, specialized tasks, or uncommon situations. Each is intended to save time, improve usability, or make tedious and awkward editing tasks easier to manage.
+Some tools are broadly useful, while others are designed for specialized workflows, uncommon situations, or tasks that are otherwise tedious or difficult to perform manually.
 
 The collection is designed for map creators, builders, technical players, testers, world editors, and anyone who regularly works with Amulet or Minecraft Bedrock Edition. Bug reports, feature requests, testing notes, documentation improvements, and new ideas are welcome.
 
