@@ -2060,6 +2060,64 @@ def _rounded_scanline_inset(width, height, radius, y):
     inset = int(max(0.0, radius - remaining ** 0.5) + 0.999)
     return min(radius, inset)
 
+def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
+    radius = max(1, min(int(radius), width // 2, height // 2))
+    start = 0
+    inset = _rounded_scanline_inset(width, height, radius, 0)
+    row = 1
+    while row < height:
+        next_inset = _rounded_scanline_inset(width, height, radius, row)
+        if next_inset != inset:
+            row_width = width - inset * 2
+            if row_width > 0:
+                dc.DrawRectangle(x + inset, y + start, row_width, row - start)
+            start = row
+            inset = next_inset
+        if radius <= row < height - radius:
+            row = height - radius
+        else:
+            row += 1
+    row_width = width - inset * 2
+    if row_width > 0:
+        dc.DrawRectangle(x + inset, y + start, row_width, height - start)
+
+
+def _paint_cached_control(window, draw, appearance):
+    dc = wx.AutoBufferedPaintDC(window)
+    size = window.GetClientSize()
+    try:
+        scale = float(window.GetContentScaleFactor())
+        dpi = float(window.GetDPIScaleFactor())
+        key = (size.width, size.height, scale, dpi,
+               tuple(_parent_background(window).Get()), appearance())
+        cached = getattr(window, "_render_cache", None)
+        if cached is not None and cached[0] == key:
+            dc.DrawBitmap(cached[1], 0, 0, False)
+            return
+        window._render_cache = None
+        if size.width > 1 and size.height > 1 and size.width * size.height * max(1.0, scale) ** 2 <= 1048576:
+            bitmap = wx.Bitmap()
+            if os.name == "nt":
+                created = bitmap.Create(size.width, size.height, 24)
+                if created:
+                    bitmap.SetScaleFactor(dpi)
+            else:
+                created = bitmap.Create(size.width, size.height, dc)
+            if created and bitmap.IsOk() and bitmap.GetLogicalSize() == size:
+                memory = wx.MemoryDC(bitmap)
+                try:
+                    rendered = memory.IsOk() and draw(memory, size)
+                finally:
+                    memory.SelectObject(wx.NullBitmap)
+                if rendered:
+                    dc.DrawBitmap(bitmap, 0, 0, False)
+                    window._render_cache = (key, bitmap)
+                    return
+    except Exception:
+        window._render_cache = None
+    draw(dc, size)
+
+
 class RoundedPanel(wx.Panel):
 
     def __init__(
@@ -2090,13 +2148,22 @@ class RoundedPanel(wx.Panel):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        if self._clear_background is not None:
+            dc = wx.AutoBufferedPaintDC(self)
+            self._draw_control(dc, self.GetClientSize())
+        else:
+            _paint_cached_control(self, self._draw_control, self._paint_key)
+
+    def _paint_key(self):
+        return (self._radius, max(1, _dip(self, self._radius)),
+                tuple(self._fill.Get()), tuple(self._border.Get()))
+
+    def _draw_control(self, dc, size):
         clear_colour = self._clear_background or _parent_background(self)
         dc.SetBackground(wx.Brush(clear_colour))
         dc.Clear()
-        size = self.GetClientSize()
         if size.width <= 1 or size.height <= 1:
-            return
+            return False
 
         radius = max(1, _dip(self, self._radius))
         if self._clear_background is not None:
@@ -2106,21 +2173,7 @@ class RoundedPanel(wx.Panel):
 
             dc.SetPen(wx.Pen(self._border, 1))
             dc.SetBrush(wx.Brush(self._border))
-            for y in range(height):
-                outer_inset = _rounded_scanline_inset(
-                    width,
-                    height,
-                    radius,
-                    y,
-                )
-                row_width = width - outer_inset * 2
-                if row_width > 0:
-                    dc.DrawRectangle(
-                        outer_inset,
-                        y,
-                        row_width,
-                        1,
-                    )
+            _draw_rounded_scanline_bands(dc, 0, 0, width, height, radius)
 
             border_width = 1
             inner_x = border_width
@@ -2131,26 +2184,14 @@ class RoundedPanel(wx.Panel):
 
             dc.SetPen(wx.Pen(self._fill, 1))
             dc.SetBrush(wx.Brush(self._fill))
-            for local_y in range(inner_height):
-                inner_inset = _rounded_scanline_inset(
-                    inner_width,
-                    inner_height,
-                    inner_radius,
-                    local_y,
-                )
-                row_width = inner_width - inner_inset * 2
-                if row_width > 0:
-                    dc.DrawRectangle(
-                        inner_x + inner_inset,
-                        inner_y + local_y,
-                        row_width,
-                        1,
-                    )
-            return
+            _draw_rounded_scanline_bands(
+                dc, inner_x, inner_y, inner_width, inner_height, inner_radius,
+            )
+            return True
 
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.Pen(self._border, 1))
         gc.SetBrush(wx.Brush(self._fill))
         inset = 0.5
@@ -2161,6 +2202,7 @@ class RoundedPanel(wx.Panel):
             max(1, size.height - 1),
             radius,
         )
+        return True
 
 class ModernButton(wx.Control):
 
@@ -2303,16 +2345,24 @@ class ModernButton(wx.Control):
         return fill, AUTO_FARMLAND_THEME["text"], AUTO_FARMLAND_THEME["border"]
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+    def _paint_key(self):
+        return (self.GetFont().GetNativeFontInfoDesc(), self._label,
+                self._content_alignment, self._trailing_chevron,
+                tuple(tuple(c.Get()) for c in self._colors()),
+                tuple(AUTO_FARMLAND_THEME["accent_hover"].Get()),
+                self.HasFocus() and self.IsAvailable() and not self.IsBusy())
+
+    def _draw_control(self, dc, size):
         dc.SetBackground(wx.Brush(_parent_background(self)))
         dc.Clear()
-        size = self.GetClientSize()
         if size.width <= 1 or size.height <= 1:
-            return
+            return False
         fill, text_color, border = self._colors()
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.Pen(border, 1))
         gc.SetBrush(wx.Brush(fill))
         gc.DrawRoundedRectangle(0.5, 0.5, max(1, size.width - 1), max(1, size.height - 1), _dip(self, 9))
@@ -2349,6 +2399,7 @@ class ModernButton(wx.Control):
             gc.SetPen(wx.Pen(AUTO_FARMLAND_THEME["accent_hover"], 1))
             gc.SetBrush(wx.TRANSPARENT_BRUSH)
             gc.DrawRoundedRectangle(2.5, 2.5, max(1, size.width - 5), max(1, size.height - 5), _dip(self, 7))
+        return True
 
     def _on_enter(self, event):
         self._hovered = True
@@ -2457,10 +2508,17 @@ class ModernCheckBox(wx.Control):
         return result
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+    def _paint_key(self):
+        return (self.GetFont().GetNativeFontInfoDesc(), self._label,
+                self._value, self._hovered, self.IsEnabled(), self.HasFocus(),
+                tuple(tuple(AUTO_FARMLAND_THEME[k].Get()) for k in
+                      ("accent", "surface_alt", "surface_hover", "accent_hover", "border", "text", "disabled")))
+
+    def _draw_control(self, dc, size):
         dc.SetBackground(wx.Brush(_parent_background(self)))
         dc.Clear()
-        size = self.GetClientSize()
         box_size = _dip(self, UI_CHECKBOX_BOX_SIZE)
         box_x = _dip(self, UI_CHECKBOX_LEFT_PADDING)
         box_y = max(0, (size.height - box_size) / 2)
@@ -2472,7 +2530,7 @@ class ModernCheckBox(wx.Control):
         text_color = AUTO_FARMLAND_THEME["text"] if enabled else AUTO_FARMLAND_THEME["disabled"]
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.Pen(border, 1))
         gc.SetBrush(wx.Brush(fill))
         gc.DrawRoundedRectangle(box_x + 0.5, box_y + 0.5, box_size - 1, box_size - 1, _dip(self, 4))
@@ -2489,6 +2547,7 @@ class ModernCheckBox(wx.Control):
             + _dip(self, UI_CHECKBOX_LABEL_GAP),
             (size.height - th) / 2,
         )
+        return True
 
     def _on_enter(self, event):
         self._hovered = True
@@ -2578,12 +2637,19 @@ class ModernSlider(wx.Control):
             _emit_command_event(self, wx.EVT_SLIDER)
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+    def _paint_key(self):
+        return (self._value, self._minimum, self._maximum, self._track_bounds(),
+                self._dragging, self._hovered, self.IsEnabled(), self.HasFocus(),
+                tuple(tuple(AUTO_FARMLAND_THEME[k].Get()) for k in
+                      ("border_soft", "accent", "disabled", "accent_hover", "border")))
+
+    def _draw_control(self, dc, size):
         dc.SetBackground(wx.Brush(_parent_background(self)))
         dc.Clear()
-        size = self.GetClientSize()
         if size.width <= 1 or size.height <= 1:
-            return
+            return False
         start, end = self._track_bounds()
         center_y = size.height / 2
         ratio = 0.0 if self._maximum == self._minimum else (self._value - self._minimum) / (self._maximum - self._minimum)
@@ -2592,7 +2658,7 @@ class ModernSlider(wx.Control):
         knob_radius = _dip(self, 7 if self._dragging or self._hovered else 6)
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.TRANSPARENT_PEN)
         gc.SetBrush(wx.Brush(AUTO_FARMLAND_THEME["border_soft"]))
         gc.DrawRoundedRectangle(start, center_y - track_height / 2, max(1, end - start), track_height, track_height / 2)
@@ -2601,6 +2667,7 @@ class ModernSlider(wx.Control):
         gc.SetPen(wx.Pen(AUTO_FARMLAND_THEME["accent_hover"] if self.HasFocus() else AUTO_FARMLAND_THEME["border"], 1))
         gc.SetBrush(wx.Brush(AUTO_FARMLAND_THEME["accent_hover"] if self._hovered and self.IsEnabled() else AUTO_FARMLAND_THEME["accent"]))
         gc.DrawEllipse(knob_x - knob_radius, center_y - knob_radius, knob_radius * 2, knob_radius * 2)
+        return True
 
     def _on_enter(self, event):
         self._hovered = True
@@ -2752,19 +2819,20 @@ class ModernScrollViewport(wx.Panel):
     def _modern_scroll_to_pixel(self, offset, refresh=True):
         _old, _viewport, _content, maximum, _ppu = self._modern_scroll_metrics()
         offset = max(0.0, min(float(offset), maximum))
-        if abs(offset - self._offset) < 0.5:
-            return
-        self._offset = offset
+        pixel = int(round(offset))
+        if pixel == int(round(self._offset)):
+            return False
         try:
-
-            self._content.SetPosition((0, -int(round(offset))))
+            self._content.SetPosition((0, -pixel))
         except Exception:
-            return
+            return False
+        self._offset = offset
         if refresh:
             try:
                 self.Refresh(False)
             except Exception:
                 pass
+        return True
 
     def ScrollChildIntoView(self, child, margin=4):
         if child is None:
@@ -2891,21 +2959,19 @@ class ModernScrollBar(wx.Control):
     def _scroll_to_pixel(self, offset):
         target = self._target()
         if target is None:
-            return
-        _current, _viewport, _content, maximum, _pixels_per_unit = self._metrics()
-        offset = max(0.0, min(float(offset), maximum))
+            return False
         try:
-            target._modern_scroll_to_pixel(
+            moved = target._modern_scroll_to_pixel(
                 offset,
                 refresh=not self._dragging,
             )
         except Exception:
-            return
-
-        self.Refresh(False)
+            return False
+        if moved:
+            self.Refresh(False)
+        return moved
 
     def _notify_scrolled(self):
-        self.Refresh(False)
         callback = self._on_scrolled
         if callback is None:
             return
@@ -3123,10 +3189,10 @@ class ModernScrollBar(wx.Control):
             event.Skip()
             return
         wheel_pixels = max(float(_dip(target, 24)), self._wheel_pixels)
-        self._scroll_to_pixel(
+        if self._scroll_to_pixel(
             offset - whole_steps * lines * wheel_pixels / 3.0
-        )
-        self._notify_scrolled()
+        ):
+            self._notify_scrolled()
 
     def _on_target_size(self, event):
         try:
@@ -3232,16 +3298,22 @@ class ModernIconChoiceOption(ModernChoiceOption):
         return [lines[0], second or "…"]
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        _paint_cached_control(self, self._draw_tile, self._paint_key)
+
+    def _paint_key(self):
+        return (self.GetFont().GetNativeFontInfoDesc(), self._label, id(self._bitmap),
+                tuple(tuple(color.Get()) for color in self._colors()),
+                tuple(AUTO_FARMLAND_THEME["muted"].Get()), tuple(AUTO_FARMLAND_THEME["console_bg"].Get()),
+                tuple(AUTO_FARMLAND_THEME["accent_hover"].Get()),
+                self.HasFocus() and self.IsAvailable() and not self.IsBusy())
+
+    def _draw_tile(self, dc, size):
         dc.SetBackground(wx.Brush(_parent_background(self)))
         dc.Clear()
-        size = self.GetClientSize()
-        if size.width <= 1 or size.height <= 1:
-            return
         fill, text_color, border = self._colors()
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.Pen(border, 1))
         gc.SetBrush(wx.Brush(fill))
         gc.DrawRoundedRectangle(
@@ -3343,6 +3415,7 @@ class ModernIconChoiceOption(ModernChoiceOption):
                 max(1, size.height - 5),
                 _dip(self, 7),
             )
+        return True
 
 class ModernChoicePopup(wx.Frame):
 
@@ -3969,6 +4042,7 @@ class ModernChoice(wx.Panel):
                 show = bool(bitmap.IsOk())
             except Exception:
                 show = False
+        self._render_cache = None
         self._selected_icon_bitmap = bitmap if show else wx.NullBitmap
         self._selected_icon_visible = bool(show)
         try:
@@ -4076,16 +4150,21 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def _on_paint(self, _event):
-        dc = wx.AutoBufferedPaintDC(self)
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+    def _paint_key(self):
+        return (self._radius, self._selected_icon_slot, self._selected_icon_visible,
+                id(self._selected_icon_bitmap), tuple(tuple(c.Get()) for c in self._visual_colors()))
+
+    def _draw_control(self, dc, size):
         dc.SetBackground(wx.Brush(_parent_background(self)))
         dc.Clear()
-        size = self.GetClientSize()
         if size.width <= 1 or size.height <= 1:
-            return
+            return False
         fill, _text_color, border = self._visual_colors()
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
-            return
+            return False
         gc.SetPen(wx.Pen(border, 1))
         gc.SetBrush(wx.Brush(fill))
         gc.DrawRoundedRectangle(
@@ -4119,6 +4198,7 @@ class ModernChoice(wx.Panel):
                 bitmap_width,
                 bitmap_height,
             )
+        return True
 
     def _on_size(self, event):
         try:
