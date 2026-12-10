@@ -6284,7 +6284,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     def _build_launcher_ui(self):
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
-        margin = 6
+        margin = _dip(self, 6)
         title = wx.StaticText(self, label="Auto Farmland")
         try:
             font = title.GetFont()
@@ -6311,8 +6311,11 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
         self.launcher_status = wx.StaticText(self, label="Opens automatically.")
         outer.Add(self.launcher_status, 0, wx.ALL | wx.EXPAND, margin)
-        self.SetMinSize((150, 130))
-        self.SetSize((150, 130))
+        minimum = outer.GetMinSize()
+        size = (max(_dip(self, 150), minimum.width), max(_dip(self, 130), minimum.height))
+        self.SetMinSize(size)
+        self.SetSize(size)
+        self.Layout()
 
     def _create_card(self, parent, title, subtitle=None):
         card = RoundedPanel(parent)
