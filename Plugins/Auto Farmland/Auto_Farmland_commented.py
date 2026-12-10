@@ -2354,6 +2354,38 @@ def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
         dc.DrawRectangle(x + inset, y + start, row_width, height - start)
 
 
+def _watch_enabled_appearance(window, apply_visual_state=None):
+    """Keeps a custom control's appearance in step with its enabled state.
+
+    A dialog or parent window can temporarily disable its controls without calling
+    their Enable methods. The control checks its effective state when the event
+    queue becomes idle and before painting. Only a change in that state requires
+    its appearance to be updated. Controls with separate labels can also update
+    those labels through their existing appearance method.
+    """
+    window._enabled_appearance = window.IsEnabled()
+
+    def synchronize(event):
+        event.Skip()
+        if window.IsBeingDeleted():
+            return
+        painting = event.GetEventType() == wx.EVT_PAINT.typeId
+        enabled = window.IsEnabled()
+        if enabled == window._enabled_appearance:
+            return
+        if not painting and not window.IsShownOnScreen():
+            return
+        window._enabled_appearance = enabled
+        if apply_visual_state is not None:
+            apply_visual_state()
+        elif not painting:
+            window.Refresh(False)
+
+    window.SetExtraStyle(window.GetExtraStyle() | wx.WS_EX_PROCESS_IDLE)
+    window.Bind(wx.EVT_IDLE, synchronize)
+    window.Bind(wx.EVT_PAINT, synchronize)
+
+
 def _paint_cached_control(window, draw, appearance):
     """Reuses the last rendered control image while its appearance stays unchanged.
 
@@ -2772,6 +2804,7 @@ class ModernCheckBox(wx.Control):
         self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
+        _watch_enabled_appearance(self)
 
     def SetLabel(self, label):
         self._label = str(label)
@@ -2917,6 +2950,7 @@ class ModernSlider(wx.Control):
         self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
+        _watch_enabled_appearance(self)
 
     def GetValue(self):
         return int(self._value)
@@ -3570,6 +3604,7 @@ class ModernChoiceOption(ModernButton):
         )
         self._selected = bool(selected)
         self.SetMinSize((-1, _dip(self, row_height)))
+        _watch_enabled_appearance(self)
 
     def SetSelected(self, selected):
         self._selected = bool(selected)
@@ -4393,6 +4428,7 @@ class ModernChoice(wx.Panel):
 
         self._refresh_selected_icon()
         self._apply_visual_state()
+        _watch_enabled_appearance(self, self._apply_visual_state)
 
     def SetShowIcons(self, show_icons=True):
         """Switches between the icon grid and the compact text-only list."""
@@ -4553,6 +4589,7 @@ class ModernChoice(wx.Panel):
         """Keeps the selector label, arrow and background consistent with its current visual state.
         The arrow points upward while the dropdown is open.
         """
+        self._enabled_appearance = self.IsEnabled()
         fill, text_color, _border = self._visual_colors()
         try:
             self.SetBackgroundColour(fill)
@@ -4820,6 +4857,7 @@ class CropToggleTile(wx.Control):
         self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
+        _watch_enabled_appearance(self)
 
     def GetLabel(self):
         """Returns the crop label through the standard control-style API."""
