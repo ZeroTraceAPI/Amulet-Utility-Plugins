@@ -26,11 +26,16 @@ Applies a dark theme to Amulet, including newly opened panels. The original colo
 
 ## Optional Companion Tool
 
-### [World Chunk Pre-Generator](Companion-Tools/World-Chunk-Pre-Generator)
+### [World Chunk Pre-Generator](Companion%20Tools/World%20Chunk%20Pre-Generator)
 
-Temporarily moves the player through a centered square area so Minecraft Bedrock Edition can generate and save nearby chunks in advance. It is intended for Amulet preparation, map testing, and reducing later terrain-generation pauses. It does not keep chunks loaded after the operation ends.
+<details>
+<summary>Details</summary>
 
-See the tool's [README](Companion-Tools/World-Chunk-Pre-Generator/README.md) for installation and usage or [`COMMANDS.md`](Companion-Tools/World-Chunk-Pre-Generator/COMMANDS.md) for commands.
+Pre-generates a customizable square area around the player in Minecraft Bedrock Edition using temporary chunk loading without moving the player. It is intended for Amulet preparation, map testing, and reducing later terrain-generation pauses. Optimized generation selects batch sizes automatically, while Advanced configuration offers speed presets and manual settings. Temporary loading areas are removed when generation ends normally.
+
+See the tool's [README](Companion%20Tools/World%20Chunk%20Pre-Generator/README.md) for installation and usage or [COMMANDS.md](Companion%20Tools/World%20Chunk%20Pre-Generator/COMMANDS.md) for commands.
+
+</details>
 
 ## Screenshots
 
@@ -60,7 +65,7 @@ The repository includes two editions of each plugin. Both are intended to work t
 * **Uncommented:** Smaller file, recommended for normal use and included in release assets.
 * **Commented:** Includes explanations for anyone who wants to read, learn from, or edit the code.
 
-The difference in loading speed is normally very small but the uncommented edition is technically faster. Install only one edition of each plugin at a time; installing both can make the plugin appear twice in the Operations tab.
+The uncommented edition can load and complete operations slightly faster, although the difference is normally very small. Install only one edition of each plugin at a time; installing both can make the plugin appear twice in the Operations tab.
 
 </details>
 
