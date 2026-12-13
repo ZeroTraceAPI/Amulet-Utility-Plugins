@@ -62,4 +62,4 @@ Credit is retained for the original project concept and its role as the foundati
 
 ## License
 
-World Chunk Pre-Generator is covered by the repository's root Mozilla Public License 2.0.
+World Chunk Pre-Generator is licensed under the [Open Works Reciprocal License (OWRL), Version 1.0](../../LICENSE).
