@@ -84,3 +84,7 @@ If you do not want to create a GitHub account, or a message should not be public
 `ZeroTraceAPI@proton.me`
 
 Include the plugin or tool version, Amulet version, Minecraft Bedrock Edition version, operating system, and a clear description when relevant. Email support is not guaranteed, but reasonable project-related messages are welcome.
+
+## License
+
+Unless stated otherwise, all original material in this repository is licensed under the [Open Works Reciprocal License (OWRL), Version 1.0](LICENSE).

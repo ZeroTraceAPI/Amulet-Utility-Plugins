@@ -69,8 +69,8 @@ Leave boxes unchecked when they do not apply, and explain any testing that could
 
 By submitting this pull request, I confirm that:
 
-* [ ] I have read, understand, and agree to the contribution terms in [CONTRIBUTING.md](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/blob/main/CONTRIBUTING.md), and grant the permissions described in the agreement, including use of this contribution under future public Project licenses (including custom licenses), as described in Section 5.
-* [ ] I have the necessary rights and permissions to submit this contribution and grant the permissions described in the agreement. I have identified any third-party material and applicable licensing conditions, or confirmed that none are included.
+* [ ] I have read, understand, and agree to the contribution terms in [CONTRIBUTING.md](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/blob/main/CONTRIBUTING.md), including the permissions granted to the Maintainer to relicense my Contribution without further approval under public, proprietary, commercial, or other licensing terms, as described in Section 5.
+* [ ] I have the necessary rights and permissions to submit this Contribution and grant the permissions described in the agreement. I have disclosed any third-party material and applicable licensing conditions, or confirmed that none are included.
 
 Any requested licensing exceptions or additional permissions (if any):
 

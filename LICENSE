@@ -1,373 +1,1019 @@
-Mozilla Public License Version 2.0
-==================================
-
-1. Definitions
---------------
-
-1.1. "Contributor"
-    means each individual or legal entity that creates, contributes to
-    the creation of, or owns Covered Software.
-
-1.2. "Contributor Version"
-    means the combination of the Contributions of others (if any) used
-    by a Contributor and that particular Contributor's Contribution.
-
-1.3. "Contribution"
-    means Covered Software of a particular Contributor.
-
-1.4. "Covered Software"
-    means Source Code Form to which the initial Contributor has attached
-    the notice in Exhibit A, the Executable Form of such Source Code
-    Form, and Modifications of such Source Code Form, in each case
-    including portions thereof.
-
-1.5. "Incompatible With Secondary Licenses"
-    means
-
-    (a) that the initial Contributor has attached the notice described
-        in Exhibit B to the Covered Software; or
-
-    (b) that the Covered Software was made available under the terms of
-        version 1.1 or earlier of the License, but not also under the
-        terms of a Secondary License.
-
-1.6. "Executable Form"
-    means any form of the work other than Source Code Form.
-
-1.7. "Larger Work"
-    means a work that combines Covered Software with other material, in
-    a separate file or files, that is not Covered Software.
-
-1.8. "License"
-    means this document.
-
-1.9. "Licensable"
-    means having the right to grant, to the maximum extent possible,
-    whether at the time of the initial grant or subsequently, any and
-    all of the rights conveyed by this License.
-
-1.10. "Modifications"
-    means any of the following:
-
-    (a) any file in Source Code Form that results from an addition to,
-        deletion from, or modification of the contents of Covered
-        Software; or
-
-    (b) any new file in Source Code Form that contains any Covered
-        Software.
-
-1.11. "Patent Claims" of a Contributor
-    means any patent claim(s), including without limitation, method,
-    process, and apparatus claims, in any patent Licensable by such
-    Contributor that would be infringed, but for the grant of the
-    License, by the making, using, selling, offering for sale, having
-    made, import, or transfer of either its Contributions or its
-    Contributor Version.
-
-1.12. "Secondary License"
-    means either the GNU General Public License, Version 2.0, the GNU
-    Lesser General Public License, Version 2.1, the GNU Affero General
-    Public License, Version 3.0, or any later versions of those
-    licenses.
-
-1.13. "Source Code Form"
-    means the form of the work preferred for making modifications.
-
-1.14. "You" (or "Your")
-    means an individual or a legal entity exercising rights under this
-    License. For legal entities, "You" includes any entity that
-    controls, is controlled by, or is under common control with You. For
-    purposes of this definition, "control" means (a) the power, direct
-    or indirect, to cause the direction or management of such entity,
-    whether by contract or otherwise, or (b) ownership of more than
-    fifty percent (50%) of the outstanding shares or beneficial
-    ownership of such entity.
-
-2. License Grants and Conditions
---------------------------------
-
-2.1. Grants
-
-Each Contributor hereby grants You a world-wide, royalty-free,
-non-exclusive license:
-
-(a) under intellectual property rights (other than patent or trademark)
-    Licensable by such Contributor to use, reproduce, make available,
-    modify, display, perform, distribute, and otherwise exploit its
-    Contributions, either on an unmodified basis, with Modifications, or
-    as part of a Larger Work; and
-
-(b) under Patent Claims of such Contributor to make, use, sell, offer
-    for sale, have made, import, and otherwise transfer either its
-    Contributions or its Contributor Version.
-
-2.2. Effective Date
-
-The licenses granted in Section 2.1 with respect to any Contribution
-become effective for each Contribution on the date the Contributor first
-distributes such Contribution.
-
-2.3. Limitations on Grant Scope
-
-The licenses granted in this Section 2 are the only rights granted under
-this License. No additional rights or licenses will be implied from the
-distribution or licensing of Covered Software under this License.
-Notwithstanding Section 2.1(b) above, no patent license is granted by a
-Contributor:
-
-(a) for any code that a Contributor has removed from Covered Software;
-    or
-
-(b) for infringements caused by: (i) Your and any other third party's
-    modifications of Covered Software, or (ii) the combination of its
-    Contributions with other software (except as part of its Contributor
-    Version); or
-
-(c) under Patent Claims infringed by Covered Software in the absence of
-    its Contributions.
-
-This License does not grant any rights in the trademarks, service marks,
-or logos of any Contributor (except as may be necessary to comply with
-the notice requirements in Section 3.4).
-
-2.4. Subsequent Licenses
-
-No Contributor makes additional grants as a result of Your choice to
-distribute the Covered Software under a subsequent version of this
-License (see Section 10.2) or under the terms of a Secondary License (if
-permitted under the terms of Section 3.3).
-
-2.5. Representation
-
-Each Contributor represents that the Contributor believes its
-Contributions are its original creation(s) or it has sufficient rights
-to grant the rights to its Contributions conveyed by this License.
-
-2.6. Fair Use
-
-This License is not intended to limit any rights You have under
-applicable copyright doctrines of fair use, fair dealing, or other
-equivalents.
-
-2.7. Conditions
-
-Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
-in Section 2.1.
-
-3. Responsibilities
--------------------
-
-3.1. Distribution of Source Form
-
-All distribution of Covered Software in Source Code Form, including any
-Modifications that You create or to which You contribute, must be under
-the terms of this License. You must inform recipients that the Source
-Code Form of the Covered Software is governed by the terms of this
-License, and how they can obtain a copy of this License. You may not
-attempt to alter or restrict the recipients' rights in the Source Code
-Form.
-
-3.2. Distribution of Executable Form
-
-If You distribute Covered Software in Executable Form then:
-
-(a) such Covered Software must also be made available in Source Code
-    Form, as described in Section 3.1, and You must inform recipients of
-    the Executable Form how they can obtain a copy of such Source Code
-    Form by reasonable means in a timely manner, at a charge no more
-    than the cost of distribution to the recipient; and
-
-(b) You may distribute such Executable Form under the terms of this
-    License, or sublicense it under different terms, provided that the
-    license for the Executable Form does not attempt to limit or alter
-    the recipients' rights in the Source Code Form under this License.
-
-3.3. Distribution of a Larger Work
-
-You may create and distribute a Larger Work under terms of Your choice,
-provided that You also comply with the requirements of this License for
-the Covered Software. If the Larger Work is a combination of Covered
-Software with a work governed by one or more Secondary Licenses, and the
-Covered Software is not Incompatible With Secondary Licenses, this
-License permits You to additionally distribute such Covered Software
-under the terms of such Secondary License(s), so that the recipient of
-the Larger Work may, at their option, further distribute the Covered
-Software under the terms of either this License or such Secondary
-License(s).
-
-3.4. Notices
-
-You may not remove or alter the substance of any license notices
-(including copyright notices, patent notices, disclaimers of warranty,
-or limitations of liability) contained within the Source Code Form of
-the Covered Software, except that You may alter any license notices to
-the extent required to remedy known factual inaccuracies.
-
-3.5. Application of Additional Terms
-
-You may choose to offer, and to charge a fee for, warranty, support,
-indemnity or liability obligations to one or more recipients of Covered
-Software. However, You may do so only on Your own behalf, and not on
-behalf of any Contributor. You must make it absolutely clear that any
-such warranty, support, indemnity, or liability obligation is offered by
-You alone, and You hereby agree to indemnify every Contributor for any
-liability incurred by such Contributor as a result of warranty, support,
-indemnity or liability terms You offer. You may include additional
-disclaimers of warranty and limitations of liability specific to any
-jurisdiction.
-
-4. Inability to Comply Due to Statute or Regulation
----------------------------------------------------
-
-If it is impossible for You to comply with any of the terms of this
-License with respect to some or all of the Covered Software due to
-statute, judicial order, or regulation then You must: (a) comply with
-the terms of this License to the maximum extent possible; and (b)
-describe the limitations and the code they affect. Such description must
-be placed in a text file included with all distributions of the Covered
-Software under this License. Except to the extent prohibited by statute
-or regulation, such description must be sufficiently detailed for a
-recipient of ordinary skill to be able to understand it.
-
-5. Termination
---------------
-
-5.1. The rights granted under this License will terminate automatically
-if You fail to comply with any of its terms. However, if You become
-compliant, then the rights granted under this License from a particular
-Contributor are reinstated (a) provisionally, unless and until such
-Contributor explicitly and finally terminates Your grants, and (b) on an
-ongoing basis, if such Contributor fails to notify You of the
-non-compliance by some reasonable means prior to 60 days after You have
-come back into compliance. Moreover, Your grants from a particular
-Contributor are reinstated on an ongoing basis if such Contributor
-notifies You of the non-compliance by some reasonable means, this is the
-first time You have received notice of non-compliance with this License
-from such Contributor, and You become compliant prior to 30 days after
-Your receipt of the notice.
-
-5.2. If You initiate litigation against any entity by asserting a patent
-infringement claim (excluding declaratory judgment actions,
-counter-claims, and cross-claims) alleging that a Contributor Version
-directly or indirectly infringes any patent, then the rights granted to
-You by any and all Contributors for the Covered Software under Section
-2.1 of this License shall terminate.
-
-5.3. In the event of termination under Sections 5.1 or 5.2 above, all
-end user license agreements (excluding distributors and resellers) which
-have been validly granted by You or Your distributors under this License
-prior to termination shall survive termination.
-
-************************************************************************
-*                                                                      *
-*  6. Disclaimer of Warranty                                           *
-*  -------------------------                                           *
-*                                                                      *
-*  Covered Software is provided under this License on an "as is"       *
-*  basis, without warranty of any kind, either expressed, implied, or  *
-*  statutory, including, without limitation, warranties that the       *
-*  Covered Software is free of defects, merchantable, fit for a        *
-*  particular purpose or non-infringing. The entire risk as to the     *
-*  quality and performance of the Covered Software is with You.        *
-*  Should any Covered Software prove defective in any respect, You     *
-*  (not any Contributor) assume the cost of any necessary servicing,   *
-*  repair, or correction. This disclaimer of warranty constitutes an   *
-*  essential part of this License. No use of any Covered Software is   *
-*  authorized under this License except under this disclaimer.         *
-*                                                                      *
-************************************************************************
-
-************************************************************************
-*                                                                      *
-*  7. Limitation of Liability                                          *
-*  --------------------------                                          *
-*                                                                      *
-*  Under no circumstances and under no legal theory, whether tort      *
-*  (including negligence), contract, or otherwise, shall any           *
-*  Contributor, or anyone who distributes Covered Software as          *
-*  permitted above, be liable to You for any direct, indirect,         *
-*  special, incidental, or consequential damages of any character      *
-*  including, without limitation, damages for lost profits, loss of    *
-*  goodwill, work stoppage, computer failure or malfunction, or any    *
-*  and all other commercial damages or losses, even if such party      *
-*  shall have been informed of the possibility of such damages. This   *
-*  limitation of liability shall not apply to liability for death or   *
-*  personal injury resulting from such party's negligence to the       *
-*  extent applicable law prohibits such limitation. Some               *
-*  jurisdictions do not allow the exclusion or limitation of           *
-*  incidental or consequential damages, so this exclusion and          *
-*  limitation may not apply to You.                                    *
-*                                                                      *
-************************************************************************
-
-8. Litigation
--------------
-
-Any litigation relating to this License may be brought only in the
-courts of a jurisdiction where the defendant maintains its principal
-place of business and such litigation shall be governed by laws of that
-jurisdiction, without reference to its conflict-of-law provisions.
-Nothing in this Section shall prevent a party's ability to bring
-cross-claims or counter-claims.
-
-9. Miscellaneous
-----------------
-
-This License represents the complete agreement concerning the subject
-matter hereof. If any provision of this License is held to be
-unenforceable, such provision shall be reformed only to the extent
-necessary to make it enforceable. Any law or regulation which provides
-that the language of a contract shall be construed against the drafter
-shall not be used to construe this License against a Contributor.
-
-10. Versions of the License
----------------------------
-
-10.1. New Versions
-
-Mozilla Foundation is the license steward. Except as provided in Section
-10.3, no one other than the license steward has the right to modify or
-publish new versions of this License. Each version will be given a
-distinguishing version number.
-
-10.2. Effect of New Versions
-
-You may distribute the Covered Software under the terms of the version
-of the License under which You originally received the Covered Software,
-or under the terms of any subsequent version published by the license
-steward.
-
-10.3. Modified Versions
-
-If you create software not governed by this License, and you want to
-create a new license for such software, you may create and use a
-modified version of this License if you rename the license and remove
-any references to the name of the license steward (except to note that
-such modified license differs from this License).
-
-10.4. Distributing Source Code Form that is Incompatible With Secondary
-Licenses
-
-If You choose to distribute Source Code Form that is Incompatible With
-Secondary Licenses under the terms of this version of the License, the
-notice described in Exhibit B of this License must be attached.
-
-Exhibit A - Source Code Form License Notice
--------------------------------------------
-
-  This Source Code Form is subject to the terms of the Mozilla Public
-  License, v. 2.0. If a copy of the MPL was not distributed with this
-  file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-If it is not possible or desirable to put the notice in a particular
-file, then You may include the notice in a location (such as a LICENSE
-file in a relevant directory) where a recipient would be likely to look
-for such a notice.
-
-You may add additional accurate notices of copyright ownership.
-
-Exhibit B - "Incompatible With Secondary Licenses" Notice
----------------------------------------------------------
-
-  This Source Code Form is "Incompatible With Secondary Licenses", as
-  defined by the Mozilla Public License, v. 2.0.
+Open Works Reciprocal License (OWRL)
+Version 1.0
+
+1. Definitions and scope
+
+1.1. This License means the numbered official Open Works Reciprocal License
+     text identified in the applicable licensing notice. A Licensor is a
+     person or legal entity granting rights under this License within its
+     authority. You means the person or legal entity exercising those
+     permissions. A Contributor is a Licensor of original Covered Material or
+     a Contribution (material or a change licensed by that Contributor). A
+     Contributor Version is that Contribution together with the Covered
+     Material into which the Contributor incorporated it when making the
+     Contribution available.
+
+1.2. Covered Material means material expressly designated under this License
+     by an authorized Licensor, including its protected portions,
+     representations in any medium or format, and Modifications within Section
+     4. Designation does not automatically cover other material in the same
+     project, repository, archive, device or service. A Modification is a
+     change to Covered Material or incorporation of its protected expression
+     within Section 4. Underlying Covered Material remains covered even if the
+     change is not copyrightable.
+
+1.3. Source Form means the genuinely editable representation or
+     representations used or preferred in actual creation and modification of
+     the particular covered version, including material changes made directly
+     to generated representations. A faithfully migrated or extracted editable
+     representation may qualify if it preserves covered expression, changes
+     and editing structure necessary for ordinary further modification.
+     Corresponding Covered Source means the relevant Covered Material's Source
+     Form and additional covered materials and information required by Section
+     5. A representation used merely for display, transmission, execution or
+     export is not sufficient solely because it is the only surviving copy.
+     This definition requires no retention of every intermediate or private
+     historical version.
+
+1.4. Independent Material is material outside Section 4's coverage boundary,
+     including material created without incorporating protected Covered
+     Material and remaining outside a covered source unit or inseparable
+     covered adaptation. A Larger Work combines Covered Material and
+     Independent Material. An Output results from using a tool, process or
+     work; its coverage depends on its contents and Section 4, not merely the
+     tool used.
+
+1.5. Share (and Sharing) means supplying a copy of Covered Material to another
+     person or legal entity, in Source Form or otherwise, including by sale,
+     gift, lending or electronic delivery, in reliance on this License. Making
+     or returning working copies within Section 2.2's internal-operation
+     permission is not Sharing solely for that reason; supply for independent
+     use is not exempt.
+
+Sharing also includes making a fixed creative work containing Covered Material
+publicly available for individual on-demand viewing, listening or other access
+insofar as that act exercises an applicable exclusive right granted by this
+License. This includes fixed standalone covered works, covered adaptations and
+fixed Section 4.4 productions. Sections 4, 5, 8 and 10 govern the applicable
+reciprocity, source, notices and direct grants for the covered material
+without deeming such access statutory distribution or covering unrelated
+components. Live noninteractive performance or display alone, mere reference
+or link without a separate licensed act, and independently lawful
+dissemination do not trigger this condition. Section 6 separately addresses
+External Functional Access.
+
+1.6. External Functional Access means service operation of Covered Material in
+     the circumstances of Section 6. A Supplier is a person or legal entity
+     that Shares Covered Material or provides qualifying External Functional
+     Access in reliance on this License. An Entitled Recipient is a person to
+     whom the Supplier Shares Covered Material (including a member of the
+     audience of qualifying fixed creative dissemination) or offers the
+     qualifying task through Section 6's routes, for the corresponding
+     version. Processing someone's data or delivering a separate result alone
+     does not confer entitlement, which is limited to obligations actually
+     triggered by that Supplier. A Source Offer is the Supplier's communicated
+     undertaking and reasonably discoverable means of obtaining Corresponding
+     Covered Source under Section 5 instead of complete direct delivery at the
+     relevant time.
+
+1.7. References to rights and protected expression concern protection under
+     applicable law, including, where relevant, the subject matter of
+     exclusive economic rights granted in Section 2.1. This License creates no
+     exclusive rights in ideas, methods, facts, functional principles, the
+     public domain or independent implementations. Ownership of a copy is
+     distinct from intellectual property ownership. No proportion, size,
+     value, labor contribution or packaging alone determines ownership or
+     reciprocal scope.
+
+2. Permission grants and reserved rights
+
+2.1. Upon authorized release under this License, the Licensor grants every
+     recipient worldwide, nonexclusive, royalty-free permission for the
+     duration of the applicable rights, subject to Sections 3 through 11 as
+     applicable, to use, reproduce, modify, adapt, translate, distribute,
+     communicate, publicly display and publicly perform the designated Covered
+     Material and authorize these acts under Section 10. This grant covers
+     copyright and, where recognized by law, performers' and producers'
+     exclusive economic rights in designated sound recordings and audiovisual
+     fixations, including designated recordings of broadcasts. Each right is
+     granted only within the Licensor's actual authority and designation for
+     the stated acts; association with or embodiment in Covered Material alone
+     does not grant rights in underlying compositions, scripts, separate
+     recordings or other material. Release of a recording alone authorizes
+     neither fixation of an undesignated live event nor retransmission of a
+     separate broadcast signal. Commercial and noncommercial purposes are
+     permitted without discrimination by person, group, purpose or field of
+     activity. The grant is not withdrawable at the Licensor's discretion,
+     subject to Section 11 and mandatory law.
+
+2.2. You may possess, study, run and modify Covered Material privately or for
+     genuinely internal operations without an obligation to disclose changes
+     solely for those activities, including acts on Your behalf by persons
+     acting solely within the same legal entity. You may entrust Covered
+     Material to a separate person, who may make or return working copies or
+     modifications solely to perform Your private or internal task on Your
+     behalf, within Your licensing authority, under Your direction and control
+     and with arrangements limiting entrusted working copies and Your own
+     nonpublic material to that task. This permission excludes independent
+     exploitation and supply to another principal; it neither restricts
+     independently granted public permissions over material lawfully obtained
+     outside the arrangement, determines contribution ownership, nor
+     authorizes restrictions on another Licensor's public grant. Entrusted use
+     must cease when its basis ends, subject to lawful retention requirements
+     and independent permissions. No particular contractual form is required.
+     Other licensed supply and external functional access remain subject to
+     applicable conditions. Sections 4 through 8 and 10 condition specified
+     licensed acts, not mere possession or reading. No separate contribution
+     or service agreement is required to obtain or exercise public
+     permissions. Section 13 and applicable law govern affirmative
+     undertakings.
+
+2.3. Within actual authority and to the extent legally permitted and necessary
+     to exercise the granted rights, the Licensor consents to those exercises
+     and will not assert its own moral rights solely to prevent them. This
+     limited consent and nonassertion neither transfer moral rights, replace
+     required specific consent or formalities, waive nonwaivable or another
+     person's rights, nor authorize false authorship, performance or
+     endorsement claims. Section 8.3's optional notice waivers are distinct.
+
+2.4. Section 3 alone grants patent rights. Separate database extraction or
+     reutilization rights and related rights not expressly granted in Section
+     2.1 are not granted by this License; copyright in original database
+     structure or protected contents may be granted within designation and
+     authority. Association with Covered Material grants no rights over
+     trademarks, personality, publicity, privacy, industrial designs, physical
+     manufacture as such, confidential information or independent third-party
+     rights. Nonwaivable remuneration and other mandatory obligations remain
+     unaffected. Section 2.5's independently lawful acts remain unrestricted;
+     disclosure contrary to law or another person's rights is not authorized.
+
+2.5. This License does not restrict acts independently authorized by statutory
+     exceptions, exhaustion, a separate lawful grant or other grounds not
+     requiring a Licensor's permission. Such acts need not rely on this
+     License. No public grant confers ownership of another person's
+     intellectual property.
+
+3. Patent permissions
+
+3.1. Each Contributor grants recipients a worldwide, nonexclusive,
+     royalty-free permission under patent claims within its actual licensing
+     authority to make, have made, use, offer for sale, sell, import and
+     otherwise practice or transfer its Contribution alone or as part of the
+     Contributor Version, to the extent authorized by this License. A claim is
+     included only if necessarily infringed by the authorized practice of that
+     Contribution or Contributor Version as made available by that
+     Contributor. A claim so included remains licensed for the same authorized
+     practice in a later covered version or combination; no additional claim
+     is included solely because of a later independent change, removal or
+     combination outside that original scope. This grant includes a claim
+     later brought within the Contributor's licensing authority which meets
+     that same original scope test, to the extent a prospective grant is
+     legally effective. It grants neither claims beyond the Contributor's
+     authority nor a general license to unrelated inventions, and does not
+     assure patent clearance or regulatory permission. The grant lasts for the
+     applicable patent right, subject to this License and mandatory law;
+     independent statutory permissions and defenses remain available.
+
+A valid patent grant is not intended to end solely upon transfer of the patent
+or change of project ownership. A Contributor transferring an identified claim
+within the grant shall, to the extent reasonably practicable within its
+authority, notify the transferee of the applicable existing public grants and
+take reasonable steps to preserve those grants in the transfer. It shall not
+knowingly structure the transfer to defeat its own valid grants. This does not
+require a general patent search, grant rights no longer controlled or
+guarantee rights against an independent assignee. Whether existing and
+prospective permissions bind a successor is determined under applicable law
+and the actual grant and transfer.
+
+3.2. If You bring an affirmative patent infringement claim alleging that
+     authorized practice under this License of a Contribution or Contributor
+     Version, including the same authorized practice in a later covered
+     version or combination under Section 3.1, directly infringes or
+     contributes to infringement, the Section 3.1 patent grants to You for the
+     Covered Material implicated in that claim terminate upon bringing the
+     claim. Claims brought on Your behalf at Your actual direction are
+     equivalent; common ownership alone does not establish direction. Bona
+     fide defensive claims responding to the initiating party's assertion,
+     declaratory actions for noninfringement, validity or enforceability, and
+     claims solely against unrelated practice outside the grant do not trigger
+     termination. Assess separate affirmative claims by substance, not
+     procedural designation.
+
+3.3. Section 3.2 termination alone does not terminate copyright grants or
+     other recipients' permissions. The Contributor may expressly restore its
+     terminated patent grant; neither withdrawal alone nor Section 11's
+     automatic restoration does so. Section 11 governs other noncompliance.
+     Statutory patent defenses, independent permissions and mandatory law
+     remain unaffected.
+
+3.4. When Sharing Covered Material or providing qualifying External Functional
+     Access in reliance on this License, You must not knowingly participate in
+     a patent arrangement governing that supply that conditions protection
+     against a patent claim for the same covered practice on recipients
+     surrendering the ability to exercise permissions granted by this License.
+     This concerns Your own participation, not mere existence of unrelated
+     patents, independent assertions, separate licenses for unrelated practice
+     or independent indemnities. If the arrangement prevents compliance,
+     Section 13.4 applies. This provision grants no third-party patent rights,
+     requires no extension of every separate patent agreement to all
+     recipients and restricts no independently lawful conduct. Selective
+     patent protection alone is permitted if it does not require the described
+     surrender of public permissions. Sections 10.2 and 13 apply.
+
+4. Reciprocity and independent material
+
+4.1. When Sharing Covered Material in reliance on Section 2, provide it and
+     its covered Modifications in Source Form under this License version or an
+     edition authorized under Sections 10.4 and 14.1, within this Section's
+     boundaries and for rights You must and may grant. Provide sufficient
+     permissions for other included material to exercise covered permissions
+     and meet independent conditions. Deliver the entire required editable
+     covered unit under Sections 4 and 5 despite any separate grant over a
+     portion. Such valid independent grants remain effective on their own
+     terms and do not excuse reciprocal licensing of material within Your
+     rights. If required grants and conditions cannot lawfully coexist,
+     Section 13.4 applies. Sections 5, 7, 8 and 10 apply as relevant.
+
+4.2. For software, reciprocity covers designated genuine editable source
+     files, their modifications by You and new genuine editable source files
+     incorporating protected expression from Covered Material. Assess
+     packaging containers by distinct editable units. Assess generated
+     representations not used for substantive editing through their editable
+     inputs. Dividing or reformatting a genuine mixed source file does not
+     make its units independent. Moving, renaming, translating, dividing or
+     repackaging does not remove protected Covered Material's coverage. For
+     substantive edits directly to generated representations, supply the
+     applicable editable representation or faithful editable inputs and
+     changes sufficient to preserve and modify those edits. Mere dependency,
+     linking, compilation, interface communication or co-packaging does not
+     cover independent separate files or units. Sections 4.1, 5 and 10 govern
+     authority and source.
+
+4.3. For nonsoftware material, including creative assets and documentation,
+     reciprocity covers the designated work and its Modifications within a
+     reasonably separable covered component: one identifiable and deliverable
+     in editable form preserving protected covered content, changes and
+     necessary covered editing structure without disclosing unrelated
+     Independent Material. Assess the actual asset and editable structure, not
+     a rendered, compiled or flattened representation. Co-location alone does
+     not cover independent components. Extraction may omit unrelated material
+     but must preserve covered changes and editing structure. Sharing a new
+     adaptation of protected Covered Material not reasonably separable as
+     described above and outside Section 4.4 in reliance on this License
+     requires providing that adaptation under this License with sufficient
+     authority over its contents; otherwise Section 13.4 applies. Deliberate
+     merging or flattening creates no exemption. Applicable law and agreements
+     govern ownership and joint authorship.
+
+4.4. You may incorporate, depict, render, synchronize or perform an
+     identifiable Covered Material component within a production having
+     independent expression of its own and Share or otherwise disseminate that
+     production on terms of Your choosing without licensing its independent
+     expression under this License solely because of such incorporation. This
+     permission exempts neither adaptations of the covered component itself
+     nor works recasting its protected expressive substance as the work
+     adapted rather than incorporating it as a component of an independent
+     production. Change of medium, title, independent artistic purpose or
+     relative proportion alone is not determinative. When Sharing a fixed
+     production under this permission, provide Corresponding Covered Source
+     and applicable notices for the incorporated Covered Material and covered
+     changes under Sections 5 and 8, not the independent production's editable
+     project or independent materials solely by this permission. Live
+     noninteractive performance or display alone triggers no such source duty;
+     other applicable conditions remain. An Output containing no protected
+     Covered Material is not covered solely by use of a covered tool. This
+     permission does not confer authority over rights not granted by the
+     applicable Licensor.
+
+4.5. You may create and Share Larger Works on any terms consistent with
+     applicable conditions for Covered Material and rights in Independent
+     Material. Incorporation or Sharing without authority to satisfy
+     applicable conditions is not authorized. Modifications need not be
+     submitted to an upstream project.
+
+5. Corresponding Covered Source and delivery
+
+5.1. When Sharing Covered Material under Section 4 or providing External
+     Functional Access subject to Section 6, supply Entitled Recipients with
+     Corresponding Covered Source under applicable Section 4.1 reciprocal
+     terms using Section 5.3. Supply the actual version received, incorporated
+     or exposed, including covered changes, not merely the latest or a
+     similarly named release. Include existing covered build scripts, editing
+     resources, configuration templates, interface definitions and
+     instructions reasonably necessary to modify and build or edit covered
+     units. Identify necessary external tools, dependencies, versions and
+     interfaces sufficiently to explain the ordinary process; for missing
+     necessary instructions, reasonably explain the actual process or its
+     limitations. No guarantee of bit-identical reproduction or rebuilding the
+     entire Larger Work is required. Faithful editable migration or extraction
+     preserving required covered structure under Sections 1 and 4 is
+     permitted.
+
+5.2. Corresponding Covered Source excludes unrelated proprietary source,
+     external tools themselves, private development history, production
+     credentials, private customer information or independently controlled
+     systems merely because used with Covered Material. For mixed files,
+     supply a faithful, authorized extraction or safe template preserving
+     covered editable content, changes and necessary structure. Do not
+     knowingly substitute degraded or obfuscated material for genuine Source
+     Form. Loss, destruction, concealment or abandonment before or after the
+     relevant activity does not make insufficient source sufficient. No
+     general private archive or invention of never-created editable material
+     is required. Faithful editable recovery or equivalents satisfying
+     Sections 1 and 5 are permitted. If required source is unavailable,
+     Section 13.4 applies to affected Sharing or External Functional Access.
+     Accrued duties remain subject to Sections 5.6 and 11 and applicable law.
+     Loss alone does not imply deliberate misconduct.
+
+5.3. Supply complete Corresponding Covered Source and applicable notices
+     directly at the relevant supply or access, or provide a Source Offer. For
+     an offer, communicate the responsible Supplier (by notice or reasonably
+     identifiable context), Your undertaking to supply Corresponding Covered
+     Source to Entitled Recipients under Sections 5.3 through 5.6, the
+     corresponding version or how to identify it, an effective source or
+     contact route, and availability terms. Express incorporation of those
+     Sections of the applicable numbered License may state the undertaking and
+     availability terms. No prescribed notice wording, acceptance screen or
+     individualized agreement is required; Section 13 governs legal effect. A
+     reliable existing source location may fulfill the offer. Make the offer
+     reasonably discoverable through the supplied copy, documentation,
+     transaction, service interface, API documentation or production
+     information, as appropriate; You remain responsible for effectiveness
+     even with third-party hosting. Complete direct delivery requires no
+     separate offer. No additional agreement may be required merely to receive
+     owed source. For public on-demand dissemination, make applicable notices
+     and an effective source route available to the entitled audience without
+     individual request; direct delivery to some does not discharge duties to
+     others.
+
+5.4. Keep each Source Offer effective throughout qualifying offer-based
+     availability of its corresponding version by You or on Your behalf, and
+     through the end of the date twelve calendar months after the later of the
+     last such availability and last qualifying supply or access relying on
+     that offer (or the sole applicable event). Absence of recorded downloads
+     does not shorten the qualifying availability period. Use the month's last
+     day if the anniversary date does not exist, subject to mandatory law.
+     Fulfill valid requests made within the period in reasonable time, even
+     after expiry. Resumed qualifying offer-based availability requires
+     effective access and starts a new period; independent subsequent supply
+     by others does not restart Yours. Complete direct delivery creates no
+     separate offer tail and does not cancel earlier offers. Shared archives
+     and version references are permitted if actual corresponding source
+     remains effectively retrievable.
+
+If required delivery arrangements materially interrupt effective access for an
+Entitled Recipient or entitled class during the final thirty calendar days of
+the applicable offer period, keep the offer effective for affected
+entitlements through the later of existing expiry and the end of the date
+thirty calendar days after effective access is restored. Apply this rule again
+to the resulting final period. Recipient-only connection or equipment
+failures, brief interruptions without material denial, and failure of one
+route while another remains effective for the affected recipient do not by
+themselves extend the period. Where distinguishing affected entitlements is
+not reasonably practicable, access may be extended generally. Neither
+individual access records nor unnecessary identification are required solely
+to establish retention or administer extensions. These limits neither excuse
+noncompliance nor shorten longer binding obligations or mandatory rights, nor
+require a particular project, host or service to operate.
+
+5.5. Electronic source access must not require additional payment, new
+     subscriptions, continued purchases, acceptance of restrictions on granted
+     rights or discretionary personal approval. Reasonable entitlement
+     authentication may require only reasonably necessary information, impose
+     no unrelated conditions and must allow effective access after accounts or
+     services end. At the recipient's choice, physical delivery may carry
+     reasonable actual delivery costs as law permits; it need not be offered
+     where effective accessible electronic delivery exists and no separate
+     obligation requires it. Effective alternatives must be reasonably
+     discoverable by affected entitled persons. Outstanding requests may be
+     fulfilled through archives or representatives under Section 9.
+
+Section 10.2 applies throughout the owed source obligation, including to
+procedural terms unrelated to entitlement and delivery.
+
+Failure of one location is not denial if another remains effective for those
+entitled. A temporary technical interruption despite reasonable preservation
+and delivery arrangements is not itself noncompliance if You take reasonable
+steps without undue delay to restore access or provide effective alternative
+delivery when You become aware or reasonably should become aware of the
+interruption; preserve accrued entitlements and fulfill valid requests in
+reasonable time; and do not knowingly undertake new supply or access relying
+on an ineffective offer without effective delivery. This accommodation does
+not excuse deliberate withholding, recurring preventable interruptions without
+reasonable corrective steps, accrued obligations or further noncompliant
+supply.
+
+5.6. Accrued Supplier delivery and offer obligations survive cessation of
+     supply and Section 11 termination to the extent and duration specified
+     here. For supply relying on a grant, fulfilling applicable offers and
+     outstanding delivery duties remains a condition of that affected grant,
+     subject to Sections 11.1 and 13 and applicable law; independently binding
+     undertakings remain distinct.
+
+6. External Functional Access
+
+6.1. Exercise of an exclusive right under Section 2 in Covered Material for a
+     deployment providing External Functional Access is subject to Sections 4
+     through 6 and 8 as applicable. Make the Corresponding Covered Source of
+     the operated version available to Entitled Recipients of that
+     functionality, whether unchanged or modified by You or another person.
+     Apply the covered-version source, licensing and notice conditions without
+     treating network interaction as Sharing. A binding agreement under
+     Section 13 carries the corresponding undertaking within its scope. Acts
+     requiring no Licensor permission do not thereby become subject to
+     copyright conditions.
+
+6.2. External Functional Access occurs when an actor offers a person outside
+     its internal operations remote network access to request or control
+     execution of an identifiable task performed by Covered Material as
+     functionality of the service itself, including through an independent
+     interface, proxy, agent or other indirect route. Using Covered Material
+     solely to provide a different service or independently produced result is
+     not External Functional Access merely because the result is requested,
+     delivered or paid for through a network. Assess the offered task,
+     recipient control and independent work producing the result; presence or
+     absence of a human intermediary is not conclusive. An incidental internal
+     tool does not become offered functionality solely by contributing to
+     service delivery. Offering the covered task itself is not incidental
+     merely because it also serves another purpose.
+
+6.3. A person performing a Section 2.2 internal task is not thereby the
+     principal's external user. Affiliation, agreement or payment alone does
+     not make a separate affiliate, contractor or customer internal. Assess
+     each actor's actual activity, supply and licensed acts. An actor offering
+     the qualifying task directly or through an intermediary must provide
+     recipients of that task an effective Corresponding Covered Source route
+     and remains responsible when another communicates it. An effective
+     version-specific reference may serve as the source route; Section 5.3
+     governs complete delivery or a Source Offer. Mere relay, data processing
+     or independent-interface use does not itself impose another actor's
+     source obligations.
+
+6.4. Enabling access alone does not require disclosure of independent
+     frontends, service infrastructure or unrelated components. Section 4
+     governs static creative output and live performance; network delivery
+     alone does not make them External Functional Access. Section 9.1 applies.
+
+6.5. Remote interaction is not deemed statutory distribution. Section 2.5
+     preserves independently lawful acts, and separately valid undertakings
+     retain their terms and applicable law. Statutory exceptions or absence of
+     a contractual undertaking do not excuse separate licensed acts subject to
+     applicable conditions. A later independently lawful act does not alone
+     render a completed private act infringing.
+
+7. Technological measures, replacement and durable access
+
+7.1. When Sharing Covered Material or supplying owed materials, You must not
+     impose legal or technological measures preventing an Entitled Recipient
+     from exercising the permissions actually granted over that material.
+     Protective measures may remain if the recipient has an effective route to
+     exercise those permissions. Conditions concerning Independent Material or
+     separate services are not prohibited solely by existing, but must not
+     defeat covered permissions. Sections 7.3 and 7.4 add local-use and
+     installation requirements. Independently lawful acts and mandatory law
+     remain unaffected.
+
+7.2. Each Licensor, and each Supplier imposing an applicable measure, within
+     its actual authority, permits avoidance of that measure as necessary to
+     exercise valid permissions under this License in lawfully obtained copies
+     of Covered Material, and will not assert its own technological-measure
+     claims solely against that exercise. This does not authorize access to
+     separately controlled systems, accounts, data or Independent Material,
+     otherwise unlawful provision of circumvention technology, or conduct
+     beyond its authority, and does not displace applicable law. It neither
+     binds unrelated rights holders nor limits broader independent statutory
+     permissions.
+
+7.3. When You Share a copy of Covered Material in reliance on this License for
+     the recipient's own local use, provide a practically usable, retainable
+     covered copy or effective covered alternative not dependent for licensed
+     local use merely on Your discretionary recurring authorization. An
+     alternative consisting of Corresponding Covered Source must include
+     necessary covered instructions and a practical route to covered local
+     functionality, taking account of lawfully available external tools and
+     dependencies. It need not reproduce Independent Material, the entire
+     Larger Work or genuinely hosted features. Ordinary independent
+     dependencies alone do not require a standalone rewrite. If the required
+     covered route cannot lawfully be supplied, Section 13.4 applies.
+
+Genuine temporary possession of another's physical equipment without separate
+retainable local supply does not itself require a retainable covered copy or
+alternative, permanent possession, ownership transfer or operation beyond the
+lawful agreed period. Applicable source duties, including for lending, remain.
+Even disclosed commercial time limits do not exempt licensed digital delivery
+of a covered copy for the recipient's own local use; temporary digital
+offerings may provide a retainable covered copy or effective covered
+alternative while lawfully limiting separate services or Independent Material.
+Independently authorized supply under Section 2.5 is unaffected. Expiration of
+a separate entitlement neither extinguishes independently valid public
+permissions over lawfully retained material nor authorizes additional
+restrictions on them.
+
+As a continuing obligation of licensed supply of a locally usable covered copy
+for the recipient's own local use, subject to Section 13 and applicable law,
+You must not, by action You control or direct, intentionally disable or
+knowingly maintain a restriction materially preventing the recipient's
+continuing legitimately acquired local covered use, except as permitted by the
+protective measures and lawful remedies in this Section. Neither an additional
+commercial or other motive nor supplying another source or copy alone excuses
+interference. If You discontinue or change a discretionary authorization
+mechanism You control, preserve an effective route to exercise acquired
+covered local rights. Ending voluntary support, sales, genuine hosted
+functionality or independent services, or offering optional updates, is not
+itself prohibited. No unrelated system access, entire proprietary product,
+continuing server operation or universal environment support is required. This
+duty concerns Your own acts and valid recipient entitlements, not independent
+third-party actions.
+
+A lawful restriction objectively necessary and proportionate to a specific
+material safety or security risk or binding legal requirement is permitted.
+Limit its scope and duration to what is reasonably necessary, preserve
+unaffected covered use where lawful and reasonably feasible, and restore
+lawful access or a safe effective covered route when the basis ceases where
+reasonably feasible. Give reasonably practicable notice of basis and scope
+where lawful and consistent with safety; direct personal communication and
+sensitive security details are not required, and emergencies need not await
+notice. Lawful remedies for actual fraud, refunds, property return and
+breaches of separate terms remain available within their lawful scope, but
+neither permit excess interference nor additional restrictions contrary to
+Section 10.2. Neither such remedies nor hosted-access suspension alone
+terminates a valid public grant. This License creates no right to remote
+control another's property or otherwise unlawful intervention.
+
+7.4. When You Share a product containing or supplied with Covered Material in
+     reliance on this License for the recipient's possession and practical
+     operational control beyond mere entrusted or temporary possession of
+     another's equipment, and retain practical ability (directly or through a
+     directed agent) to install or authorize replacement of the covered
+     software component, provide information and an effective
+     recipient-controlled method reasonably necessary to install a lawfully
+     modified version. Supply it with required source or through an equally
+     effective Section 5 route, without discretionary approval for each lawful
+     replacement. The duty is limited to the covered component and responsible
+     Supplier's actual authority; no global signing secrets, unrelated system
+     access or Independent Material rights are required. If neither You nor
+     Your directed agents have that ability, You need not create a mechanism;
+     other responsible Suppliers' obligations remain.
+
+Assess recipient control from actual transaction and property entitlements,
+not labels or Supplier-imposed replacement restrictions. Genuine temporary
+possession of another's equipment alone does not establish control; assess
+actual covered replacement rights where granted. No right to alter another's
+property is created. Do not evade this duty by delegating controlled
+installation or withholding discretionary approval in qualifying supply. If
+the required method cannot lawfully be supplied, Section 13.4 applies.
+
+An independent distributor must pass on and preserve applicable installation
+information or its effective route already provided for the covered component,
+and refrain from affected licensed supply if it knows a required method for
+that product is absent or ineffective, unless one is provided or separate
+lawful authority permits supply. It need not create an upstream method or
+credentials or authority it lacks, assume inapplicable upstream duties or
+investigate every upstream arrangement. No support or warranty for modified
+products or guarantee of every modification's operation is required. Section
+7.3 governs safety and mandatory law. Independently lawful resale and other
+independently authorized acts remain unaffected.
+
+7.5. This Section neither transfers copyright or copy ownership, guarantees
+     access to an entire proprietary product, nor replaces independent
+     consumer law or transaction terms. You may charge for copies, updates,
+     optional features and genuinely hosted services.
+
+8. Notices and additional permissions
+
+8.1. When Sharing Covered Material, identify the material subject to this
+     License, including newly covered units, and retain the applicable
+     copyright and license notices, existing identification of covered units,
+     and supplied third-party notices. Provide a copy of this License with the
+     covered source and, for other forms, a copy or a durable and reasonably
+     discoverable reference to the exact official version together with
+     instructions for obtaining a copy. A Supplier under Section 6 must
+     provide equivalent notice through the source route or accompanying
+     service documentation. Identify that Covered Material has been modified,
+     if applicable, in a reasonable manner; a comprehensive change history is
+     not required. Preserve notices identifying applicable warranty
+     limitations and separately granted permissions. Do not attribute Your
+     modifications to a different person or imply their endorsement.
+
+Preserve notices of independently applicable grants and their scope as
+reasonably necessary to distinguish the permissions. Do not represent a
+separate grant as having been replaced or an independently licensed portion as
+subject only to this License where that is not the case. Section 8.3 waives
+only the identified requirement within the waiving Licensor's authority; it
+does not remove other applicable notices or permissions. A notice satisfying
+more than one identification requirement need not be duplicated solely for
+that reason. Optional waivers do not authorize removal of information required
+by law.
+
+Where an independently applicable grant requires removal of particular
+supplied notice information concerning rights granted under that independent
+grant, the retention requirements in this Section do not prohibit that removal
+to the extent required and lawfully authorized. Retain or provide all
+remaining applicable notices, scope identification and change indications,
+including notices concerning rights granted under this License. This paragraph
+does not waive Section 8.2, a separate applicable retention requirement
+concerning the same information, or mandatory law, and does not itself
+authorize removal or alteration of copyright management information. If the
+requirements cannot lawfully be satisfied together, Sections 4.1 and 13.4
+apply.
+
+8.2. Preserve applicable Licensor-supplied personal credit and
+     original-project references reasonably suited to the medium and
+     circumstances unless waived under Section 8.3. A project name and stable
+     location, where supplied, may suffice where reasonably practicable. No
+     obligation to keep an upstream site operating or add advertising, a
+     splash screen or prominent on-screen credit is created. Documentation,
+     source archives, ordinary credits or accompanying references may carry
+     notices where reasonably required by the medium. Sections 4.4 and 6
+     require no branding in productions or service interfaces. Section 8.1
+     legal notices remain distinct from optional personal credit.
+
+8.3. A Licensor may publicly waive either or both Section 8.2 requirements
+     within its actual authority. A separate notice must identify the
+     material, Licensor, License version, scope and permission. No prescribed
+     registry or signature format is required; actual authority and applicable
+     legal formalities remain necessary. Preserve the waiver with affected
+     material as licensing information. Policy change alone cannot revoke it,
+     and an intermediary may not remove it to reimpose the condition. It
+     affects only the identified requirement within the granting person's
+     authority, not another person's rights, mandatory legal notices or
+     nonwaivable moral rights. Section 8.2 otherwise applies. Independent
+     licenses and limited permissions retain their own terms. A sufficient
+     lawful public identifier may identify the Licensor; private agreements or
+     personal information need not be published. Notice waiver differs from
+     statutory moral-right consent or waiver.
+
+8.4. No additional permission or arrangement authorizes changing official text
+     under the same name and version or restricting the public grant. Lawful
+     independent permissions and arrangements retain their terms and scope. No
+     general trademark grant is made; lawful origin identification and
+     independent trademark rights remain unaffected. Accurate License and
+     Licensor identification implies no endorsement or affiliation; credit
+     waiver permits no false authorship.
+
+9. Separate agreements and project governance
+
+9.1. This License alone requires no contribution acceptance, ownership
+     transfer, contribution agreement, employment, project participation,
+     personal communication, voluntary assistance, general maintenance,
+     updates, future versions, certification, general technical support,
+     continued project or hosted-service operation, access to a particular
+     hosted instance, or community access. Either party may end voluntary
+     interactions without proving wrongdoing or following a License-created
+     warning or appeal procedure. Lawful governance, contribution rules,
+     moderation, blocking and service restrictions remain permitted, subject
+     to applicable law, binding obligations and Section 7.3. These limits do
+     not discharge owed deliverables, continuing duties or separately binding
+     commitments.
+
+9.2. Creators and contributors may agree lawfully on rights, contribution
+     terms, confidentiality, ownership, commercial commitments and separate
+     licensing. Exercising public permissions does not itself constitute
+     assent. Breach of a separate agreement or community rule does not itself
+     terminate the public grant; lawful remedies remain available within their
+     scope. Section 10.2 governs additional barriers. Section 2.2 permits
+     restrictions on entrusted internal copies, not independently obtained
+     public rights; this License authorizes no confidentiality restrictions on
+     independently obtained public material.
+
+9.3. Owed deliverables may be supplied without personal contact through an
+     effective archive, automated route, authorized representative or other
+     lawful means. No one must tolerate abusive interactions to hold or
+     enforce licensed rights. Where a binding protective order or mandatory
+     law prohibits communication or delivery, use lawful alternatives where
+     available and Section 13 for unresolved conflicts.
+
+10. Downstream grants and licensing boundaries
+
+10.1. Each Licensor grants Section 2 rights directly to recipients of material
+      it authorizes for release under this License. When You Share a
+      Modification or perform another activity requiring Corresponding Covered
+      Source under Section 4 or 6, You grant each Entitled Recipient the
+      applicable rights of the edition validly selected under Sections 4.1,
+      10.4 and 14.1 in material You must and have authority to license,
+      whether or not the recipient obtains source from You. These grants
+      extend to subsequent recipients. Edition selection alone does not
+      enlarge another Licensor's grant. Do not represent that You grant rights
+      outside Your authority.
+
+Subject to Section 11, recipients, including compliant distributors and
+resellers, retain independently valid grants over authorized material despite
+another person's noncompliance or termination, including supply by an
+intermediary after its termination. This neither authorizes that supply,
+restores the intermediary's grant, confers rights in unauthorized material nor
+presumes a new contractual undertaking. New material is granted only within
+the relevant person's actual authority and grant terms.
+
+10.2. When Sharing Covered Material or providing qualifying External
+      Functional Access in reliance on Sections 4 through 6, do not restrict
+      recipients' public permissions, require surrender of granted rights to
+      obtain Covered Material or an owed deliverable, or condition owed
+      deliverables on accepting new unrelated substantive or procedural terms.
+      Do not require a particular forum, compulsory arbitration, release of
+      claims or similar procedural restriction as a condition of exercising or
+      lawfully enforcing public permissions or obtaining or lawfully enforcing
+      owed performance. These prohibitions apply directly and indirectly,
+      including through separate agreements. Such restrictions do not become
+      conditions of the public grant.
+
+Independently lawful terms for Independent Material, optional services,
+separately licensed rights and commercial arrangements, voluntary
+dispute-resolution agreements and settlements remain permitted within their
+own scope, but must not defeat public permissions or owed performance. Section
+13.2 governs recipient-specific contractual undertakings. Section 2.2 governs
+entrusted internal copies. Mandatory procedural law and the legal effect of
+separately formed agreements remain subject to applicable law.
+
+10.3. Anyone with actual licensing authority may separately license material,
+      including under later editions, other licenses or proprietary terms. A
+      Licensor may cease future supply. Ownership, management or notice
+      changes and separate grants do not themselves cancel existing valid
+      grants. Maintenance, acquisition or possession alone confers no
+      authority to relicense another person's material. Separate agreements
+      grant only their stated rights.
+
+10.4. This License does not automatically authorize conversion to another
+      license or later edition. When a covered unit must be licensed under a
+      common edition, that edition must be authorized for every portion and
+      right requiring that grant; satisfy all other applicable grants and
+      conditions. Distinct independently licensed units may retain different
+      editions or licenses where permitted. Separate authorized grants may be
+      relied upon within their terms without cancelling existing valid
+      permissions. If permissions cannot coexist, Section 13.4 applies.
+      Section 11 governs restoration; obtaining another copy does not restore
+      a terminated grant.
+
+11. Termination, remediation and reinstatement
+
+11.1. Actual noncompliance with an applicable condition of Sections 3.4, 4
+      through 8 or 10 terminates Your permissions from the affected Licensor
+      for the related material. The condition must concern an act relying on
+      Sections 2 or 3, subject to Section 13. Allegations, refusal of
+      voluntary support, unrelated conduct, nonrenewal of a service, breach of
+      a separate agreement as such and interruptions permitted by Section 5.5
+      do not trigger termination. Section 3 separately governs patent
+      retaliation.
+
+Actual breach of a legally effective continuing grant condition (including
+under Sections 5.6 and 7.3) terminates the affected permissions prospectively,
+even without further licensed supply. Breach of an independent affirmative
+undertaking alone does not. A later breach does not itself make a completed
+licensed act infringing. Sections 5.6, 7.3, 11.5 and 13 and applicable law
+govern accrued duties, infringement, contractual liability and remedies.
+
+11.2. After termination, cease affected acts requiring the terminated
+      permission. Each affected Licensor grants, within its authority, limited
+      permission for acts reasonably necessary to cure, including compliant
+      delivery of Covered Material or source to existing Entitled Recipients,
+      but not new independent distribution or further noncompliant supply.
+
+Complete cure of a restoration matter under Section 11.3 requires correcting
+every actual failure in that matter affecting its grant, fulfilling applicable
+obligations already due and reasonably effective remediation for earlier
+affected recipients. As applicable, restore source availability for its
+remaining period, honor outstanding requests, correct notices, remove
+restrictions and make reasonable effective remedial efforts for earlier
+affected recipients. Accrued duties under Sections 5, 7 and 8 remain
+applicable as needed for fulfillment and remediation, subject to their terms
+and mandatory law. Independent obligations not yet due retain their original
+deadlines and do not alone prevent cure or excuse correction of an actual
+failure. Ending future supply, partial correction, promises or obtaining
+another copy alone do not cure. Cure is objective and requires no Licensor
+acceptance. No unlawful act or impossible personal interaction is required. If
+required remediation cannot lawfully be completed, lawful alternatives,
+separate authorization or express restoration may be available; automatic
+restoration requires complete cure.
+
+11.3. Apply these rules separately to each affected grant from its Licensor,
+      subject to mandatory law:
+
+Restoration matters. A matter comprises all actual failures affecting that
+grant from termination until their first complete cure under Section 11.2. A
+distinct failure after cure terminates the grant again and starts a new matter
+even if an earlier matter remains provisional. Each matter has an independent
+sixty-day period from its own complete cure, unaffected by later failures,
+notices or cures.
+
+First-notice protection. The first valid notice You receive from that Licensor
+concerning an actual violation of this numbered License establishes the first
+compliance matter and its identified protected scopes, including multiple
+grants if identified in that notice. Additional scopes qualify only if
+identified by valid notices effectively received no later than thirty days
+after the first valid notice, concern failures existing at its receipt,
+involve the same Licensor, recipient and numbered License, arise from a supply
+or compliance incident identified in the first notice and materially overlap
+in corrective work with a scope identified in that notice. Unrelated or
+subsequent failures do not qualify. Each protected scope has its own
+thirty-day correction deadline from effective receipt of its identifying
+notice; repeated notices do not extend any deadline. Subsequent failures do
+not renew protection already used with that Licensor under this numbered
+License. Grouping later notices does not reopen valid final termination or
+permanent reinstatement.
+
+Resolution by cure. A matter is permanently resolved upon complete cure if
+every failure in it qualifies for first-notice protection and its required
+correction is completed by its own deadline. If already completely cured but
+still provisional, it is permanently resolved upon receipt of a qualifying
+first notice if those requirements are satisfied. Otherwise, complete cure
+starts a provisional period lasting sixty days unless a valid final decision
+takes effect. At expiry, absent such a decision, the matter is permanently
+resolved automatically, regardless of ordinary notices. Notice concerning only
+a permanently resolved matter neither reopens it nor consumes unused
+first-notice protection.
+
+Final termination. The Licensor may finally terminate the affected grant by
+effective notice under Section 11.4 identifying an actual failure in an
+unresolved matter and expressly stating the final decision. Assess
+first-notice eligibility for each stated basis before giving it final effect.
+A failure is an eligible basis only if unprotected or not corrected by its own
+expired deadline; timely corrected or still-protected failures cannot support
+final termination. Another failure's open deadline or lack of complete cure
+does not alter that basis-specific rule. Final notice may take effect before
+complete cure or during the matter's provisional period, never at or after
+expiry. A failed final decision may still constitute ordinary notice under
+Section 11.4.
+
+Grant status. Without valid final termination, complete cure of all current
+failures reinstates the grant provisionally while any matter remains
+provisional, and permanently when all matters are resolved. No restoration
+occurs while any actual failure affecting the grant remains uncorrected. A
+valid final decision on any eligible unresolved matter finally terminates the
+grant; the authorized Licensor may expressly restore it, but cure or
+reacquisition alone does not. Permanent resolution removes that matter as a
+basis for final termination, not as a basis for lawful claims concerning prior
+conduct. These periods do not require forbearance from lawful remedies.
+
+11.4. A valid notice must reasonably identify the Licensor or representative's
+      authority, affected material, applicable obligation and facts sufficient
+      to identify and correct the actual failure, including any newly
+      identified scope. A final notice must also expressly state the decision
+      and be effectively received within the permitted period. An ineffective
+      final decision may qualify as ordinary notice if otherwise valid.
+      Allegations alone establish neither noncompliance nor valid termination.
+      Lawful representatives and effective delivery routes suffice without
+      direct personal contact. Automatic reinstatement and pursuit of lawful
+      remedies require no fee, acknowledgement, compulsory appeal or waiting
+      period. Defenses, prior claims and binding court orders remain
+      unaffected.
+
+11.5. Termination leaves independently valid recipient grants under Section 10
+      and independently lawful acts unaffected, without requiring remote
+      deletion or forfeiture of lawfully owned copies solely because of
+      termination. Sections 9, 12 through 14 and accrued obligations, remedies
+      and defenses survive as applicable by their nature. Duties under
+      Sections 5.6 and 7.3 and the preservation of valid patent grants under
+      Section 3.1 survive within their stated scope and applicable law.
+      Section 9.1 applies. Section 11.2's limited remedial permission remains
+      available for its stated purpose.
+
+12. Warranty and liability
+
+12.1. NO DEFAULT WARRANTY. To the extent legally permitted, Covered Material
+      is provided in its existing condition without express or implied
+      warranty under this License, including merchantability, fitness for a
+      particular purpose, title, noninfringement, accuracy, safety or
+      uninterrupted operation. Section 9.1 governs maintenance, updates,
+      certification and support. This disclaimer neither creates licensing
+      authority nor limits separate binding commitments or responsibility
+      under mandatory law; Sections 12.3 and 12.4 govern those commitments.
+
+12.2. LIMITATION OF LIABILITY. To the extent permitted by applicable law and
+      subject to Section 12.3, a Licensor, Contributor or Supplier, including
+      a non-contributing distributor or provider of qualifying External
+      Functional Access, acting as permitted by this License is not liable, in
+      connection with that covered supply, for loss of data, lost profits,
+      interruption or other direct, indirect, incidental, special or
+      consequential loss arising from ordinary use of, or inability to use,
+      the Covered Material or its qualifying covered functionality, whether
+      claimed in contract, tort or another legal theory, including where the
+      person has been informed that such loss is possible. This protection
+      concerns the relevant covered supply; it does not by itself establish or
+      exclude liability for an independent product or service, or for conduct
+      of another person for which applicable law assigns responsibility. A
+      party's independent noncompliance does not by itself establish liability
+      or remove otherwise applicable defenses for unrelated conduct.
+
+12.3. Sections 12.1 and 12.2 do not exclude or limit otherwise applicable
+      responsibility for a party's own fraud, intentional wrongful harm, gross
+      negligence or reckless disregard of serious foreseeable harm, as
+      determined by applicable law, or nonwaivable liability. They neither
+      limit responsibility for that party's separately enforceable promises
+      (including warranties, refunds, preservation and support), excuse
+      affirmative License obligations nor preclude lawful enforcement
+      remedies. Mandatory consumer, safety, product liability and other legal
+      requirements remain effective. This Section creates no independent cause
+      of action, new fault standard or presumption of duty, causation or
+      damages, and does not prohibit functionality serving an authorized
+      destructive or security-related purpose. Other applicable defenses
+      remain available.
+
+12.4. A party may offer and charge for additional warranties, support,
+      indemnities or other commitments on its own behalf or with actual
+      authority for another. Another's promise alone does not bind unrelated
+      Licensors, Contributors or distributors. No general indemnification is
+      required; binding effect and remedies depend on the agreement and
+      applicable law.
+
+13. Interpretation, enforcement and mandatory law
+
+13.1. Conditions apply to specified acts relying on granted rights. A license
+      condition differs from an independently binding affirmative undertaking.
+      Noncompliance may support intellectual property or contract claims, both
+      or neither, depending on the relevant acts, authority, grant scope,
+      agreement and applicable law; infringement requires the applicable
+      copyright, Section 2.1 related right or patent and law to establish it.
+      Prospective termination under Section 11.1 for breach of a legally
+      effective continuing condition neither makes a completed licensed act
+      infringing by itself nor establishes that subsequent acts require the
+      grant.
+
+Receipt, reading, download, source requests and independently lawful use do
+not alone form a contract. Words or conduct may create enforceable
+undertakings, including source and continuing obligations, where recognized by
+law. Exercising the public grant on its conditions requires no separate
+contract or particular acceptance technology or platform.
+
+13.2. Performance of Section 5 source obligations for Entitled Recipients and
+      Sections 7.3 and 7.4 recipient-specific local-use and installation
+      obligations is an intended purpose of the applicable conditions and
+      undertakings. Where a binding agreement between the relevant Licensor
+      and Supplier includes such undertakings, they expressly benefit the
+      class of recipients entitled to their performance, each of whom is
+      intended to be able to enforce performance owed to that recipient by
+      that Supplier, as recognized by applicable law.
+
+The contracting parties shall not subsequently remove accrued entitlements by
+agreement except as permitted by mandatory law. They shall exclude recipient
+enforcement of these undertakings from compulsory arbitration, exclusive
+forum, release of claims and similar procedural restrictions agreed solely
+between other parties; such restrictions are not intended to qualify the
+beneficiary undertaking. Proceedings between the contracting parties,
+mandatory procedural law and a recipient's separate voluntary
+dispute-resolution agreement or settlement consistent with Section 10.2 remain
+unaffected.
+
+A recipient may also enforce the Supplier's own promise of owed performance
+under a binding direct agreement. This paragraph neither creates nor extends
+underlying duties, changes their scope, duration, exceptions or responsible
+Supplier, presumes contract formation, transfers intellectual property
+ownership, creates statutory infringement standing, nor permits enforcement of
+duties owed only to others. Remedies and defenses remain subject to applicable
+law. No additional assent is required merely to receive owed source.
+
+13.3. Persons with legal authority may pursue lawful remedies subject to
+      conditions and defenses under law and this License. This License
+      establishes no exclusive forum, compulsory arbitration or settlement,
+      mandatory waiting period or predetermined national governing law.
+      Competent tribunals determine jurisdiction and applicable law under
+      applicable rules, including mandatory protections and conflicts rules.
+      Nonwaivable statutory rights, immunities, limitations, protective orders
+      and duties remain effective.
+
+13.4. Interpret this License to preserve granted freedoms and conditions
+      within their scope. If a provision is invalid or unenforceable, preserve
+      independently operable provisions and limit the affected provision only
+      as applicable law permits. No party may unilaterally rewrite the
+      official text or presume that failure of an essential condition creates
+      an unconditional alternative grant. Applicable law determines the effect
+      on affected permission. If applicable conditions cannot be satisfied,
+      including because of binding law or other rights, do not commence or
+      continue affected acts relying on this License until compliance is
+      possible or separate lawful authority permits them. Compliant
+      alternatives may include obtaining authority, lawfully separating
+      material, changing integration or removing conflicting restrictions.
+      Section 2.5 preserves independently lawful acts. Accrued obligations are
+      not discharged; mandatory law controls.
+
+14. Versions and stewardship
+
+14.1. Each grant is governed by the official version identified by its
+      Licensor. Later editions, explanations, errata, translations and
+      stewardship changes do not themselves amend or replace it. Within its
+      rights a Licensor may authorize other identified official editions or
+      expressly authorize later editions; none is authorized by default.
+      Section 10 governs common editions without extending coverage to
+      Independent Material merely by combination.
+
+14.2. The steward is the person or organization identified in this version's
+      publication record as authorized to administer the official text, or a
+      successor authorized by law and documented authorization. Within that
+      authority the steward may issue separately identified official editions
+      and must preserve published wording and historical identifiers; revised
+      operative text requires a new edition. Stewardship changes or loss of a
+      publication location do not themselves revoke or change existing valid
+      grants. Stewardship alone grants no rights in adopted works, agency or
+      Licensor enforcement authority, and requires no adopter or recipient
+      registration, payment or continuing relationship. Control of a
+      publication account, domain or repository alone does not establish
+      succession authority.
+
+14.3. Within the authorizing rights holders' actual authority over the
+      official License document, anyone may reproduce and distribute its
+      unchanged operative text or create and distribute a separately named
+      modified document not represented as an official edition or approved
+      modification. This permission concerns the License document only, grants
+      no right to another person's marks or to relicense Covered Material and
+      does not limit independently lawful acts. The official English text
+      controls subject to mandatory law; informative translations and
+      explanations do not amend it. Adoption implies no external recognition
+      or approval.

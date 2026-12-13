@@ -86,8 +86,8 @@ This license includes permission to:
 1. Use, copy, publish, display, and distribute the Contribution in source or other forms.
 2. Modify, edit, reorganize, adapt, and prepare derivative works based on the Contribution.
 3. Combine the Contribution with other Project material and distribute the resulting work.
-4. Sublicense these rights as needed for development, maintenance, and distribution of the Project under the current or future public Project licenses described in Section 5.
-5. Distribute the Contribution and its modifications under the current Project license, under another public Project license chosen in accordance with Section 5, or under more than one such license at the same time.
+4. Sublicense the granted rights to others as needed for the development, maintenance, licensing, commercialization, and distribution of the Project under the terms permitted by Section 5.
+5. License, relicense, distribute, and otherwise make available the Contribution and its modifications, independently or as part of the Project, within the scope of this agreement, under one or more licensing arrangements permitted by Section 5.
 6. Transfer the benefit of this license to a lawful successor as part of a transfer of the Project, subject to the same terms and scope.
 
 The Maintainer may exercise these permissions without further approval, notice, or payment to you, except where required by applicable law or a written exception accepted under Section 9. You may continue to use and license your own work independently. Changing your mind, withdrawing a submission, deleting an account, or leaving the Project does not revoke permissions already granted, to the extent permitted by law.
@@ -102,17 +102,28 @@ This license applies only to patent claims you own or control that would necessa
 
 ### 5. Current and Future Project Licenses
 
-This Project currently uses the Mozilla Public License 2.0 unless stated otherwise.
+This Project currently uses the Open Works Reciprocal License (OWRL), Version 1.0, unless stated otherwise.
 
-The Maintainer may continue to use the current license, adopt a different public Project license, or offer the Project under multiple public Project licenses, to the extent the necessary rights are available. The permissions in Sections 3 and 4 allow these decisions for your Contribution without requiring a new agreement from you each time.
+The Maintainer may determine and change the licensing, distribution, availability, and commercialization terms of the Project, including those applicable to Contributions covered by this agreement, to the extent the necessary rights are available.
 
-For this agreement, a public Project license is a license that makes the covered material available to the public, permits its use, modification, and redistribution, and provides access to its source or editable form where applicable, subject to the license's terms. This may include established, lesser-known, or custom licenses, such as the Open Works Reciprocal License (OWRL), its future versions, or a license developed or tailored for the Project.
+The permissions granted in Sections 3 and 4 include, within their respective scope, the authority to:
 
-A license does not need to be approved, certified, or recognized by the Open Source Initiative (OSI) or any other organization, or meet a particular organization's definition of open source, to qualify under this agreement. The Maintainer may choose the license and its terms within the permissions granted here. A license outside the scope described above requires your separate permission for your Contribution.
+1. Continue using the current Project license or adopt an earlier, later, revised, or replacement license.
+2. Adopt open-source, source-available, proprietary, closed-source, commercial, noncommercial, custom, or other lawful licensing terms.
+3. Offer the Project or its individual components under one or more licenses, whether simultaneously or at different times.
+4. Provide the Project under different licensing terms to different recipients, including through separate commercial licensing arrangements.
+5. Distribute the Project in source, editable, executable, compiled, packaged, or other forms, with or without access to corresponding source or editable material, where legally permitted.
+6. Restrict or discontinue future public availability or distribution and reserve rights that have not otherwise been granted.
 
-A license change does not remove rights already granted to users under an earlier license. Third-party material remains subject to its applicable license and notice requirements unless the necessary additional permissions have been obtained. This agreement grants only the rights you can lawfully grant and does not override the rights of other copyright holders.
+These permissions apply to current and future versions and continuations of the Project, including modified versions and derivatives within the scope of this agreement.
 
-The purpose of these permissions is to allow the Project to remain publicly available and maintainable while giving the Maintainer flexibility to choose suitable licensing terms without requiring individual contributors to approve each future licensing decision.
+A license does not need to be approved, certified, or recognized by the Open Source Initiative (OSI) or any other organization, or meet a particular organization's definition of open source.
+
+The Maintainer may exercise these permissions without obtaining further approval or providing additional notice, compensation, or royalties to you, except where required by applicable law or a written exception accepted under Section 9.
+
+A licensing change does not revoke existing valid permissions, extinguish previously incurred obligations, or override applicable third-party licensing and notice requirements. This agreement grants only the rights you can lawfully grant and does not authorize the Maintainer to claim ownership of your Contribution.
+
+The purpose of these permissions is to preserve the long-term maintainability and licensing flexibility of the Project while respecting contributor ownership, existing recipient rights, and applicable legal obligations.
 
 ### 6. No Warranty
 
