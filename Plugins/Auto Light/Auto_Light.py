@@ -1118,6 +1118,70 @@ def _mark_custom_ui_owned(window, semantic_name=None):
         pass
     return window
 
+def _style_title_bar(window, background, text):
+    if os.name != "nt":
+        return
+
+    class HighContrast(ctypes.Structure):
+        _fields_ = [
+            ("size", ctypes.c_uint32),
+            ("flags", ctypes.c_uint32),
+            ("scheme", ctypes.c_void_p),
+        ]
+
+    try:
+        system_parameters = ctypes.WinDLL("user32").SystemParametersInfoW
+        system_parameters.argtypes = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
+        system_parameters.restype = ctypes.c_int
+        set_attribute = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+        set_attribute.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
+        set_attribute.restype = ctypes.c_int32
+    except (AttributeError, OSError):
+        return
+
+    window_ref = weakref.ref(window)
+    spi_get_high_contrast = 0x0042
+    high_contrast_on = 0x00000001
+    immersive_dark_mode = 20
+    caption_color = 35
+    text_color = 36
+    system_color = 0xFFFFFFFF
+
+    def update_colors(event=None):
+        if event is not None:
+            event.Skip()
+        target = window_ref()
+        try:
+            if target is None or target.IsBeingDeleted():
+                return
+            handle = target.GetHandle()
+            if not handle:
+                return
+
+            def set_value(attribute, value):
+                data = ctypes.c_uint32(value)
+                return set_attribute(handle, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
+
+            contrast = HighContrast()
+            contrast.size = ctypes.sizeof(contrast)
+            known = system_parameters(spi_get_high_contrast, contrast.size, ctypes.byref(contrast), 0)
+            if not known or contrast.flags & high_contrast_on:
+                set_value(caption_color, system_color)
+                set_value(text_color, system_color)
+                set_value(immersive_dark_mode, 0)
+                return
+
+            set_value(immersive_dark_mode, 1)
+            if set_value(caption_color, background.GetRGB()):
+                if not set_value(text_color, text.GetRGB()):
+                    set_value(caption_color, system_color)
+        except (AttributeError, OSError, RuntimeError, ctypes.ArgumentError):
+            return
+
+    window.Bind(wx.EVT_SYS_COLOUR_CHANGED, update_colors)
+    update_colors()
+
+
 def _try_apply_dark_native_theme(window):
     if os.name != "nt":
         return False
@@ -4477,6 +4541,7 @@ class DarkMessageDialog(wx.Dialog):
         )
         self._message_style = int(style)
         self.SetBackgroundColour(AUTO_LIGHT_THEME["window"])
+        _style_title_bar(self, AUTO_LIGHT_THEME["window"], AUTO_LIGHT_THEME["text"])
         self.SetMinSize((_dip(self, 390), _dip(self, 190)))
 
         root = wx.Panel(self, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
@@ -4602,6 +4667,7 @@ class DarkActionPickerDialog(wx.Dialog):
         self._selection = wx.NOT_FOUND
         self._on_size_changed = on_size_changed
         self.SetBackgroundColour(AUTO_LIGHT_THEME["window"])
+        _style_title_bar(self, AUTO_LIGHT_THEME["window"], AUTO_LIGHT_THEME["text"])
         minimum_size = (
             _dip(self, MANAGE_DIALOG_MIN_SIZE[0]),
             _dip(self, MANAGE_DIALOG_MIN_SIZE[1]),
@@ -5921,6 +5987,7 @@ class AutoLightWindow(wx.Frame):
         _mark_custom_ui_owned(self, f"{CUSTOM_UI_NAME_PREFIX}:AutoLight")
         self._host_ref = weakref.ref(host)
         self.SetBackgroundColour(AUTO_LIGHT_THEME["window"])
+        _style_title_bar(self, AUTO_LIGHT_THEME["window"], AUTO_LIGHT_THEME["text"])
         self.SetMinSize(
             (
                 _dip(self, FLOATING_MIN_SIZE[0]),
