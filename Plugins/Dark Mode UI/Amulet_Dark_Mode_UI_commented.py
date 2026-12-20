@@ -2,7 +2,7 @@ r"""Dark Mode UI v2.0.0.0 plugin for Amulet Map Editor.
 
 Purpose:
 - Applies a reversible dark theme to Amulet's wxPython interface.
-- Keeps the theme active through a persistent top-level controller.
+- Keeps dark mode active when you switch operations.
 - Excludes self-themed Amulet Utility Plugin windows from recoloring.
 - Provides local settings, diagnostics, UI scans and log export.
 
@@ -122,6 +122,8 @@ def _default_config() -> Dict[str, object]:
         "scope_mode": "top",
         "skip_canvas": True,
         "try_flatnotebook": True,
+        "dark_editor_border": False,
+        "dark_dropdowns": False,
         "button_hover_safe": True,
         "preserve_selection_colors": True,
         "color_coordinate_labels": False,
@@ -180,6 +182,8 @@ def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
         "enabled_on_editor_load",
         "skip_canvas",
         "try_flatnotebook",
+        "dark_editor_border",
+        "dark_dropdowns",
         "button_hover_safe",
         "preserve_selection_colors",
         "color_coordinate_labels",
@@ -366,11 +370,18 @@ def _get_controller(top: wx.Window):
                 getattr(controller, name).update(getattr(existing, name))
             except Exception:
                 pass
-        for name in ("scope_mode", "skip_canvas", "try_flatnotebook", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
+        for name in ("scope_mode", "skip_canvas", "try_flatnotebook", "dark_editor_border", "dark_dropdowns", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
             try:
                 setattr(controller, name, getattr(existing, name))
             except Exception:
                 pass
+    controller._restore_editor_frame = getattr(existing, "_restore_editor_frame", None)
+    if controller._restore_editor_frame is not None:
+        existing._restore_editor_frame = None
+    if getattr(existing, "_border_books", None):
+        existing._clear_editor_borders()
+    if getattr(existing, "_dropdowns", None):
+        existing._clear_dropdowns()
     _deactivate_replaced_controller(existing)
     try:
         setattr(top, CONTROLLER_ATTR_NAME, controller)
@@ -387,6 +398,8 @@ def _configure_controller(controller, config: Dict[str, object]) -> None:
         scope_mode=str(config.get("scope_mode", "top")),
         skip_canvas=bool(config.get("skip_canvas", True)),
         try_flatnotebook=bool(config.get("try_flatnotebook", True)),
+        dark_editor_border=bool(config.get("dark_editor_border", False)),
+        dark_dropdowns=bool(config.get("dark_dropdowns", False)),
         button_hover_safe=bool(config.get("button_hover_safe", True)),
         preserve_selection_colors=bool(config.get("preserve_selection_colors", True)),
         color_coordinate_labels=bool(config.get("color_coordinate_labels", False)),
@@ -464,13 +477,19 @@ class DarkModeController:
     def __init__(self, owner: wx.Window):
         """Initializes reversible theme state for one Amulet top-level window."""
         self.owner_ref = weakref.ref(owner)
+        self._restore_editor_frame = None
         self._log_callbacks: List[weakref.ReferenceType] = []
         self._original_colors: "weakref.WeakKeyDictionary[wx.Window, Tuple[wx.Colour, wx.Colour]]" = weakref.WeakKeyDictionary()
         self._original_extra_state: "weakref.WeakKeyDictionary[wx.Window, Dict[str, object]]" = weakref.WeakKeyDictionary()
         self._semantic_roles: "weakref.WeakKeyDictionary[wx.Window, str]" = weakref.WeakKeyDictionary()
         self._hover_bound_windows = weakref.WeakSet()
         self._currently_hovered_buttons = weakref.WeakSet()
+        self._dropdowns = weakref.WeakSet()
+        self._dropdown_pending = weakref.WeakSet()
+        self._border_books = weakref.WeakSet()
+        self._border_pending = weakref.WeakSet()
         self._watch_bound_windows = weakref.WeakSet()
+        self._property_panels = weakref.WeakSet()
         self._root_activity_bound_windows = weakref.WeakSet()
         self._pending_theme_windows = weakref.WeakSet()
         self._pending_settle_roots = weakref.WeakSet()
@@ -487,6 +506,8 @@ class DarkModeController:
         self.scope_mode = "top"
         self.skip_canvas = True
         self.try_flatnotebook = True
+        self.dark_editor_border = False
+        self.dark_dropdowns = False
         self.button_hover_safe = True
         self.preserve_selection_colors = True
         self.color_coordinate_labels = False
@@ -529,11 +550,13 @@ class DarkModeController:
                     pass
         self._log_callbacks = live
 
-    def configure(self, *, scope_mode: str, skip_canvas: bool, try_flatnotebook: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int) -> None:
+    def configure(self, *, scope_mode: str, skip_canvas: bool, try_flatnotebook: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int, dark_editor_border: bool = False, dark_dropdowns: bool = False) -> None:
         """Applies user settings within their supported limits."""
         self.scope_mode = scope_mode
         self.skip_canvas = skip_canvas
         self.try_flatnotebook = try_flatnotebook
+        self.dark_editor_border = dark_editor_border
+        self.dark_dropdowns = dark_dropdowns
         self.button_hover_safe = button_hover_safe
         self.preserve_selection_colors = preserve_selection_colors
         self.color_coordinate_labels = color_coordinate_labels
@@ -676,6 +699,29 @@ class DarkModeController:
         except Exception:
             return False
 
+    def _is_property_label(self, window):
+        """Identifies labels in Amulet's manual block property editor."""
+        return isinstance(window, wx.StaticText) and self._safe_class_name(
+            self._safe_parent(window)
+        ) == "amulet_map_editor.api.wx.ui.block_select.properties.ManualPropertySelect"
+
+    def _on_property_text(self, event):
+        """Keeps the status text readable after Amulet validates a property value."""
+        event.Skip()
+        if not self._theme_active:
+            return
+        field = event.GetEventObject()
+        if not isinstance(field, wx.TextCtrl):
+            return
+        row = field.GetContainingSizer()
+        if row is None:
+            return
+        for item in row.GetChildren():
+            label = item.GetWindow()
+            if self._is_property_label(label) and self._theme_target_allowed(label):
+                bg, fg = self._choose_dark_colors(label)
+                self._set_window_colors(label, bg, fg)
+
     def _looks_like_canvas(self, window: wx.Window) -> bool:
         """Recognizes likely drawing and rendering controls by their class or module names. These
         controls can be excluded from recoloring.
@@ -741,8 +787,8 @@ class DarkModeController:
     def get_targets(self) -> List[wx.Window]:
         """Returns the top-level windows covered by the selected scope.
 
-        This Amulet window includes dialogs owned by the main Amulet window. All top-level wx
-        windows includes stable top-level windows, excluding temporary popups.
+        Both options include the main window and its dialogs. The wider setting also
+        includes separate windows such as World Select. Temporary popups are excluded.
         """
         owner = self.owner_ref()
         try:
@@ -1153,6 +1199,12 @@ class DarkModeController:
 
     def _choose_dark_colors(self, window: wx.Window) -> Tuple[wx.Colour, wx.Colour]:
         """Chooses the final dark foreground and background for one control."""
+        if self._is_property_label(window):
+            # Amulet owns the pink warning background and clears it when the value is valid.
+            current = self._safe_get_bg(window)
+            warning = self._colors_equal(current, wx.Colour(255, 200, 200))
+            return current, wx.Colour(24, 24, 24) if warning else self.DARK_TEXT
+
         if self._is_dark_mode_console(window):
             return self.DARK_CONSOLE_BG, self.DARK_CONSOLE_TEXT
 
@@ -1194,6 +1246,291 @@ class DarkModeController:
             return self.DARK_PANEL_BG, self.DARK_TEXT
 
         return self.DARK_WINDOW_BG, self.DARK_TEXT
+
+    def _editor_dropdown(self, field):
+        # Editable fields need their caret and selection. Picture lists and custom
+        # controls also keep their own drawing and keyboard behavior.
+        if isinstance(field, wx.ComboBox):
+            return type(field) is wx.ComboBox and field.HasFlag(wx.CB_READONLY) and not field.IsEditable()
+        return isinstance(field, wx.Choice) and (
+            type(field) is wx.Choice or type(field).__module__.startswith("amulet_map_editor.")
+        )
+
+    def _dropdown_events(self, field):
+        events = (wx.EVT_SET_FOCUS, wx.EVT_KILL_FOCUS, wx.EVT_ENTER_WINDOW,
+                  wx.EVT_LEAVE_WINDOW, wx.EVT_LEFT_DOWN, wx.EVT_LEFT_UP, wx.EVT_KEY_DOWN)
+        if isinstance(field, wx.ComboBox):
+            return events + (wx.EVT_COMBOBOX, wx.EVT_COMBOBOX_DROPDOWN, wx.EVT_COMBOBOX_CLOSEUP)
+        return events + (wx.EVT_CHOICE,)
+
+    def _clear_dropdowns(self):
+        self._dropdown_pending.clear()
+        for field in list(self._dropdowns):
+            if field and not field.IsBeingDeleted():
+                field.Unbind(wx.EVT_PAINT, handler=self._on_dropdown_paint)
+                field.Unbind(wx.EVT_ERASE_BACKGROUND, handler=self._on_dropdown_erase)
+                for event in self._dropdown_events(field):
+                    field.Unbind(event, handler=self._queue_dropdown)
+                field.Refresh(True)
+        self._dropdowns.clear()
+
+    def _queue_dropdown(self, event):
+        # Amulet processes the selection before the current label is read.
+        event.Skip()
+        field = event.GetEventObject()
+        if field in self._dropdowns and field not in self._dropdown_pending:
+            self._dropdown_pending.add(field)
+            wx.CallAfter(self._paint_dropdown, weakref.ref(field))
+
+    def _paint_dropdown(self, ref):
+        field = ref()
+        if not field or field not in self._dropdown_pending:
+            return
+        self._dropdown_pending.discard(field)
+        # Some native controls redraw on input without sending a paint event.
+        # A completed paint cancels this extra update.
+        self._present_dropdown(field, wx.ClientDC)
+
+    def _can_paint_dropdown(self, field):
+        if not self._theme_active or not self.dark_dropdowns or field not in self._dropdowns:
+            return False
+        if not self._theme_target_allowed(field) or not field.IsShownOnScreen() or not self._editor_dropdown(field):
+            return False
+        width, height = field.GetClientSize()
+        return width >= field.FromDIP(44) and height >= field.FromDIP(14) and self._custom_contrast_allowed()
+
+    def _custom_contrast_allowed(self):
+        # The system keeps control of contrast when the setting cannot be read.
+        try:
+            user = ctypes.WinDLL("user32")
+            contrast = (ctypes.c_uint32 * (2 + ctypes.sizeof(ctypes.c_void_p) // 4))()
+            contrast[0] = ctypes.sizeof(contrast)
+            return bool(user.SystemParametersInfoW(0x0042, contrast[0], ctypes.byref(contrast), 0) and not contrast[1] & 1)
+        except (AttributeError, OSError, ctypes.ArgumentError):
+            return False
+
+    def _on_dropdown_erase(self, event):
+        # The complete field is painted together, without a light background in between.
+        if not self._can_paint_dropdown(event.GetEventObject()):
+            event.Skip()
+
+    def _on_dropdown_paint(self, event):
+        field = event.GetEventObject()
+        if self._present_dropdown(field, wx.PaintDC):
+            self._dropdown_pending.discard(field)
+        else:
+            event.Skip()
+
+    def _present_dropdown(self, field, target):
+        try:
+            if self._can_paint_dropdown(field):
+                width, height = field.GetClientSize()
+                bitmap = wx.Bitmap(width, height)
+                dc = wx.MemoryDC(bitmap)
+                try:
+                    ready = self._draw_dropdown(field, dc)
+                finally:
+                    dc.SelectObject(wx.NullBitmap)
+                if ready:
+                    target(field).DrawBitmap(bitmap, 0, 0, False)
+                    return True
+        except (AttributeError, RuntimeError, TypeError, OSError):
+            pass
+        return False
+
+    def _draw_dropdown(self, field, dc):
+        # The original control still handles clicks, navigation and the list of values.
+        width, height = field.GetClientSize()
+        dip = field.FromDIP
+        if width < dip(44) or height < dip(14):
+            return
+        # The drawing buffer can use a different display scale from the field.
+        # Only the copy used for drawing needs a size adjustment.
+        font = field.GetFont()
+        dc.SetFont(font)
+        sample = "Mg"
+        target_height = field.GetTextExtent(sample)[1]
+        buffer_height = dc.GetTextExtent(sample)[1]
+        # Each adjustment is checked because font sizes round to whole pixels.
+        for _ in range(3):
+            difference = abs(target_height - buffer_height)
+            if min(target_height, buffer_height) <= 0 or difference <= 1:
+                break
+            adjusted = wx.Font(font)
+            adjusted.SetFractionalPointSize(font.GetFractionalPointSize() * target_height / buffer_height)
+            dc.SetFont(adjusted)
+            measured = dc.GetTextExtent(sample)[1]
+            if abs(measured - target_height) >= difference:
+                dc.SetFont(font)
+                break
+            font, buffer_height = adjusted, measured
+        # The highlighted item can differ from the saved selection while the list is open.
+        index = field.GetCurrentSelection()
+        text = field.GetString(index) if 0 <= index < field.GetCount() else field.GetStringSelection()
+        radius = max(3, dip(3))
+        x = width - dip(8)
+        padding = max(2, dip(2))
+        available = x - radius - 2 * padding
+        if dc.GetTextExtent(text)[0] > available:
+            text = wx.Control.Ellipsize(text, dc, wx.ELLIPSIZE_END, available)
+        if dc.GetCharHeight() > height - 2:
+            return
+        enabled = field.IsEnabled()
+        hover = enabled and field.GetScreenRect().Contains(wx.GetMousePosition())
+        edge = wx.Colour(120, 190, 235) if enabled and field.HasFocus() else self.DARK_BORDER
+        ink = self.DARK_TEXT if enabled else wx.Colour(161, 161, 161)
+        dc.SetPen(wx.Pen(edge, max(1, dip(1))))
+        dc.SetBrush(wx.Brush(self.DARK_BUTTON_BG if hover else self.DARK_INPUT_BG))
+        dc.DrawRectangle(0, 0, width, height)
+        dc.SetTextForeground(ink)
+        dc.SetBackgroundMode(wx.TRANSPARENT)
+        dc.SetClippingRegion(padding, 1, available, height - 2)
+        dc.DrawText(text, padding, (height - dc.GetCharHeight()) // 2)
+        dc.DestroyClippingRegion()
+
+        # Mirrored columns keep both slopes equal at fractional display scales.
+        thickness = max(2, dip(1))
+        top = (height - radius - thickness) // 2
+        dc.SetPen(wx.TRANSPARENT_PEN)
+        dc.SetBrush(wx.Brush(ink))
+        for offset in range(-radius, radius + 1):
+            dc.DrawRectangle(x + offset, top + radius - abs(offset), 1, thickness)
+        return True
+
+    def _border_handler(self, book):
+        # The world tabs use a layout manager that handles painting before the
+        # notebook itself. The side tabs receive paint events directly.
+        if isinstance(book, wx.Notebook):
+            return book
+        import wx.aui as aui  # Provides the layout manager for the world tabs.
+
+        manager = aui.AuiManager.GetManager(book)
+        if manager and manager.GetManagedWindow() == book:
+            return manager
+        return book
+
+    def _clear_editor_borders(self):
+        for book in list(self._border_books):
+            if book and not book.IsBeingDeleted():
+                handler = self._border_handler(book)
+                handler.Unbind(wx.EVT_PAINT, handler=self._on_border_paint)
+                if handler is not book:
+                    handler.Unbind(wx.aui.EVT_AUI_RENDER, handler=self._on_outer_render)
+                book.Refresh(True)
+        self._border_books.clear()
+        self._border_pending.clear()
+
+    def _on_border_paint(self, event):
+        # A final pass covers any light edges left after the tabs are drawn.
+        event.Skip()
+        book = event.GetEventObject()
+        if book in self._border_books and book not in self._border_pending:
+            self._border_pending.add(book)
+            wx.CallAfter(self._paint_editor_border, weakref.ref(book))
+
+    def _on_outer_render(self, event):
+        # The layout manager can draw the margin in the same pass as the world tabs.
+        # The queued repaint remains available if the manager uses another surface.
+        event.Skip()
+        manager = event.GetManager()
+        book = manager.GetManagedWindow() if manager else None
+        dc = event.GetDC()
+        if book and book in self._border_books and isinstance(dc, wx.PaintDC):
+            self._draw_editor_border(book, dc)
+
+    def _editor_margin(self, book, page, tabs):
+        # Only narrow gaps around the page are eligible. Tab faces and child windows
+        # are excluded even when the editor is resized or the display scale changes.
+        width, height = book.GetClientSize()
+        x, y, w, h = page.GetRect()
+        limit = book.FromDIP(12)
+        right = width - x - w
+        bottom = height - y - h
+        if min(w, h) < limit or min(x, y, right, bottom) < 0 or max(right, bottom) > limit:
+            return None
+        region = wx.Region(0, 0, width, height)
+        if tabs:
+            if y > limit:
+                return None
+            gap = max(right, bottom, y)
+            if x > gap * 2:
+                region.Subtract(wx.Rect(gap, y, x - gap * 2, h))
+            for rect in tabs:
+                region.Subtract(rect.Inflate(book.FromDIP(2)))
+        else:
+            if x > limit:
+                return None
+            region.Subtract(wx.Rect(0, 0, width, y))
+        for child in book.GetChildren():
+            if child.IsShown():
+                region.Subtract(child.GetRect())
+        return region
+
+    def _paint_editor_border(self, ref):
+        book = ref()
+        if not book or book not in self._border_pending:
+            return
+        self._border_pending.discard(book)
+        self._draw_editor_border(book)
+
+    def _draw_editor_border(self, book, surface=None):
+        if not self._theme_active or not self.dark_editor_border or not self._theme_target_allowed(book):
+            return
+        try:
+            if not book.IsShownOnScreen():
+                return
+            page = book.GetCurrentPage()
+            if not page or not page.IsShownOnScreen():
+                return
+            inner = isinstance(book, wx.Notebook)
+            if not inner and not isinstance(page, wx.Notebook):
+                return
+            editor = page if inner else page.GetCurrentPage()
+            if self._safe_class_name(editor) != "amulet_map_editor.programs.edit.edit.EditExtension":
+                return
+            # System contrast settings take priority over decorative border colors.
+            if not self._custom_contrast_allowed():
+                return
+            tabs = []
+            if inner:
+                # TCM_GETITEMRECT returns the actual tab bounds, including vertical tabs.
+                send = ctypes.WinDLL("user32").SendMessageW
+                send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
+                send.restype = ctypes.c_ssize_t
+                for index in range(book.GetPageCount()):
+                    rect = (ctypes.c_int32 * 4)()
+                    if not send(book.GetHandle(), 0x130A, index, ctypes.byref(rect)):
+                        return
+                    left, top, right, bottom = rect
+                    if right <= left or bottom <= top:
+                        return
+                    tabs.append(wx.Rect(left, top, right - left, bottom - top))
+                if not tabs:
+                    return
+            margin = self._editor_margin(book, page, tabs)
+            if margin is not None and not margin.IsEmpty():
+                if surface is not None:
+                    # Only the exposed margin is filled. The rest stays available to Amulet.
+                    remaining = wx.Region(book.GetClientRect())
+                    remaining.Subtract(margin)
+                    pen, brush = surface.GetPen(), surface.GetBrush()
+                    try:
+                        surface.SetPen(wx.TRANSPARENT_PEN)
+                        surface.SetBrush(wx.Brush(self.DARK_WINDOW_BG))
+                        for rect in margin:
+                            surface.DrawRectangle(rect)
+                    finally:
+                        surface.SetPen(pen)
+                        surface.SetBrush(brush)
+                    surface.SetDeviceClippingRegion(remaining)
+                    return
+                dc = wx.ClientDC(book)
+                dc.SetDeviceClippingRegion(margin)
+                dc.SetPen(wx.TRANSPARENT_PEN)
+                dc.SetBrush(wx.Brush(self.DARK_WINDOW_BG))
+                dc.DrawRectangle(book.GetClientRect())
+        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
+            return
 
     def _apply_flatnotebook_dark(self, window: wx.Window) -> bool:
         """Applies the dedicated tab and border colors to compatible AGW FlatNotebook controls
@@ -1310,7 +1647,25 @@ class DarkModeController:
         Manual actions and settings changes check the full scope. Event-driven updates use
         roots_override to avoid repainting every top-level window when a single panel appears.
         """
+        # A failed frame restoration can be retried before a fresh application.
+        if not self._theme_active and self._restore_editor_frame is not None:
+            if self._restore_editor_frame():
+                self._restore_editor_frame = None
         self._theme_active = True
+        owner = self.owner_ref()
+        # Only Amulet's main frame receives a native border and title bar.
+        if (
+            not from_watcher and self._restore_editor_frame is None
+            and self._theme_target_allowed(owner)
+            and self._safe_class_name(owner) == "amulet_map_editor.api.framework.amulet_ui.AmuletUI"
+        ):
+            self._restore_editor_frame = _style_title_bar(
+                owner, self.DARK_WINDOW_BG, self.DARK_TEXT, editor=True
+            )
+        if not self.dark_dropdowns and self._dropdowns:
+            self._clear_dropdowns()
+        if not self.dark_editor_border and self._border_books:
+            self._clear_editor_borders()
         settings_restore_failed = 0
         # Applies changed settings without restoring every color for each event.
         if not from_watcher:
@@ -1359,7 +1714,31 @@ class DarkModeController:
             self._remember_original_state(window)
             bg, fg = self._choose_dark_colors(window)
             ok, errors, window_changed = self._set_window_colors(window, bg, fg)
+            if self._is_property_label(window):
+                panel = self._safe_parent(window)
+                if panel not in self._property_panels:
+                    panel.Bind(wx.EVT_TEXT, self._on_property_text)
+                    self._property_panels.add(panel)
             self._bind_button_hover_readability(window)
+            if self.dark_dropdowns and wx.Platform == "__WXMSW__" and window not in self._dropdowns and self._editor_dropdown(window):
+                window.Bind(wx.EVT_PAINT, self._on_dropdown_paint)
+                window.Bind(wx.EVT_ERASE_BACKGROUND, self._on_dropdown_erase)
+                for event in self._dropdown_events(window):
+                    window.Bind(event, self._queue_dropdown)
+                self._dropdowns.add(window)
+                window.Refresh(True)
+            if self.dark_editor_border and wx.Platform == "__WXMSW__" and window not in self._border_books:
+                levels = getattr(owner, "_level_notebook", None)
+                if window is levels or (
+                    levels and isinstance(window, wx.Notebook) and window.GetParent() is levels
+                    and self._safe_class_name(window) == "amulet_map_editor.api.framework.pages.world_page.WorldPageUI"
+                ):
+                    handler = self._border_handler(window)
+                    handler.Bind(wx.EVT_PAINT, self._on_border_paint)
+                    if handler is not window:
+                        handler.Bind(wx.aui.EVT_AUI_RENDER, self._on_outer_render)
+                    self._border_books.add(window)
+                    window.Refresh(True)
             if self._apply_flatnotebook_dark(window):
                 flatnotebook_touched += 1
                 window_changed = True
@@ -1740,7 +2119,12 @@ class DarkModeController:
         if restore_colors and window in self._original_colors:
             try:
                 bg, fg = self._original_colors[window]
-                window.SetBackgroundColour(bg)
+                # The current validation result takes precedence over an old warning color.
+                if not self._is_property_label(window):
+                    window.SetBackgroundColour(bg)
+                # New property labels can inherit light text while the dark theme is active.
+                elif self._colors_equal(fg, self.DARK_TEXT):
+                    fg = wx.NullColour
                 window.SetForegroundColour(fg)
                 window.Refresh(False)
                 restored += 1
@@ -1767,9 +2151,16 @@ class DarkModeController:
     def restore(self) -> Dict[str, int]:
         """Restores saved colors and leaves automatic theming inactive until reapplied."""
         self._theme_active = False
+        self._clear_dropdowns()
+        self._clear_editor_borders()
         self._cancel_pending_rethemes()
         self._currently_hovered_buttons.clear()
         restored = failed = 0
+        if self._restore_editor_frame is not None:
+            if self._restore_editor_frame():
+                self._restore_editor_frame = None
+            else:
+                failed += 1
         # After restoration succeeds, the saved colors are released so the next dark-mode
         # session can record the current original colors again.
         windows = list(dict.fromkeys(list(self._original_colors) + list(self._original_extra_state)))
@@ -2289,9 +2680,7 @@ def _add_checkbox_group_bottom_spacing(sizer):
         return None
 
 
-# ModernChoice retains the shared selector implementation. Dark Mode UI uses
-# the text-only path, while the optional icon path remains self-contained for
-# compatibility with the common Amulet Utility Plugin control foundation.
+# The scope selector shows text only. The same control can also show icons beside options.
 CHOICE_POPUP_RADIUS = 12
 CHOICE_SELECTOR_ICON_COLUMNS = 4
 CHOICE_SELECTOR_VISIBLE_ROWS = 4
@@ -2347,7 +2736,7 @@ def _mark_custom_ui_owned(window, semantic_name=None):
     return window
 
 
-def _style_title_bar(window, background, text):
+def _style_title_bar(window, background, text, *, editor=False):
     """Matches this window's native title bar to its panel while keeping the usual window buttons."""
     if os.name != "nt":
         return
@@ -2376,8 +2765,29 @@ def _style_title_bar(window, background, text):
     caption_color = 35
     text_color = 36
     system_color = 0xFFFFFFFF
+    border_color = 34
+    originals = {}
+    applied = set()
+    if editor:
+        try:
+            get_attribute = ctypes.WinDLL("dwmapi").DwmGetWindowAttribute
+            get_attribute.argtypes = set_attribute.argtypes
+            get_attribute.restype = ctypes.c_int32
+            # Saves the frame's original settings before changing any of them.
+            # Unreadable attributes are left alone so restoration never has to guess.
+            handle = window.GetHandle()
+            if not handle:
+                return
+            for attribute in (immersive_dark_mode, border_color, caption_color, text_color):
+                previous = ctypes.c_uint32()
+                if get_attribute(handle, attribute, ctypes.byref(previous), ctypes.sizeof(previous)) == 0:
+                    originals[attribute] = previous.value
+            if not originals:
+                return
+        except (AttributeError, OSError, RuntimeError, ctypes.ArgumentError):
+            return
 
-    def update_colors(event=None):
+    def update_colors(event=None, restore=False):
         if event is not None:
             event.Skip()
         target = window_ref()
@@ -2390,9 +2800,20 @@ def _style_title_bar(window, background, text):
 
             def set_value(attribute, value):
                 data = ctypes.c_uint32(value)
-                return set_attribute(handle, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
+                if editor and attribute not in originals:
+                    return False
+                success = set_attribute(handle, attribute, ctypes.byref(data), ctypes.sizeof(data)) == 0
+                if editor and success and not restore:
+                    applied.add(attribute)
+                return success
 
-            # Windows controls both colors when high contrast is on or cannot be checked.
+            if restore:
+                for key in list(applied):
+                    if set_value(key, originals[key]):
+                        applied.remove(key)
+                return not applied
+
+            # Windows controls the colors when high contrast is on or cannot be checked.
             contrast = HighContrast()
             contrast.size = ctypes.sizeof(contrast)
             known = system_parameters(spi_get_high_contrast, contrast.size, ctypes.byref(contrast), 0)
@@ -2400,19 +2821,33 @@ def _style_title_bar(window, background, text):
                 set_value(caption_color, system_color)
                 set_value(text_color, system_color)
                 set_value(immersive_dark_mode, 0)
+                if editor:
+                    set_value(border_color, system_color)
                 return
 
             # Windows can still use its dark style if custom colors are unavailable.
             set_value(immersive_dark_mode, 1)
-            if set_value(caption_color, background.GetRGB()):
+            if editor:
+                set_value(border_color, wx.Colour(70, 70, 70).GetRGB())
+            if (not editor or text_color in originals) and set_value(caption_color, background.GetRGB()):
                 if not set_value(text_color, text.GetRGB()):
                     # Avoids leaving dark lettering on a dark background.
-                    set_value(caption_color, system_color)
+                    set_value(caption_color, originals.get(caption_color, system_color))
         except (AttributeError, OSError, RuntimeError, ctypes.ArgumentError):
             return
 
+    def restore_frame():
+        """Restores the captured frame colors and removes this window's theme listener."""
+        target = window_ref()
+        if not target or target.IsBeingDeleted():
+            return True
+        target.Unbind(wx.EVT_SYS_COLOUR_CHANGED, handler=update_colors)
+        return bool(update_colors(restore=True))
+
     window.Bind(wx.EVT_SYS_COLOUR_CHANGED, update_colors)
     update_colors()
+    if editor:
+        return restore_frame
 
 
 def _try_apply_dark_native_theme(window):
@@ -7065,8 +7500,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             scope_sizer,
             "Target scope",
             ("This Amulet window", "All top-level wx windows"),
-            "Theme only the active Amulet window and its owned dialogs, or all "
-            "stable top-level wx windows such as World Select.",
+            "Applies dark mode to this Amulet window and its dialogs. The second option "
+            "also includes separate windows such as World Select.",
         )
         self.scope_choice.SetSelection(
             1
@@ -7098,8 +7533,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         compatibility_card, compatibility_sizer = self._create_card(
             self.settings_content_panel,
             "Compatibility",
-            "These safeguards control incremental theming and preserve Amulet's "
-            "specialized controls where appropriate.",
+            "Choose which parts of Amulet use dark colors and which keep their original "
+            "appearance.",
         )
 
         self.watch_new_controls = ModernCheckBox(
@@ -7127,6 +7562,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Color coordinate labels",
             bool(self._loaded_config.get("color_coordinate_labels", False)),
         )
+        self.dark_dropdowns = ModernCheckBox(
+            compatibility_card,
+            "Apply custom dark styling to dropdowns",
+            bool(self._loaded_config.get("dark_dropdowns", False)),
+        )
+        self.dark_editor_border = ModernCheckBox(
+            compatibility_card,
+            "Darken the 3D Editor border",
+            bool(self._loaded_config.get("dark_editor_border", False)),
+        )
         self.try_flatnotebook = ModernCheckBox(
             compatibility_card,
             "Theme notebook / tab colors",
@@ -7140,6 +7585,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.preserve_selection_colors,
             self.color_coordinate_labels,
             self.try_flatnotebook,
+            self.dark_editor_border,
+            self.dark_dropdowns,
         )
         for index, checkbox in enumerate(compatibility_checkboxes):
             # Keeps every check box on the same left and right alignment. wx
@@ -7175,19 +7622,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             limits_sizer,
             "Maximum depth",
             int(self._loaded_config.get("max_depth", 18)),
-            "Maximum number of parent / child UI levels checked from each "
-            "selected window. Lower values reduce work but may leave unusually "
-            "deep controls unchanged. Allowed "
-            "range: 1 through 40.",
+            "Sets how many layers of panels to check inside each window (1 to 40). A lower "
+            "limit can leave controls inside nested panels unchanged.",
         )
         _, self.max_controls = self._build_labeled_number(
             limits_card,
             limits_sizer,
             "Maximum controls",
             int(self._loaded_config.get("max_controls", 1500)),
-            "Maximum total controls checked during one theme, status, or scan "
-            "action. The action stops and reports truncation when this limit is "
-            "reached. Allowed range: 100 through 5000.",
+            "Sets how many controls to check at a time (100 to 5,000). The log shows "
+            "Truncated: True if the check stops before reaching all controls.",
             width=130,
         )
         content.Add(
@@ -7447,6 +7891,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.preserve_selection_colors,
             self.color_coordinate_labels,
             self.try_flatnotebook,
+            self.dark_editor_border,
+            self.dark_dropdowns,
         ):
             checkbox.Bind(wx.EVT_CHECKBOX, self._on_live_setting_changed)
 
@@ -7568,6 +8014,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
 
     def _update_launcher_status(self) -> None:
+        # Closing a world can remove the launcher before the floating window closes.
+        if not self or self.IsBeingDeleted() or not self.launcher_status or not self.open_window_button:
+            return
         window = self._plugin_window
         shown = bool(window is not None and window.IsShown())
         self.launcher_status.SetLabel(
@@ -7761,6 +8210,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             1 if normalized.get("scope_mode") == "all" else 0
         )
         self.skip_canvas.SetValue(bool(normalized.get("skip_canvas", True)))
+        self.dark_editor_border.SetValue(bool(normalized.get("dark_editor_border", False)))
+        self.dark_dropdowns.SetValue(bool(normalized.get("dark_dropdowns", False)))
         self.try_flatnotebook.SetValue(
             bool(normalized.get("try_flatnotebook", True))
         )
@@ -7980,6 +8431,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             "skip_canvas": bool(self.skip_canvas.GetValue()),
             "try_flatnotebook": bool(self.try_flatnotebook.GetValue()),
+            "dark_editor_border": bool(self.dark_editor_border.GetValue()),
+            "dark_dropdowns": bool(self.dark_dropdowns.GetValue()),
             "button_hover_safe": bool(self.button_hover_safe.GetValue()),
             "preserve_selection_colors": bool(
                 self.preserve_selection_colors.GetValue()
@@ -8385,7 +8838,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         tooltips = (
             (
                 self.open_window_button,
-                "Show, restore, and focus the existing Dark Mode UI window.",
+                "Opens the Dark Mode UI window or brings it to the front.",
             ),
             (
                 self.apply_on_editor_load,
@@ -8395,32 +8848,37 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             (
                 self.watch_new_controls,
-                "Automatically themes supported controls that appear after the "
-                "initial theme application without constantly rescanning the full "
-                "interface.",
+                "Applies dark mode to supported panels and dialogs as they appear.",
             ),
             (
                 self.skip_canvas,
-                "Skips OpenGL / canvas-like controls to avoid disturbing the "
-                "3D viewport.",
+                "Leaves the 3D world view and similar drawing areas unchanged. Nearby buttons "
+                "and tools can still use dark colors.",
             ),
             (
                 self.button_hover_safe,
-                "Improves text readability when Windows forces a light native "
-                "hover appearance on buttons.",
+                "Keeps button text readable when the background turns light under the pointer.",
             ),
             (
                 self.preserve_selection_colors,
-                "Keeps Amulet selection fields and Move Point buttons green, "
-                "purple, or gray instead of converting them to normal inputs.",
+                "Keeps the green and purple colors that distinguish the two selection points "
+                "and the gray color of Move Box.",
             ),
             (
                 self.color_coordinate_labels,
                 "Colors only x1 / y1 / z1 and x2 / y2 / z2 labels when enabled.",
             ),
             (
+                self.dark_dropdowns,
+                "Keeps supported dropdown fields dark while their lists are open or closed.",
+            ),
+            (
+                self.dark_editor_border,
+                "Darkens the space around the 3D Editor where supported. Leaves tabs and the world view unchanged.",
+            ),
+            (
                 self.try_flatnotebook,
-                "Applies additional dark styling to notebook and tab controls.",
+                "Darkens supported tabs, their borders and the space behind them.",
             ),
             (
                 self.save_settings_button,
@@ -8428,31 +8886,30 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ),
             (
                 self.status_button,
-                "Adds current dark-mode status and automatic-theming information "
-                "to the log.",
+                "Records whether dark mode is active, which windows it covers and whether it "
+                "starts automatically.",
             ),
             (
                 self.scan_button,
-                "Adds information about the current target controls to the log for "
-                "troubleshooting Amulet UI compatibility.",
+                "Lists the controls in the selected windows to help identify areas that still "
+                "look light. The log can include window titles and labels.",
             ),
             (
                 self.manage_plugin_files_button,
-                "Opens local plugin and config management, including reset, "
-                "repair, import, export, and deletion options.",
+                "Opens the plugin and settings file tools. You can reset, repair, import, "
+                "export or delete saved settings.",
             ),
             (
                 self.clear_button,
-                "Clears the visible log and the pending saved-log contents.",
+                "Clears the current log. Previously saved log files stay unchanged.",
             ),
             (
                 self.apply_dark_button,
-                "Applies the configured dark theme to the selected target scope.",
+                "Applies dark mode to the windows selected under Target scope.",
             ),
             (
                 self.restore_button,
-                "Restores colors saved before dark mode was applied and disables "
-                "automatic editor-load application.",
+                "Restores the original colors and turns off automatic dark mode at startup.",
             ),
             (
                 self.save_report_button,
@@ -8992,38 +9449,34 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         actions = [
             (
                 "Open plugin folder",
-                "Open the folder containing the loaded Dark Mode UI Python plugin.",
+                "Opens the folder containing the Dark Mode UI plugin you are using.",
             ),
             (
                 "Open settings folder",
-                "Open the local Amulet edit-plugins settings folder containing "
-                "Dark Mode UI.config and other plugin config files.",
+                "Opens the folder containing Dark Mode UI.config and other plugin settings.",
             ),
             (
                 "Reset saved settings to defaults",
-                "Restore every Dark Mode UI option to the current plugin defaults "
-                "and rewrite the active config file.",
+                "Resets all Dark Mode UI options to their defaults and saves them.",
             ),
             (
                 "Attempt to repair existing settings config",
-                "Try a conservative data-only repair when simple JSON damage "
-                "prevents Dark Mode UI.config from loading. Unknown recovered "
-                "entries are preserved where possible.",
+                "Tries to repair formatting errors that prevent Dark Mode UI.config from "
+                "opening. Keeps recovered settings where possible.",
             ),
             (
                 "Import settings...",
-                "Copy a selected Dark Mode UI config backup into the stable active "
-                "config location and load its recognized values.",
+                "Replaces your saved settings with the selected backup and applies the settings "
+                "the plugin recognizes.",
             ),
             (
                 "Export settings...",
-                "Save a backup copy of the current Dark Mode UI settings without "
-                "moving or changing the active config path.",
+                "Saves a backup of your current settings and leaves the original file in place.",
             ),
             (
                 "Delete settings config",
-                "Delete only Dark Mode UI.config and restore the visible controls "
-                "to plugin defaults. The plugin file is not changed.",
+                "Deletes Dark Mode UI.config and resets the options shown here. The plugin "
+                "stays installed.",
             ),
         ]
 

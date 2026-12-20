@@ -5,6 +5,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 ## Main Features
 
 * Applies dark colors to supported Amulet windows and controls.
+* Adjusts Amulet's main title bar and outer border to a darker theme when their original colors can be saved and restored.
 * Keeps the theme active when switching operations when the saved settings allow it.
 * Can apply dark colors to newly opened panels and windows, including supported block and biome search fields.
 * Protects the custom floating interfaces and child dialogs of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI.
@@ -69,6 +70,14 @@ Keeps Amulet's selection coordinate fields and Move Point buttons easy to distin
 ### Color coordinate labels
 
 Optionally colors the `x1 / y1 / z1` and `x2 / y2 / z2` labels. This can help when the usual selection value colors are turned off.
+
+### Darken the 3D Editor border
+
+This option is off by default. Where supported, it darkens the narrow space around the 3D Editor. It leaves the tabs, menu bar and world view unchanged.
+
+### Apply custom dark styling to dropdowns
+
+This option is off by default. It keeps supported dropdown fields dark while their lists are open or closed. This includes the dimension and operation selectors. Fields you can type in and lists with pictures keep their usual controls.
 
 ### Theme notebook / tab colors
 
