@@ -8075,10 +8075,17 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     def _update_launcher_status(self):
         """Refreshes the compact launcher to reflect floating-window visibility."""
+        # Skips launcher updates if a late window event arrives after the controls are already gone.
+        if self._destroying or not self or self.IsBeingDeleted():
+            return
+        status = self.launcher_status
+        button = self.open_window_button
+        if not status or status.IsBeingDeleted() or not button or button.IsBeingDeleted():
+            return
         window = self._plugin_window
-        shown = bool(window is not None and window.IsShown())
-        self.launcher_status.SetLabel("Status: Open" if shown else "Status: Closed")
-        self.open_window_button.SetLabel("Focus Window" if shown else "Open Window")
+        shown = bool(window and not window.IsBeingDeleted() and window.IsShown())
+        status.SetLabel("Status: Open" if shown else "Status: Closed")
+        button.SetLabel("Focus Window" if shown else "Open Window")
         try:
             self.Layout()
         except Exception:
