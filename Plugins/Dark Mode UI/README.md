@@ -12,7 +12,8 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 * Can apply the theme to the current Amulet window or to other supported windows as well.
 * Can preserve Amulet selection value colors and optionally color coordinate labels.
 * Leaves the 3D world view and similar drawing areas alone by default.
-* Includes options to improve button text when hovering and to color supported tabs.
+* Can keep button text readable when you move the pointer over it.
+* Can darken the tabs for Main Menu and open worlds, the side tabs and the border around the active page.
 * Preserves the intended black background and green text of supported plugin consoles.
 * Uses a resizable matte-black floating window with a compact launcher in Amulet's Operations panel.
 * Remembers the main-window size, Manage Plugin Files window size, and log-console visibility.
@@ -73,15 +74,19 @@ Optionally colors the `x1 / y1 / z1` and `x2 / y2 / z2` labels. This can help wh
 
 ### Darken the 3D Editor border
 
-This option is off by default. Where supported, it darkens the narrow space around the 3D Editor. It leaves the tabs, menu bar and world view unchanged.
+This option is off by default. It darkens the narrow inner and outer edges around supported pages. The border stays dark as you switch between Main Menu, About, 3D Editor and Convert. You can use this setting without changing the tab colors.
 
 ### Apply custom dark styling to dropdowns
 
 This option is off by default. It keeps supported dropdown fields dark while their lists are open or closed. This includes the dimension and operation selectors. Fields you can type in and lists with pictures keep their usual controls.
 
-### Theme notebook / tab colors
+### Darken world and side tabs
 
-Tries to apply dark colors to supported tabs, including their borders and shaded backgrounds. Turning this option off restores the saved tab colors. Some tabs may still use colors set by Windows or by the control itself.
+This option is off by default. It darkens the Main Menu and open world tabs at the top of Amulet, along with the About, 3D Editor and Convert tabs on the side. A lighter background marks the selected tab. The menu bar and 3D world view keep their usual appearance.
+
+The same checkbox also darkens other supported tab groups that use a control called FlatNotebook. Turning it off restores their saved tab colors.
+
+The top and side tabs and the page border keep their usual appearance when high contrast mode is on or the plugin cannot check that setting.
 
 ### Maximum depth and Maximum controls
 

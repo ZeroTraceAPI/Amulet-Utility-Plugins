@@ -35,6 +35,8 @@ from pathlib import Path  # Handles paths to settings, local fonts and reports.
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import wx  # Provides the plugin windows, controls, drawing and event bindings.
+import wx.aui as aui  # Provides the world tab renderer and notebook events.
+import wx.siplib as sip  # Keeps each tab renderer owned by the notebook while it is in use.
 
 try:
     from PIL import Image, ImageDraw, ImageFont  # Creates and draws interface artwork and renders text.
@@ -121,9 +123,9 @@ def _default_config() -> Dict[str, object]:
         "enabled_on_startup": False,
         "scope_mode": "top",
         "skip_canvas": True,
-        "try_flatnotebook": True,
         "dark_editor_border": False,
         "dark_dropdowns": False,
+        "dark_editor_tabs": False,
         "button_hover_safe": True,
         "preserve_selection_colors": True,
         "color_coordinate_labels": False,
@@ -181,9 +183,9 @@ def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
     bool_keys = (
         "enabled_on_editor_load",
         "skip_canvas",
-        "try_flatnotebook",
         "dark_editor_border",
         "dark_dropdowns",
+        "dark_editor_tabs",
         "button_hover_safe",
         "preserve_selection_colors",
         "color_coordinate_labels",
@@ -370,7 +372,7 @@ def _get_controller(top: wx.Window):
                 getattr(controller, name).update(getattr(existing, name))
             except Exception:
                 pass
-        for name in ("scope_mode", "skip_canvas", "try_flatnotebook", "dark_editor_border", "dark_dropdowns", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
+        for name in ("scope_mode", "skip_canvas", "dark_editor_border", "dark_dropdowns", "dark_editor_tabs", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
             try:
                 setattr(controller, name, getattr(existing, name))
             except Exception:
@@ -378,6 +380,8 @@ def _get_controller(top: wx.Window):
     controller._restore_editor_frame = getattr(existing, "_restore_editor_frame", None)
     if controller._restore_editor_frame is not None:
         existing._restore_editor_frame = None
+    if getattr(existing, "_tab_strips", None):
+        existing._clear_editor_tabs()
     if getattr(existing, "_border_books", None):
         existing._clear_editor_borders()
     if getattr(existing, "_dropdowns", None):
@@ -397,9 +401,9 @@ def _configure_controller(controller, config: Dict[str, object]) -> None:
     controller.configure(
         scope_mode=str(config.get("scope_mode", "top")),
         skip_canvas=bool(config.get("skip_canvas", True)),
-        try_flatnotebook=bool(config.get("try_flatnotebook", True)),
         dark_editor_border=bool(config.get("dark_editor_border", False)),
         dark_dropdowns=bool(config.get("dark_dropdowns", False)),
+        dark_editor_tabs=bool(config.get("dark_editor_tabs", False)),
         button_hover_safe=bool(config.get("button_hover_safe", True)),
         preserve_selection_colors=bool(config.get("preserve_selection_colors", True)),
         color_coordinate_labels=bool(config.get("color_coordinate_labels", False)),
@@ -450,6 +454,74 @@ def _schedule_editor_load_apply() -> None:
 # =========================
 # PERSISTENT THEME CONTROLLER
 # =========================
+class _WorldTabArt(aui.AuiDefaultTabArt):
+    # Amulet uses the same renderer for the tab labels and the close button,
+    # including when the pointer moves over them or leaves the tab row.
+    def __init__(self, controller):
+        super().__init__()
+        self._controller = weakref.ref(controller)
+
+    def DrawBackground(self, dc, window, rect):
+        controller = self._controller()
+        if not controller or not controller._can_paint_tabs(window):
+            return super().DrawBackground(dc, window, rect)
+        pen, brush = dc.GetPen(), dc.GetBrush()
+        try:
+            dc.SetPen(wx.TRANSPARENT_PEN)
+            dc.SetBrush(wx.Brush(controller.DARK_WINDOW_BG))
+            dc.DrawRectangle(rect)
+        finally:
+            dc.SetPen(pen)
+            dc.SetBrush(brush)
+
+    def DrawTab(self, dc, window, page, slot, state, face, button):
+        controller = self._controller()
+        if not controller or not controller._can_paint_tabs(window):
+            return super().DrawTab(dc, window, page, slot, state, face, button)
+        # wx measures the label and close button. The temporary drawing surface
+        # uses the same coordinates so each clickable area stays aligned.
+        width, height = window.GetClientSize()
+        if width > 0 and height > 0:
+            try:
+                # Windows already reports the strip size in pixels. The bitmap
+                # needs the display scale for text and spacing, not extra pixels.
+                bitmap = wx.Bitmap(width, height)
+                bitmap.SetScaleFactor(window.GetDPIScaleFactor())
+                buffer = wx.MemoryDC(bitmap)
+                try:
+                    if self._same_tab_size(dc, buffer, window, page, state):
+                        buffer.SetBackground(wx.WHITE_BRUSH)
+                        buffer.Clear()
+                        extent = super().DrawTab(buffer, window, page, slot, state, face, button)
+                        visible = wx.Rect(face)
+                        visible.Intersect(window.GetClientRect())
+                        if not visible.IsEmpty():
+                            controller._shade_tab(buffer, visible, page.active)
+                            x, y, w, h = visible
+                            if dc.Blit(x, y, w, h, buffer, x, y):
+                                return extent
+                finally:
+                    buffer.SelectObject(wx.NullBitmap)
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                pass
+        # A different font measurement would move the next tab and its close
+        # button. Drawing on the original surface keeps their positions intact.
+        extent = super().DrawTab(dc, window, page, slot, state, face, button)
+        visible = wx.Rect(face)
+        visible.Intersect(window.GetClientRect())
+        if not visible.IsEmpty():
+            controller._shade_tab(dc, visible, page.active)
+        return extent
+
+    def _same_tab_size(self, dc, buffer, window, page, state):
+        if buffer.GetSize() != window.GetClientSize():
+            return False
+        # The tab width and the distance to the next tab can differ when
+        # their edges overlap. Both measurements need to match the screen.
+        args = (window, page.caption, page.bitmap, page.active, state)
+        return super().GetTabSize(dc, *args) == super().GetTabSize(buffer, *args)
+
+
 class DarkModeController:
     """Applies, maintains, inspects, and reverses the Amulet dark theme."""
     DARK_WINDOW_BG = wx.Colour(30, 30, 30)
@@ -486,6 +558,12 @@ class DarkModeController:
         self._currently_hovered_buttons = weakref.WeakSet()
         self._dropdowns = weakref.WeakSet()
         self._dropdown_pending = weakref.WeakSet()
+        self._tab_strips = weakref.WeakSet()
+        self._tab_updates = weakref.WeakKeyDictionary()
+        # Keeping a reference to each row of world tabs lets the plugin restore
+        # the original tab style while the row is still open.
+        self._world_art = {}
+        self._printing_tabs = weakref.WeakSet()
         self._border_books = weakref.WeakSet()
         self._border_pending = weakref.WeakSet()
         self._watch_bound_windows = weakref.WeakSet()
@@ -505,9 +583,9 @@ class DarkModeController:
         self._theme_active = False
         self.scope_mode = "top"
         self.skip_canvas = True
-        self.try_flatnotebook = True
         self.dark_editor_border = False
         self.dark_dropdowns = False
+        self.dark_editor_tabs = False
         self.button_hover_safe = True
         self.preserve_selection_colors = True
         self.color_coordinate_labels = False
@@ -550,13 +628,13 @@ class DarkModeController:
                     pass
         self._log_callbacks = live
 
-    def configure(self, *, scope_mode: str, skip_canvas: bool, try_flatnotebook: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int, dark_editor_border: bool = False, dark_dropdowns: bool = False) -> None:
+    def configure(self, *, scope_mode: str, skip_canvas: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int, dark_editor_border: bool = False, dark_dropdowns: bool = False, dark_editor_tabs: bool = False) -> None:
         """Applies user settings within their supported limits."""
         self.scope_mode = scope_mode
         self.skip_canvas = skip_canvas
-        self.try_flatnotebook = try_flatnotebook
         self.dark_editor_border = dark_editor_border
         self.dark_dropdowns = dark_dropdowns
+        self.dark_editor_tabs = dark_editor_tabs
         self.button_hover_safe = button_hover_safe
         self.preserve_selection_colors = preserve_selection_colors
         self.color_coordinate_labels = color_coordinate_labels
@@ -1032,7 +1110,7 @@ class DarkModeController:
         except Exception:
             pass
         try:
-            if self.try_flatnotebook and window not in self._original_extra_state:
+            if self.dark_editor_tabs and window not in self._original_extra_state:
                 state = {}
                 if flatnotebook is not None and isinstance(window, flatnotebook.FlatNotebook):
                     for getter_name in ("GetActiveTabColour", "GetActiveTabTextColour", "GetNonActiveTabTextColour", "GetTabAreaColour", "GetGradientColourFrom", "GetGradientColourTo", "GetGradientColourBorder"):
@@ -1397,25 +1475,259 @@ class DarkModeController:
             dc.DrawRectangle(x + offset, top + radius - abs(offset), 1, thickness)
         return True
 
+    def _side_tab_rects(self, book):
+        tabs = []
+        # TCM_GETITEMRECT tells us where each tab starts and ends, even along the left edge.
+        send = ctypes.WinDLL("user32").SendMessageW
+        send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
+        send.restype = ctypes.c_ssize_t
+        for index in range(book.GetPageCount()):
+            rect = (ctypes.c_int32 * 4)()
+            if not send(book.GetHandle(), 0x130A, index, ctypes.byref(rect)):
+                return []
+            left, top, right, bottom = rect
+            if right <= left or bottom <= top:
+                return []
+            tabs.append(wx.Rect(left, top, right - left, bottom - top))
+        return tabs
+
+    def _bind_editor_tabs(self, window, owner):
+        levels = getattr(owner, "_level_notebook", None)
+        if not levels or window.GetParent() is not levels or window in self._tab_strips:
+            return
+        if isinstance(window, aui.AuiTabCtrl):
+            # Replacing the renderer releases its previous instance. A copy
+            # preserves the original appearance for Restore Saved Colors.
+            saved = window.GetArtProvider().Clone()
+            if saved is None:
+                return
+            sip.transferback(saved)
+            art = _WorldTabArt(self)
+            # A selected tab uses bold text. Measuring with the same bold font
+            # leaves room for the label when the user switches tabs.
+            font = levels.GetFont()
+            art.SetNormalFont(font)
+            art.SetSelectedFont(font.Bold())
+            art.SetMeasuringFont(font.Bold())
+            art.SetFlags(window.GetFlags())
+            art.SetSizingInfo(window.GetClientSize(), window.GetPageCount(), window)
+            window.SetArtProvider(art)
+            sip.transferto(art, None)
+            self._world_art[window] = (art, saved)
+            window.Bind(wx.EVT_WINDOW_DESTROY, self._on_world_strip_destroy)
+        elif (
+            isinstance(window, wx.Notebook)
+            and self._safe_class_name(window) == "amulet_map_editor.api.framework.pages.world_page.WorldPageUI"
+        ):
+            window.Bind(wx.EVT_PAINT, self._on_tab_paint)
+            window.Bind(wx.EVT_ERASE_BACKGROUND, self._on_tab_erase)
+        else:
+            return
+        self._tab_strips.add(window)
+        window.Refresh(True)
+
+    def _on_world_strip_destroy(self, event):
+        event.Skip()
+        strip = event.GetEventObject()
+        if strip in self._world_art:
+            self._world_art.pop(strip)
+            self._tab_strips.discard(strip)
+
+    def _clear_editor_tabs(self):
+        self._tab_updates.clear()
+        for strip in list(self._tab_strips):
+            if not strip or strip.IsBeingDeleted():
+                continue
+            if strip in self._world_art:
+                strip.Unbind(wx.EVT_WINDOW_DESTROY, handler=self._on_world_strip_destroy)
+                art, saved = self._world_art[strip]
+                # The plugin restores the original style only if Amulet is still using the plugin's tab style.
+                if strip.GetArtProvider() is art:
+                    saved.SetFlags(strip.GetFlags())
+                    saved.SetSizingInfo(strip.GetClientSize(), strip.GetPageCount(), strip)
+                    strip.SetArtProvider(saved)
+                    sip.transferto(saved, None)
+            else:
+                strip.Unbind(wx.EVT_PAINT, handler=self._on_tab_paint)
+                strip.Unbind(wx.EVT_ERASE_BACKGROUND, handler=self._on_tab_erase)
+            strip.Refresh(True)
+        self._world_art.clear()
+        self._tab_strips.clear()
+
+    def _can_paint_tabs(self, strip):
+        return (
+            strip and strip in self._tab_strips and self._theme_active and self.dark_editor_tabs
+            and strip.IsShownOnScreen() and self._theme_target_allowed(strip)
+            and self._custom_contrast_allowed()
+        )
+
+    def _on_tab_erase(self, event):
+        strip = event.GetEventObject()
+        if not self._can_paint_tabs(strip):
+            event.Skip()
+            return
+        # Skipping the background erase prevents a flash when only the tabs need redrawing.
+        # If any area remains after removing the tabs, Amulet still needs to clear it.
+        try:
+            remaining = wx.Region()
+            remaining.Union(strip.GetUpdateRegion())
+            if not remaining.IsEmpty():
+                for rect in self._side_tab_rects(strip):
+                    remaining.Subtract(rect)
+                if remaining.IsEmpty():
+                    return
+        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
+            pass
+        event.Skip()
+
+    def _on_tab_paint(self, event):
+        strip = event.GetEventObject()
+        event.Skip()
+        if not self._can_paint_tabs(strip) or strip in self._printing_tabs:
+            return
+        try:
+            if self._present_side_tabs(strip):
+                return
+        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
+            pass
+        # If the side tabs cannot be drawn in memory, Amulet draws them first.
+        # One follow-up pass covers all the areas that need their colors adjusted.
+        if strip not in self._tab_updates:
+            self._tab_updates[strip] = wx.Region()
+            wx.CallAfter(self._paint_editor_tabs, weakref.ref(strip))
+        self._tab_updates[strip].Union(strip.GetUpdateRegion())
+
+    def _present_side_tabs(self, book):
+        page = book.GetCurrentPage()
+        if not page or not page.IsShownOnScreen():
+            return False
+        width = page.GetRect().x
+        height = book.GetClientSize().height
+        if width <= 0 or height <= 0 or width >= book.GetClientSize().width:
+            return False
+        bounds = wx.Rect(0, 0, width, height)
+        tabs = self._side_tab_rects(book)
+        if not tabs or not book.GetUpdateRegion().Contains(bounds):
+            return False
+        # WM_PRINTCLIENT lets the tab control draw the rotated labels into memory
+        # without asking the page or its 3D view to paint.
+        bitmap = wx.Bitmap(width, height)
+        dc = wx.MemoryDC(bitmap)
+        self._printing_tabs.add(book)
+        try:
+            dc.SetBackground(wx.Brush(self.DARK_WINDOW_BG))
+            dc.Clear()
+            user = ctypes.WinDLL("user32")
+            send = user.SendMessageW
+            send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+            send.restype = ctypes.c_ssize_t
+            send(book.GetHandle(), 0x0318, dc.GetHandle(), 0x0004)
+            for index, rect in enumerate(tabs):
+                rect.Intersect(bounds)
+                if rect.IsEmpty() or not self._shade_tab(dc, rect, index == book.GetSelection(), require_ink=True):
+                    return False
+        finally:
+            self._printing_tabs.discard(book)
+            dc.SelectObject(wx.NullBitmap)
+        # Only the tab faces are complete. The notebook still paints all remaining
+        # margins and the editor border using its normal handlers.
+        validate = user.ValidateRect
+        validate.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        validate.restype = ctypes.c_int
+        faces = wx.Region()
+        for rect in tabs:
+            faces.Union(rect)
+        screen = wx.ClientDC(book)
+        screen.SetDeviceClippingRegion(faces)
+        screen.DrawBitmap(bitmap, 0, 0)
+        for rect in tabs:
+            x, y, w, h = rect
+            area = (ctypes.c_int32 * 4)(x, y, x + w, y + h)
+            if not validate(book.GetHandle(), ctypes.byref(area)):
+                return False
+        return True
+
+    def _paint_editor_tabs(self, ref):
+        strip = ref()
+        if strip is None:
+            return
+        updates = self._tab_updates.pop(strip, None)
+        if updates is None or not self._can_paint_tabs(strip):
+            return
+        try:
+            bounds = strip.GetClientRect()
+            page = strip.GetCurrentPage()
+            if not page or not page.IsShownOnScreen() or page.GetRect().x <= 0:
+                return
+            # The page's left edge limits how far the plugin can recolor the side tabs.
+            bounds.width = min(bounds.width, page.GetRect().x)
+            tabs = self._side_tab_rects(strip)
+            selected = strip.GetSelection()
+            updates.Intersect(bounds)
+            dc = wx.ClientDC(strip)
+            for index, rect in enumerate(tabs):
+                if rect.width <= 0 or rect.height <= 0 or not updates.Contains(rect):
+                    continue
+                area = wx.Region(rect)
+                area.Intersect(updates)
+                updates.Subtract(rect)
+                for part in area:
+                    self._shade_tab(dc, part, index == selected)
+        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
+            return
+
+    def _shade_tab(self, dc, rect, selected, require_ink=False):
+        # Retaining the original shapes keeps long names, rotated labels and close
+        # buttons aligned with their clickable areas at the current display scale.
+        x, y, width, height = rect
+        bitmap = wx.Bitmap(width, height)
+        buffer = wx.MemoryDC(bitmap)
+        try:
+            if not buffer.Blit(0, 0, width, height, dc, x, y):
+                return False
+        finally:
+            buffer.SelectObject(wx.NullBitmap)
+        image = bitmap.ConvertToImage().ConvertToGreyscale()
+        pixels = bytes(image.GetData())
+        # A sample of pixels tells us whether the tab already looks dark enough to leave alone.
+        sample = pixels[::max(3, len(pixels) // 100)]
+        if not sample or sum(sample) < 145 * len(sample):
+            return False
+        # If the image has no dark pixels, the label may be missing.
+        # Amulet can draw the tab normally instead of showing a blank tab.
+        if require_ink and min(pixels) >= 128:
+            return False
+        # Dark lettering becomes light, and the original light background
+        # becomes dark. A lighter shade marks the selected tab.
+        base = 60 if selected else 32
+        shades = bytes(base + (255 - value) * (240 - base) // 255 for value in range(256))
+        image.SetData(pixels.translate(shades))
+        dc.DrawBitmap(wx.Bitmap(image), x, y)
+        return True
+
     def _border_handler(self, book):
         # The world tabs use a layout manager that handles painting before the
         # notebook itself. The side tabs receive paint events directly.
         if isinstance(book, wx.Notebook):
             return book
-        import wx.aui as aui  # Provides the layout manager for the world tabs.
-
         manager = aui.AuiManager.GetManager(book)
         if manager and manager.GetManagedWindow() == book:
             return manager
         return book
 
+    def _border_page_event(self, book):
+        if isinstance(book, wx.Notebook):
+            return wx.EVT_NOTEBOOK_PAGE_CHANGED
+        return aui.EVT_AUINOTEBOOK_PAGE_CHANGED
+
     def _clear_editor_borders(self):
         for book in list(self._border_books):
             if book and not book.IsBeingDeleted():
                 handler = self._border_handler(book)
+                book.Unbind(self._border_page_event(book), handler=self._on_border_page)
                 handler.Unbind(wx.EVT_PAINT, handler=self._on_border_paint)
                 if handler is not book:
-                    handler.Unbind(wx.aui.EVT_AUI_RENDER, handler=self._on_outer_render)
+                    handler.Unbind(aui.EVT_AUI_RENDER, handler=self._on_outer_render)
                 book.Refresh(True)
         self._border_books.clear()
         self._border_pending.clear()
@@ -1423,8 +1735,18 @@ class DarkModeController:
     def _on_border_paint(self, event):
         # A final pass covers any light edges left after the tabs are drawn.
         event.Skip()
+        self._queue_border(event.GetEventObject())
+
+    def _on_border_page(self, event):
+        # Switching tools can expose both borders without a resize.
+        event.Skip()
         book = event.GetEventObject()
-        if book in self._border_books and book not in self._border_pending:
+        if book in self._border_books:
+            self._queue_border(book)
+            self._queue_border(book.GetParent() if isinstance(book, wx.Notebook) else book.GetCurrentPage())
+
+    def _queue_border(self, book):
+        if book and book in self._border_books and book not in self._border_pending:
             self._border_pending.add(book)
             wx.CallAfter(self._paint_editor_border, weakref.ref(book))
 
@@ -1483,30 +1805,14 @@ class DarkModeController:
             if not page or not page.IsShownOnScreen():
                 return
             inner = isinstance(book, wx.Notebook)
-            if not inner and not isinstance(page, wx.Notebook):
-                return
-            editor = page if inner else page.GetCurrentPage()
-            if self._safe_class_name(editor) != "amulet_map_editor.programs.edit.edit.EditExtension":
-                return
+            # The border belongs to the notebook. Its visible page can be the
+            # main menu or any world tool, including About and Convert.
             # System contrast settings take priority over decorative border colors.
             if not self._custom_contrast_allowed():
                 return
-            tabs = []
-            if inner:
-                # TCM_GETITEMRECT returns the actual tab bounds, including vertical tabs.
-                send = ctypes.WinDLL("user32").SendMessageW
-                send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
-                send.restype = ctypes.c_ssize_t
-                for index in range(book.GetPageCount()):
-                    rect = (ctypes.c_int32 * 4)()
-                    if not send(book.GetHandle(), 0x130A, index, ctypes.byref(rect)):
-                        return
-                    left, top, right, bottom = rect
-                    if right <= left or bottom <= top:
-                        return
-                    tabs.append(wx.Rect(left, top, right - left, bottom - top))
-                if not tabs:
-                    return
+            tabs = self._side_tab_rects(book) if inner else []
+            if inner and not tabs:
+                return
             margin = self._editor_margin(book, page, tabs)
             if margin is not None and not margin.IsEmpty():
                 if surface is not None:
@@ -1533,10 +1839,10 @@ class DarkModeController:
             return
 
     def _apply_flatnotebook_dark(self, window: wx.Window) -> bool:
-        """Applies the dedicated tab and border colors to compatible AGW FlatNotebook controls
-        when enabled.
+        """Darkens other tab groups that use FlatNotebook. The same checkbox controls
+        these tabs and the tabs at the top and side of Amulet.
         """
-        if not self.try_flatnotebook or flatnotebook is None:
+        if not self.dark_editor_tabs or flatnotebook is None:
             return False
         try:
             if not isinstance(window, flatnotebook.FlatNotebook):
@@ -1664,6 +1970,8 @@ class DarkModeController:
             )
         if not self.dark_dropdowns and self._dropdowns:
             self._clear_dropdowns()
+        if not self.dark_editor_tabs and self._tab_strips:
+            self._clear_editor_tabs()
         if not self.dark_editor_border and self._border_books:
             self._clear_editor_borders()
         settings_restore_failed = 0
@@ -1677,7 +1985,7 @@ class DarkModeController:
                 if not self._theme_target_allowed(window):
                     _, errors = self._restore_tracked_window(window)
                     settings_restore_failed += errors
-            if not self.try_flatnotebook:
+            if not self.dark_editor_tabs:
                 for window, state in list(self._original_extra_state.items()):
                     if state:
                         _, errors = self._restore_tracked_window(window, restore_colors=False)
@@ -1727,6 +2035,8 @@ class DarkModeController:
                     window.Bind(event, self._queue_dropdown)
                 self._dropdowns.add(window)
                 window.Refresh(True)
+            if self.dark_editor_tabs and wx.Platform == "__WXMSW__":
+                self._bind_editor_tabs(window, owner)
             if self.dark_editor_border and wx.Platform == "__WXMSW__" and window not in self._border_books:
                 levels = getattr(owner, "_level_notebook", None)
                 if window is levels or (
@@ -1734,9 +2044,10 @@ class DarkModeController:
                     and self._safe_class_name(window) == "amulet_map_editor.api.framework.pages.world_page.WorldPageUI"
                 ):
                     handler = self._border_handler(window)
+                    window.Bind(self._border_page_event(window), self._on_border_page)
                     handler.Bind(wx.EVT_PAINT, self._on_border_paint)
                     if handler is not window:
-                        handler.Bind(wx.aui.EVT_AUI_RENDER, self._on_outer_render)
+                        handler.Bind(aui.EVT_AUI_RENDER, self._on_outer_render)
                     self._border_books.add(window)
                     window.Refresh(True)
             if self._apply_flatnotebook_dark(window):
@@ -2152,6 +2463,7 @@ class DarkModeController:
         """Restores saved colors and leaves automatic theming inactive until reapplied."""
         self._theme_active = False
         self._clear_dropdowns()
+        self._clear_editor_tabs()
         self._clear_editor_borders()
         self._cancel_pending_rethemes()
         self._currently_hovered_buttons.clear()
@@ -7562,6 +7874,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Color coordinate labels",
             bool(self._loaded_config.get("color_coordinate_labels", False)),
         )
+        self.dark_editor_tabs = ModernCheckBox(
+            compatibility_card,
+            "Darken world and side tabs",
+            bool(self._loaded_config.get("dark_editor_tabs", False)),
+        )
         self.dark_dropdowns = ModernCheckBox(
             compatibility_card,
             "Apply custom dark styling to dropdowns",
@@ -7572,11 +7889,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Darken the 3D Editor border",
             bool(self._loaded_config.get("dark_editor_border", False)),
         )
-        self.try_flatnotebook = ModernCheckBox(
-            compatibility_card,
-            "Theme notebook / tab colors",
-            bool(self._loaded_config.get("try_flatnotebook", True)),
-        )
 
         compatibility_checkboxes = (
             self.watch_new_controls,
@@ -7584,9 +7896,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.button_hover_safe,
             self.preserve_selection_colors,
             self.color_coordinate_labels,
-            self.try_flatnotebook,
             self.dark_editor_border,
             self.dark_dropdowns,
+            self.dark_editor_tabs,
         )
         for index, checkbox in enumerate(compatibility_checkboxes):
             # Keeps every check box on the same left and right alignment. wx
@@ -7890,9 +8202,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.button_hover_safe,
             self.preserve_selection_colors,
             self.color_coordinate_labels,
-            self.try_flatnotebook,
             self.dark_editor_border,
             self.dark_dropdowns,
+            self.dark_editor_tabs,
         ):
             checkbox.Bind(wx.EVT_CHECKBOX, self._on_live_setting_changed)
 
@@ -8212,9 +8524,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.skip_canvas.SetValue(bool(normalized.get("skip_canvas", True)))
         self.dark_editor_border.SetValue(bool(normalized.get("dark_editor_border", False)))
         self.dark_dropdowns.SetValue(bool(normalized.get("dark_dropdowns", False)))
-        self.try_flatnotebook.SetValue(
-            bool(normalized.get("try_flatnotebook", True))
-        )
+        self.dark_editor_tabs.SetValue(bool(normalized.get("dark_editor_tabs", False)))
         self.button_hover_safe.SetValue(
             bool(normalized.get("button_hover_safe", True))
         )
@@ -8430,9 +8740,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 "all" if self.scope_choice.GetSelection() == 1 else "top"
             ),
             "skip_canvas": bool(self.skip_canvas.GetValue()),
-            "try_flatnotebook": bool(self.try_flatnotebook.GetValue()),
             "dark_editor_border": bool(self.dark_editor_border.GetValue()),
             "dark_dropdowns": bool(self.dark_dropdowns.GetValue()),
+            "dark_editor_tabs": bool(self.dark_editor_tabs.GetValue()),
             "button_hover_safe": bool(self.button_hover_safe.GetValue()),
             "preserve_selection_colors": bool(
                 self.preserve_selection_colors.GetValue()
@@ -8869,16 +9179,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 "Colors only x1 / y1 / z1 and x2 / y2 / z2 labels when enabled.",
             ),
             (
+                self.dark_editor_tabs,
+                "Darkens Main Menu, open world tabs, side tabs and other supported tab groups.",
+            ),
+            (
                 self.dark_dropdowns,
                 "Keeps supported dropdown fields dark while their lists are open or closed.",
             ),
             (
                 self.dark_editor_border,
-                "Darkens the space around the 3D Editor where supported. Leaves tabs and the world view unchanged.",
-            ),
-            (
-                self.try_flatnotebook,
-                "Darkens supported tabs, their borders and the space behind them.",
+                "Darkens the border around Main Menu and world pages, including About, 3D Editor and Convert.",
             ),
             (
                 self.save_settings_button,
