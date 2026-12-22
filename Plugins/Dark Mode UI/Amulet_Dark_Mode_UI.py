@@ -374,6 +374,35 @@ def _schedule_editor_load_apply() -> None:
         except Exception:
             pass
 
+class _SideTabFace(wx.Window):
+    def __init__(self, book, rect, index, label):
+        self.index = index
+        self.label = label
+        super().__init__(book, pos=rect.GetPosition(), size=rect.GetSize(), style=wx.BORDER_NONE)
+        _mark_custom_ui_owned(self)
+        self.Disable()
+        self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
+        self.Bind(wx.EVT_PAINT, self._paint)
+
+    def _paint(self, event):
+        dc = wx.AutoBufferedPaintDC(self)
+        book = self.GetParent()
+        selected = self.index == book.GetSelection()
+        shade = 60 if selected else 32
+        dc.SetBackground(wx.Brush(wx.Colour(shade, shade, shade)))
+        dc.Clear()
+        dc.SetFont(book.GetFont())
+        dc.SetTextForeground(wx.Colour(240, 240, 240))
+        dc.SetBackgroundMode(wx.TRANSPARENT)
+        width, height = self.GetClientSize()
+        length, depth = dc.GetTextExtent(self.label)
+        dc.DrawRotatedText(self.label, (width - depth) // 2, (height + length) // 2, 90)
+        if selected and book.HasFocus():
+            dc.SetPen(wx.Pen(wx.Colour(180, 180, 180), 1, wx.PENSTYLE_DOT))
+            dc.SetBrush(wx.TRANSPARENT_BRUSH)
+            dc.DrawRectangle(1, 1, width - 2, height - 2)
+
+
 class _WorldTabArt(aui.AuiDefaultTabArt):
     def __init__(self, controller):
         super().__init__()
@@ -467,9 +496,10 @@ class DarkModeController:
         self._dropdowns = weakref.WeakSet()
         self._dropdown_pending = weakref.WeakSet()
         self._tab_strips = weakref.WeakSet()
-        self._tab_updates = weakref.WeakKeyDictionary()
+        self._side_faces = weakref.WeakKeyDictionary()
+        self._side_pending = weakref.WeakSet()
+        self._side_clipped = weakref.WeakSet()
         self._world_art = {}
-        self._printing_tabs = weakref.WeakSet()
         self._border_books = weakref.WeakSet()
         self._border_pending = weakref.WeakSet()
         self._watch_bound_windows = weakref.WeakSet()
@@ -1291,8 +1321,11 @@ class DarkModeController:
             isinstance(window, wx.Notebook)
             and self._safe_class_name(window) == "amulet_map_editor.api.framework.pages.world_page.WorldPageUI"
         ):
-            window.Bind(wx.EVT_PAINT, self._on_tab_paint)
-            window.Bind(wx.EVT_ERASE_BACKGROUND, self._on_tab_erase)
+            self._side_faces[window] = []
+            self._clip_side_faces(window)
+            for event in self._side_tab_events():
+                window.Bind(event, self._on_side_tab_change)
+            self._queue_side_layout(window)
         else:
             return
         self._tab_strips.add(window)
@@ -1306,7 +1339,7 @@ class DarkModeController:
             self._tab_strips.discard(strip)
 
     def _clear_editor_tabs(self):
-        self._tab_updates.clear()
+        self._side_pending.clear()
         for strip in list(self._tab_strips):
             if not strip or strip.IsBeingDeleted():
                 continue
@@ -1319,9 +1352,15 @@ class DarkModeController:
                     strip.SetArtProvider(saved)
                     sip.transferto(saved, None)
             else:
-                strip.Unbind(wx.EVT_PAINT, handler=self._on_tab_paint)
-                strip.Unbind(wx.EVT_ERASE_BACKGROUND, handler=self._on_tab_erase)
+                for event in self._side_tab_events():
+                    strip.Unbind(event, handler=self._on_side_tab_change)
+                for face in self._side_faces.get(strip, ()):
+                    if face:
+                        face.Destroy()
+                self._clip_side_faces(strip, restore=True)
             strip.Refresh(True)
+        self._side_faces.clear()
+        self._side_clipped.clear()
         self._world_art.clear()
         self._tab_strips.clear()
 
@@ -1332,113 +1371,87 @@ class DarkModeController:
             and self._custom_contrast_allowed()
         )
 
-    def _on_tab_erase(self, event):
-        strip = event.GetEventObject()
-        if not self._can_paint_tabs(strip):
-            event.Skip()
+    def _clip_side_faces(self, book, restore=False):
+        if restore and book not in self._side_clipped:
             return
-        try:
-            remaining = wx.Region()
-            remaining.Union(strip.GetUpdateRegion())
-            if not remaining.IsEmpty():
-                for rect in self._side_tab_rects(strip):
-                    remaining.Subtract(rect)
-                if remaining.IsEmpty():
-                    return
-        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
-            pass
-        event.Skip()
+        user = ctypes.WinDLL("user32")
+        handle = ctypes.c_void_p(book.GetHandle())
+        style = user.GetWindowLongW(handle, -16)
+        clip_children = 0x02000000
+        if not style:
+            return
+        if restore:
+            user.SetWindowLongW(handle, -16, style & ~clip_children)
+        elif not style & clip_children:
+            if user.SetWindowLongW(handle, -16, style | clip_children):
+                self._side_clipped.add(book)
 
-    def _on_tab_paint(self, event):
-        strip = event.GetEventObject()
+    def _side_tab_events(self):
+        return (wx.EVT_SIZE, wx.EVT_SHOW, wx.EVT_NOTEBOOK_PAGE_CHANGED,
+                wx.EVT_SYS_COLOUR_CHANGED, wx.EVT_DPI_CHANGED, wx.EVT_SET_FOCUS, wx.EVT_KILL_FOCUS)
+
+    def _on_side_tab_change(self, event):
         event.Skip()
-        if not self._can_paint_tabs(strip) or strip in self._printing_tabs:
+        book = event.GetEventObject()
+        if book in self._side_faces:
+            self._queue_side_layout(book)
+
+    def _queue_side_layout(self, book):
+        if book not in self._side_pending:
+            self._side_pending.add(book)
+            wx.CallAfter(self._layout_side_tabs, weakref.ref(book))
+
+    def _layout_side_tabs(self, ref):
+        book = ref()
+        if not book or book not in self._side_pending:
             return
+        self._side_pending.discard(book)
+        faces = self._side_faces.get(book)
+        if faces is None or book.IsBeingDeleted():
+            return
+        ready = False
         try:
-            if self._present_side_tabs(strip):
+            if not self._can_paint_tabs(book):
                 return
-        except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
-            pass
-        if strip not in self._tab_updates:
-            self._tab_updates[strip] = wx.Region()
-            wx.CallAfter(self._paint_editor_tabs, weakref.ref(strip))
-        self._tab_updates[strip].Union(strip.GetUpdateRegion())
-
-    def _present_side_tabs(self, book):
-        page = book.GetCurrentPage()
-        if not page or not page.IsShownOnScreen():
-            return False
-        width = page.GetRect().x
-        height = book.GetClientSize().height
-        if width <= 0 or height <= 0 or width >= book.GetClientSize().width:
-            return False
-        bounds = wx.Rect(0, 0, width, height)
-        tabs = self._side_tab_rects(book)
-        if not tabs or not book.GetUpdateRegion().Contains(bounds):
-            return False
-        bitmap = wx.Bitmap(width, height)
-        dc = wx.MemoryDC(bitmap)
-        self._printing_tabs.add(book)
-        try:
-            dc.SetBackground(wx.Brush(self.DARK_WINDOW_BG))
-            dc.Clear()
-            user = ctypes.WinDLL("user32")
-            send = user.SendMessageW
-            send.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
-            send.restype = ctypes.c_ssize_t
-            send(book.GetHandle(), 0x0318, dc.GetHandle(), 0x0004)
+            page = book.GetCurrentPage()
+            bounds = book.GetClientRect()
+            if not page or not 0 < page.GetRect().x < bounds.width:
+                return
+            bounds.width = page.GetRect().x
+            tabs = self._side_tab_rects(book)
+            if not tabs or len(tabs) != book.GetPageCount():
+                return
+            labels = []
             for index, rect in enumerate(tabs):
                 rect.Intersect(bounds)
-                if rect.IsEmpty() or not self._shade_tab(dc, rect, index == book.GetSelection(), require_ink=True):
-                    return False
-        finally:
-            self._printing_tabs.discard(book)
-            dc.SelectObject(wx.NullBitmap)
-        validate = user.ValidateRect
-        validate.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
-        validate.restype = ctypes.c_int
-        faces = wx.Region()
-        for rect in tabs:
-            faces.Union(rect)
-        screen = wx.ClientDC(book)
-        screen.SetDeviceClippingRegion(faces)
-        screen.DrawBitmap(bitmap, 0, 0)
-        for rect in tabs:
-            x, y, w, h = rect
-            area = (ctypes.c_int32 * 4)(x, y, x + w, y + h)
-            if not validate(book.GetHandle(), ctypes.byref(area)):
-                return False
-        return True
-
-    def _paint_editor_tabs(self, ref):
-        strip = ref()
-        if strip is None:
-            return
-        updates = self._tab_updates.pop(strip, None)
-        if updates is None or not self._can_paint_tabs(strip):
-            return
-        try:
-            bounds = strip.GetClientRect()
-            page = strip.GetCurrentPage()
-            if not page or not page.IsShownOnScreen() or page.GetRect().x <= 0:
-                return
-            bounds.width = min(bounds.width, page.GetRect().x)
-            tabs = self._side_tab_rects(strip)
-            selected = strip.GetSelection()
-            updates.Intersect(bounds)
-            dc = wx.ClientDC(strip)
+                text = book.GetPageText(index)
+                if not text or rect.IsEmpty() or (book.GetImageList() and book.GetPageImage(index) != wx.NOT_FOUND):
+                    return
+                length, depth = book.GetTextExtent(text)
+                if length > rect.height or depth > rect.width:
+                    return
+                labels.append(text)
+            while len(faces) > len(tabs):
+                faces.pop().Destroy()
             for index, rect in enumerate(tabs):
-                if rect.width <= 0 or rect.height <= 0 or not updates.Contains(rect):
-                    continue
-                area = wx.Region(rect)
-                area.Intersect(updates)
-                updates.Subtract(rect)
-                for part in area:
-                    self._shade_tab(dc, part, index == selected)
+                if index == len(faces):
+                    faces.append(_SideTabFace(book, rect, index, labels[index]))
+                face = faces[index]
+                face.label = labels[index]
+                if face.GetRect() != rect:
+                    face.SetSize(rect)
+                face.Show()
+                face.Refresh(False)
+            ready = True
         except (AttributeError, RuntimeError, TypeError, OSError, ctypes.ArgumentError):
-            return
+            pass
+        finally:
+            if not ready:
+                for face in faces:
+                    if face:
+                        face.Hide()
 
-    def _shade_tab(self, dc, rect, selected, require_ink=False):
+    def _shade_tab(self, dc, rect, selected):
         x, y, width, height = rect
         bitmap = wx.Bitmap(width, height)
         buffer = wx.MemoryDC(bitmap)
@@ -1451,8 +1464,6 @@ class DarkModeController:
         pixels = bytes(image.GetData())
         sample = pixels[::max(3, len(pixels) // 100)]
         if not sample or sum(sample) < 145 * len(sample):
-            return False
-        if require_ink and min(pixels) >= 128:
             return False
         base = 60 if selected else 32
         shades = bytes(base + (255 - value) * (240 - base) // 255 for value in range(256))
