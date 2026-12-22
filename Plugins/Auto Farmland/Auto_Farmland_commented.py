@@ -1,4 +1,4 @@
-"""Auto Farmland v2.0.0.0 plugin for Amulet Map Editor.
+"""Auto Farmland plugin for Amulet Map Editor.
 
 Purpose:
 - Scans the selected Minecraft Bedrock Edition area for suitable exposed surfaces.
@@ -1326,9 +1326,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Scales a logical size for the display and returns a whole number. Older wxPython versions
-    can use the original size if scaling is unavailable.
-    """
+    """Scales a size for the display or returns the original size if scaling is unavailable."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -1827,9 +1825,7 @@ class AmuletCropIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Returns the Pillow scaling filter that keeps pixel-art edges sharp, supporting older
-        and newer Pillow versions.
-        """
+        """Returns the Pillow scaling filter that keeps pixel-art edges sharp."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -2160,9 +2156,7 @@ class AmuletSlabIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Returns the Pillow scaling filter that keeps pixel-art edges sharp, supporting older
-        and newer Pillow versions.
-        """
+        """Returns the Pillow scaling filter that keeps pixel-art edges sharp."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -5970,7 +5964,7 @@ def _load_layered_tooltip_font(pixel_size):
 
 
 def _pil_text_width(draw, text, font):
-    """Measures one Pillow text line while supporting older Pillow builds."""
+    """Measures a line of text with Pillow."""
     try:
         return max(
             0,

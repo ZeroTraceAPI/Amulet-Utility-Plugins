@@ -1,12 +1,12 @@
-"""Blocks to Storage v2.0.0.0 plugin for Amulet Map Editor.
+"""Blocks to Storage plugin for Amulet Map Editor.
 
 Purpose:
-- Scan the selected Minecraft Bedrock Edition world area.
-- Count exportable blocks and their resulting inventory items.
-- Clear selected blocks while preserving protected blocks such as bedrock.
-- Store collected items in chests, barrels or shulker boxes.
-- Support separated groups, spacing, item-frame labels and nested packing.
-- Present the complete control set in a self-themed floating window.
+- Scans the selected Minecraft Bedrock Edition world area.
+- Counts exportable blocks and their resulting inventory items.
+- Clears selected blocks while preserving protected blocks such as bedrock.
+- Stores collected items in chests, barrels or shulker boxes.
+- Supports separated groups, spacing, item-frame labels and nested packing.
+- Presents the complete control set in a self-themed floating window.
 
 Navigation:
 1. Imports and optional NBT compatibility
@@ -952,7 +952,7 @@ def _try_apply_dark_native_theme(window):
 
 
 def _dip(window, value):
-    """Returns a DPI-scaled integer while supporting older wxPython builds."""
+    """Scales a size for the display or returns the original size if scaling is unavailable."""
     try:
         return int(window.FromDIP(value))
     except Exception:
@@ -1670,7 +1670,7 @@ class AmuletStorageIconCache:
 
     @staticmethod
     def _nearest_filter():
-        """Returns Pillow's nearest-neighbor filter across supported versions."""
+        """Returns the Pillow scaling filter that keeps pixel-art edges sharp."""
         try:
             return Image.Resampling.NEAREST
         except Exception:
@@ -5603,7 +5603,7 @@ def _load_layered_tooltip_font(pixel_size):
 
 
 def _pil_text_width(draw, text, font):
-    """Measures one Pillow text line while supporting older Pillow builds."""
+    """Measures a line of text with Pillow."""
     try:
         return max(
             0,
@@ -14813,7 +14813,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if version < split_version:
                 return native, damage
         name = item_name.split(":", 1)[1]
-        # Before 1.20.10, dyed boxes share one item name and a color number.
+        # The shared shulker box item uses a number to identify its color.
         if version < (1, 20, 10) and name.endswith("_shulker_box"):
             color = name[:-len("_shulker_box")]
             if color in self.BED_ITEM_DAMAGE_BY_COLOR:
