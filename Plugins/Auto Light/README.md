@@ -22,7 +22,7 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 
 Download one Auto Light `.py` file and follow the [repository installation instructions](../../README.md#plugin-installation-and-compatibility).
 
-The uncommented edition is recommended for normal use. The commented edition includes explanations for reading or editing the code. Install only one edition.
+Install only one edition. The uncommented edition is recommended for normal use. The commented edition explains the code. The compressed edition saves the most space but takes longer to load.
 
 ## Basic Use
 

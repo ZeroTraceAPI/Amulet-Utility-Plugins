@@ -60,12 +60,13 @@ Create the folders manually if they do not already exist.
 <details>
 <summary>Plugin files</summary>
 
-The repository includes two editions of each plugin. Both are intended to work the same way in Amulet.
+The repository includes three editions of each plugin. All three are designed to work the same way in Amulet.
 
-* **Uncommented:** Smaller file, recommended for normal use and included in release assets.
-* **Commented:** Includes explanations for anyone who wants to read, learn from, or edit the code.
+* **Uncommented:** Smaller than the commented edition. Recommended for normal use. This is the edition included in release assets.
+* **Commented:** Largest file. It includes explanations for anyone who wants to read, learn from, or edit the code.
+* **Compressed:** Smallest file. It is a losslessly compressed copy of the uncommented edition for users who want to save storage space. No extra software or manual extraction is needed.
 
-The uncommented edition can load and complete operations slightly faster, although the difference is normally very small. Install only one edition of each plugin at a time; installing both can make the plugin appear twice in the Operations tab.
+The uncommented edition can load faster than the other editions. The compressed edition takes longer to load because Python has to unpack and compile the code each time Amulet loads or reloads it. Once loaded, it runs the same code as the other editions. Install only one edition of each plugin at a time. Installing more than one can make the same plugin appear multiple times in the Operations tab.
 
 </details>
 
