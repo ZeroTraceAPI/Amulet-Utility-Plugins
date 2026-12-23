@@ -39,7 +39,7 @@ See the tool's [README](Companion%20Tools/World%20Chunk%20Pre-Generator/README.m
 
 ## Screenshots
 
-Preview media is available in the [`Media`](Media) folder, with separate folders for [Auto Light](Media/Auto-Light), [Auto Farmland](Media/Auto-Farmland), [Blocks to Storage](Media/Blocks-to-Storage), and [Dark Mode UI](Media/Dark-Mode-UI).
+Preview media is available in the [Media](Media) folder, with separate folders for [Auto Light](Media/Auto-Light), [Auto Farmland](Media/Auto-Farmland), [Blocks to Storage](Media/Blocks-to-Storage), and [Dark Mode UI](Media/Dark-Mode-UI).
 
 ![Amulet Utility Plugins preview](Media/Misc/Cover.gif)
 
