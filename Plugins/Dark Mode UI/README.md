@@ -6,13 +6,14 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 
 * Applies dark colors to supported Amulet windows and controls.
 * Adjusts Amulet's main title bar and outer border to a darker theme when their original colors can be saved and restored.
-* Keeps the theme active when switching operations when the saved settings allow it.
+* Can keep dark mode active while you switch operations.
 * Can apply dark colors to newly opened panels and windows, including supported block and biome search fields.
 * Protects the custom floating interfaces and child dialogs of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI.
 * Can apply the theme to the current Amulet window or to other supported windows as well.
-* Can preserve Amulet selection value colors and optionally color coordinate labels.
+* Can keep the two selection points easy to tell apart by coloring their coordinate fields and labels.
 * Leaves the 3D world view and similar drawing areas alone by default.
 * Can keep button text readable when you move the pointer over it.
+* Can darken the main menu bar and the lists of commands that open from it.
 * Can darken the tabs for Main Menu and open worlds, the side tabs and the border around the active page.
 * Preserves the intended black background and green text of supported plugin consoles.
 * Uses a resizable matte-black floating window with a compact launcher in Amulet's Operations panel.
@@ -74,15 +75,21 @@ Optionally colors the `x1 / y1 / z1` and `x2 / y2 / z2` labels. This can help wh
 
 ### Darken the 3D Editor border
 
-This option is off by default. It darkens the narrow inner and outer edges around supported pages. The border stays dark as you switch between Main Menu, About, 3D Editor and Convert. You can use this setting without changing the tab colors.
+This option is off by default. It darkens the narrow inner and outer edges around supported pages. The border follows the visible page when you switch tabs or drag a world tab to a new position. You can use this setting without changing the tab colors.
 
 ### Apply custom dark styling to dropdowns
 
 This option is off by default. It keeps supported dropdown fields dark while their lists are open or closed. This includes the dimension and operation selectors. Fields you can type in and lists with pictures keep their usual controls.
 
+### Darken the menu bar
+
+This option darkens the strip below the title bar and the menus that open from it, such as File, Edit, Options and Help. The available commands change with the active page. This setting does not change menus in separate windows.
+
+This option is off by default. If the checkbox is unavailable, Amulet keeps its original menu bar. Amulet keeps its original menus in high contrast mode or when the layout is unsupported.
+
 ### Darken world and side tabs
 
-This option is off by default. It darkens the Main Menu and open world tabs at the top of Amulet, along with the About, 3D Editor and Convert tabs on the side. A lighter background marks the selected tab. The menu bar and 3D world view keep their usual appearance.
+This option is off by default. It darkens the Main Menu and open world tabs at the top of Amulet, along with the About, 3D Editor and Convert tabs on the side. A lighter background marks the selected tab. This setting leaves the menu bar and 3D world view alone.
 
 The same checkbox also darkens other supported tab groups that use a control called FlatNotebook. Turning it off restores their saved tab colors.
 
@@ -90,24 +97,24 @@ The top and side tabs and the page border keep their usual appearance when high 
 
 ### Maximum depth and Maximum controls
 
-These limits control how much of the interface is checked while applying the theme. Maximum depth ranges from 1 to 40 (default 18); maximum controls ranges from 100 to 5,000 (default 1,500). Increase these limits only if parts of a large interface, or controls inside several layers of panels, are not being themed.
+These limits control how much of the interface is checked while applying the theme. Maximum depth ranges from 1 to 40 (default 18). Maximum controls ranges from 100 to 5,000 (default 1,500). Increase these limits only if parts of a large interface, or controls inside several layers of panels, are not being themed.
 
 ## Controls and Diagnostics
 
 * **Apply Dark Mode** applies the current settings and keeps automatic theming active when enabled.
-* **Restore Saved Colors** restores the saved original colors and stops automatic theming until dark mode is applied again.
+* **Restore Saved Colors** restores the original colors and turns off **Apply dark mode when editor loads**. To start in dark mode again, select that option and save your settings.
 * **Save Settings** saves the current settings.
 * **Theme Status** shows whether dark mode is active, which windows it applies to, and whether automatic theming is enabled.
 * **Scan UI** records information about the controls in the selected windows to help troubleshoot theme problems.
 * **Save Log** saves the current log.
-* **Manage Plugin Files** opens the plugin and settings folders and provides reset, repair, import, export, and config-deletion actions.
+* **Manage Plugin Files** lets you open the plugin and settings folders or reset, repair, import, export or delete saved settings.
 * **Clear Log** clears the visible diagnostic log.
 
 UI scanning and status tools only collect information. They do not modify your world.
 
 ## Settings Location
 
-Settings are stored at:
+Dark Mode UI saves your settings in this file.
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Dark Mode UI.config

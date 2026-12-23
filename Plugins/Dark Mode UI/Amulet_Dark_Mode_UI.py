@@ -28,6 +28,11 @@ try:
 except Exception:
     flatnotebook = None
 
+try:
+    import wx.lib.agw.flatmenu as flatmenu
+except Exception:
+    flatmenu = None
+
 CONFIG_FORMAT_VERSION = 3
 
 CONFIG_FILE_NAME = "Dark Mode UI.config"
@@ -80,6 +85,7 @@ def _default_config() -> Dict[str, object]:
         "dark_editor_border": False,
         "dark_dropdowns": False,
         "dark_editor_tabs": False,
+        "dark_menu_bar": False,
         "button_hover_safe": True,
         "preserve_selection_colors": True,
         "color_coordinate_labels": False,
@@ -136,6 +142,7 @@ def _normalize_config_data(data: Dict[str, object]) -> Dict[str, object]:
         "dark_editor_border",
         "dark_dropdowns",
         "dark_editor_tabs",
+        "dark_menu_bar",
         "button_hover_safe",
         "preserve_selection_colors",
         "color_coordinate_labels",
@@ -302,11 +309,13 @@ def _get_controller(top: wx.Window):
                 getattr(controller, name).update(getattr(existing, name))
             except Exception:
                 pass
-        for name in ("scope_mode", "skip_canvas", "dark_editor_border", "dark_dropdowns", "dark_editor_tabs", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
+        for name in ("scope_mode", "skip_canvas", "dark_editor_border", "dark_dropdowns", "dark_editor_tabs", "dark_menu_bar", "button_hover_safe", "preserve_selection_colors", "color_coordinate_labels", "watch_new_controls", "max_depth", "max_controls"):
             try:
                 setattr(controller, name, getattr(existing, name))
             except Exception:
                 pass
+    if getattr(existing, "_menus", None) and not existing._menus.close():
+        return existing
     controller._restore_editor_frame = getattr(existing, "_restore_editor_frame", None)
     if controller._restore_editor_frame is not None:
         existing._restore_editor_frame = None
@@ -331,6 +340,7 @@ def _configure_controller(controller, config: Dict[str, object]) -> None:
         skip_canvas=bool(config.get("skip_canvas", True)),
         dark_editor_border=bool(config.get("dark_editor_border", False)),
         dark_dropdowns=bool(config.get("dark_dropdowns", False)),
+        dark_menu_bar=bool(config.get("dark_menu_bar", False)),
         dark_editor_tabs=bool(config.get("dark_editor_tabs", False)),
         button_hover_safe=bool(config.get("button_hover_safe", True)),
         preserve_selection_colors=bool(config.get("preserve_selection_colors", True)),
@@ -373,6 +383,336 @@ def _schedule_editor_load_apply() -> None:
             wx.CallAfter(_try_apply_on_editor_load)
         except Exception:
             pass
+
+def _set_drawing_font(field, dc):
+    font = field.GetFont()
+    dc.SetFont(font)
+    sample = "Mg"
+    target_height = field.GetTextExtent(sample)[1]
+    buffer_height = dc.GetTextExtent(sample)[1]
+    for _ in range(3):
+        difference = abs(target_height - buffer_height)
+        if min(target_height, buffer_height) <= 0 or difference <= 1:
+            break
+        adjusted = wx.Font(font)
+        adjusted.SetFractionalPointSize(font.GetFractionalPointSize() * target_height / buffer_height)
+        dc.SetFont(adjusted)
+        measured = dc.GetTextExtent(sample)[1]
+        if abs(measured - target_height) >= difference:
+            dc.SetFont(font)
+            break
+        font, buffer_height = adjusted, measured
+    return font
+
+
+class _EditorMenus:
+    def __init__(self, controller, frame):
+        self.controller = controller
+        self.frame = frame
+        self.source = None
+        self.host = None
+        self.bar = None
+        self.views = []
+        self.layout = None
+        self.detached = False
+        self.shortcuts = {}
+        self.busy = False
+        self.original_getter = frame.GetMenuBar
+        self.previous_getter = vars(frame).get("GetMenuBar")
+        frame.GetMenuBar = self._current_bar
+        self.original_setter = frame.SetMenuBar
+        self.previous_override = vars(frame).get("SetMenuBar")
+        frame.SetMenuBar = self._replace_bar
+        self.frame_id = frame.GetId()
+        frame.Bind(wx.EVT_WINDOW_DESTROY, self._on_destroy)
+        frame.Bind(wx.EVT_CHAR_HOOK, self._on_key)
+        frame.Bind(wx.EVT_SYS_COLOUR_CHANGED, self._on_display)
+        frame.Bind(wx.EVT_DPI_CHANGED, self._on_display)
+
+    def _current_bar(self):
+        return self.source if self.detached else self.original_getter()
+
+    def _replace_bar(self, menuBar):
+        if not self.detached or self.busy or not self.frame or self.frame.IsBeingDeleted():
+            result = self.original_setter(menuBar)
+            self.sync()
+            return result
+        self.busy = True
+        try:
+            self.source = menuBar
+            if menuBar and menuBar.GetMenuCount() and self.controller._custom_contrast_allowed():
+                self._populate()
+                self.bar.Refresh(False)
+            else:
+                self._restore()
+        except Exception:
+            self._restore()
+            self.controller.log("Amulet kept its original menu bar.")
+        finally:
+            self.busy = False
+
+    def _on_destroy(self, event):
+        event.Skip()
+        if event.GetId() == self.frame_id:
+            if self.detached and self.source:
+                self.source.Destroy()
+            self.frame = self.source = None
+
+    def _on_display(self, event):
+        event.Skip()
+        wx.CallAfter(self.sync, True)
+
+    def _on_key(self, event):
+        key = event.GetKeyCode()
+        if self.detached and not self.busy:
+            command = self.shortcuts.get((event.GetModifiers(), key))
+            if command is not None and self._run_command(command):
+                return
+        first = key == wx.WXK_F10 and not event.HasAnyModifiers()
+        if (first or event.GetModifiers() == wx.MOD_ALT) and self.bar and self.frame.GetMenuBar() is self.source:
+            if not any(entry.GetMenu().IsShown() for entry in self.bar._items):
+                for entry in self.bar._items:
+                    position, title = flatmenu.GetAccelIndex(entry.GetTitle())
+                    letter = title[max(0, position):][:1].upper()
+                    if first or (letter and ord(letter[0]) == key):
+                        self.bar.ActivateMenu(entry)
+                        return
+        event.Skip()
+
+    def _update_item(self, event):
+        if self.frame and self.source and self.source is self.frame.GetMenuBar():
+            item = self.source.FindItemById(event.GetId())
+            if item and not item.IsSeparator():
+                event.Enable(item.IsEnabled())
+                event.SetText(item.GetItemLabel())
+                return
+        event.Skip()
+
+    def _command(self, event):
+        self._run_command(event.GetId())
+
+    def _run_command(self, command):
+        if self.busy or not self.detached or not self.source or not self.frame:
+            return False
+        item = self.source.FindItemById(command)
+        if not item or not item.IsEnabled():
+            return False
+        menu = item.GetMenu()
+        event = wx.CommandEvent(wx.wxEVT_MENU, command)
+        event.SetEventObject(menu)
+        if menu.ProcessEvent(event):
+            return True
+        return self.frame.GetEventHandler().ProcessEvent(event)
+
+    def _on_capture_lost(self, event):
+        menu = event.GetEventObject()
+        if menu and menu.IsShown():
+            menu.Dismiss(True, True)
+
+    def _copy_menu(self, original):
+        view = flatmenu.FlatMenu(self.bar)
+        self.views.append(view)
+        _mark_custom_ui_owned(view)
+        view.Bind(wx.EVT_MOUSE_CAPTURE_LOST, self._on_capture_lost)
+        view.GetRenderer = self.bar.GetRenderer
+        for item in original.GetMenuItems():
+            if item.IsSeparator():
+                view.AppendSeparator()
+                continue
+            if item.GetKind() != wx.ITEM_NORMAL or item.GetBitmap().IsOk():
+                raise ValueError
+            shortcut = item.GetAccel()
+            if shortcut:
+                self.shortcuts.setdefault((shortcut.GetFlags(), shortcut.GetKeyCode()), item.GetId())
+            child = item.GetSubMenu()
+            submenu = self._copy_menu(child) if child else None
+            row = flatmenu.FlatMenuItem(view, item.GetId(), item.GetItemLabel(), item.GetHelp(), wx.ITEM_NORMAL, submenu)
+            row.SetFont(self.bar.GetFont())
+            row.SetTextColour(self.controller.DARK_TEXT)
+            row.Enable(item.IsEnabled())
+            view.AppendItem(row)
+        return view
+
+    def _build(self, book):
+        frame = self.frame
+        self.host = _mark_custom_ui_owned(wx.Panel(frame, style=wx.BORDER_NONE))
+        self.host.Hide()
+        self.host.SetBackgroundColour(self.controller.DARK_WINDOW_BG)
+
+        class MenuRenderer(flatmenu.FMRenderer):
+            def DrawMenuItem(self, item, dc, *args, **kwargs):
+                if item.IsSeparator():
+                    return super().DrawMenuItem(item, dc, *args, **kwargs)
+                saved = item.GetFont()
+                item.SetFont(_set_drawing_font(book, dc))
+                try:
+                    return super().DrawMenuItem(item, dc, *args, **kwargs)
+                finally:
+                    item.SetFont(saved)
+
+        renderer = MenuRenderer()
+        renderer.menuBarFaceColour = self.controller.DARK_WINDOW_BG
+        renderer.menuFaceColour = self.controller.DARK_PANEL_BG
+        renderer.SetMenuBarHighlightColour(wx.Colour(40, 40, 40))
+        renderer.SetMenuHighlightColour(wx.Colour(40, 40, 40))
+        renderer.menuBarFocusBorderColour = renderer.menuFocusBorderColour = wx.Colour(107, 156, 202)
+        renderer.itemTextColourDisabled = wx.Colour(165, 165, 165)
+
+        capture_lost = self._on_capture_lost
+
+        class MenuBar(flatmenu.FlatMenuBar):
+            def SetBarHeight(self):
+                self._barHeight = self._menuBarHeight = book.GetTextExtent("Mg")[1] + 2 * self._margin
+
+            def GetRenderer(self):
+                return renderer
+
+            def UpdateAcceleratorTable(self):
+                pass
+
+            def CreateMoreMenu(self):
+                first = not self._moreMenu
+                super().CreateMoreMenu()
+                if first:
+                    self._moreMenu.Bind(wx.EVT_MOUSE_CAPTURE_LOST, capture_lost)
+                self._moreMenu.GetRenderer = self.GetRenderer
+                _mark_custom_ui_owned(self._moreMenu)
+
+        self.bar = MenuBar(self.host, spacer=frame.FromDIP(3), options=flatmenu.FM_OPT_IS_LCD)
+        wx.Panel.SetBackgroundColour(self.bar, self.controller.DARK_WINDOW_BG)
+        self.bar.SetFont(book.GetFont())
+        self.bar.Bind(wx.EVT_UPDATE_UI, self._update_item)
+        self.bar.Bind(wx.EVT_MENU, self._command)
+        self._populate()
+        height = self.bar.GetSize().height
+        self.host.SetMinSize((-1, height))
+        inner = wx.BoxSizer(wx.VERTICAL)
+        inner.Add(self.bar, 1, wx.EXPAND)
+        self.host.SetSizer(inner)
+        self.auto_layout = frame.GetAutoLayout()
+        self.layout = wx.BoxSizer(wx.VERTICAL)
+        self.layout.Add(self.host, 0, wx.EXPAND)
+        self.layout.Add(book, 1, wx.EXPAND)
+        frame.SetSizer(self.layout)
+
+    def _dismiss(self):
+        if self.bar._moreMenu and self.bar._moreMenu.IsShown():
+            self.bar._moreMenu.Dismiss(True, True)
+        for index in range(self.bar.GetMenuCount()):
+            menu = self.bar.GetMenu(index)
+            if menu.IsShown():
+                menu.Dismiss(True, True)
+
+    def _populate(self):
+        self.shortcuts.clear()
+        if self.views:
+            self._dismiss()
+            if self.bar._moreMenu:
+                self.bar._moreMenu.Clear()
+            while self.bar.GetMenuCount():
+                self.bar.Remove(self.bar.GetMenuCount() - 1)
+            for view in reversed(self.views):
+                view.Destroy()
+            self.views.clear()
+            self.bar._curretHiliteItem = -1
+        for index in range(self.source.GetMenuCount()):
+            if not self.source.GetMenuLabelText(index):
+                raise ValueError
+            if self.source.IsAttached() and not self.source.IsEnabledTop(index):
+                raise ValueError
+            self.bar.Append(self._copy_menu(self.source.GetMenu(index)), self.source.GetMenuLabel(index))
+
+    def sync(self, refresh=False):
+        frame = self.frame
+        if self.busy or not frame or frame.IsBeingDeleted():
+            return
+        source = frame.GetMenuBar()
+        if not refresh and source is self.source:
+            return
+        self.busy = True
+        try:
+            book = getattr(frame, "_level_notebook", None)
+            if self.detached and book and self.controller._custom_contrast_allowed():
+                self.bar.SetFont(book.GetFont())
+                self.bar._margin = frame.FromDIP(3)
+                self.bar.SetBarHeight()
+                self.host.SetMinSize((-1, self.bar._barHeight))
+                self._populate()
+                frame.Layout()
+                self.host.Layout()
+                return
+            if not self._restore():
+                return
+            self.source = source
+            if not source or not source.GetMenuCount() or not book or book.GetParent() is not frame:
+                return
+            if frame.GetSizer() or book.GetContainingSizer() or not self.controller._custom_contrast_allowed():
+                return
+            self._build(book)
+            if self.original_getter() is not source:
+                self._restore()
+                return
+            self.original_setter(None)
+            self.detached = self.original_getter() is None
+            if not self.detached:
+                self._restore()
+                return
+            self.host.Show()
+            frame.Layout()
+        except Exception:
+            self._restore()
+            self.controller.log("The dark menu bar is unavailable for this layout.")
+        finally:
+            self.busy = False
+
+    def _restore(self):
+        frame = self.frame
+        if self.detached:
+            try:
+                self.original_setter(self.source)
+                if self.original_getter() is not self.source:
+                    return False
+            except (RuntimeError, TypeError, wx.PyAssertionError):
+                return False
+            self.detached = False
+        self.shortcuts.clear()
+        if self.host:
+            if self.bar:
+                self._dismiss()
+            self.views.clear()
+            self.host.Hide()
+            if self.layout and frame.GetSizer() is self.layout:
+                frame.SetSizer(None)
+                frame.SetAutoLayout(self.auto_layout)
+            self.host.Destroy()
+            self.host = self.bar = self.layout = None
+            frame.Layout()
+        return True
+
+    def close(self):
+        frame = self.frame
+        if frame and not frame.IsBeingDeleted():
+            self.busy = True
+            if not self._restore():
+                self.busy = False
+                return False
+            if frame.GetMenuBar == self._current_bar:
+                if self.previous_getter is None:
+                    del frame.GetMenuBar
+                else:
+                    frame.GetMenuBar = self.previous_getter
+            if frame.SetMenuBar == self._replace_bar:
+                if self.previous_override is None:
+                    del frame.SetMenuBar
+                else:
+                    frame.SetMenuBar = self.previous_override
+            frame.Unbind(wx.EVT_WINDOW_DESTROY, handler=self._on_destroy)
+            frame.Unbind(wx.EVT_CHAR_HOOK, handler=self._on_key)
+            frame.Unbind(wx.EVT_SYS_COLOUR_CHANGED, handler=self._on_display)
+            frame.Unbind(wx.EVT_DPI_CHANGED, handler=self._on_display)
+        self.frame = self.source = None
+        return True
+
 
 class _SideTabFace(wx.Window):
     def __init__(self, book, rect, index, label):
@@ -501,6 +841,7 @@ class DarkModeController:
         self._side_clipped = weakref.WeakSet()
         self._world_art = {}
         self._border_books = weakref.WeakSet()
+        self._outer_colors = weakref.WeakKeyDictionary()
         self._border_pending = weakref.WeakSet()
         self._watch_bound_windows = weakref.WeakSet()
         self._property_panels = weakref.WeakSet()
@@ -521,6 +862,8 @@ class DarkModeController:
         self.skip_canvas = True
         self.dark_editor_border = False
         self.dark_dropdowns = False
+        self.dark_menu_bar = False
+        self._menus = None
         self.dark_editor_tabs = False
         self.button_hover_safe = True
         self.preserve_selection_colors = True
@@ -558,11 +901,12 @@ class DarkModeController:
                     pass
         self._log_callbacks = live
 
-    def configure(self, *, scope_mode: str, skip_canvas: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int, dark_editor_border: bool = False, dark_dropdowns: bool = False, dark_editor_tabs: bool = False) -> None:
+    def configure(self, *, scope_mode: str, skip_canvas: bool, button_hover_safe: bool, preserve_selection_colors: bool, color_coordinate_labels: bool, watch_new_controls: bool, max_depth: int, max_controls: int, dark_editor_border: bool = False, dark_dropdowns: bool = False, dark_editor_tabs: bool = False, dark_menu_bar: bool = False) -> None:
         self.scope_mode = scope_mode
         self.skip_canvas = skip_canvas
         self.dark_editor_border = dark_editor_border
         self.dark_dropdowns = dark_dropdowns
+        self.dark_menu_bar = dark_menu_bar
         self.dark_editor_tabs = dark_editor_tabs
         self.button_hover_safe = button_hover_safe
         self.preserve_selection_colors = preserve_selection_colors
@@ -1234,23 +1578,7 @@ class DarkModeController:
         dip = field.FromDIP
         if width < dip(44) or height < dip(14):
             return
-        font = field.GetFont()
-        dc.SetFont(font)
-        sample = "Mg"
-        target_height = field.GetTextExtent(sample)[1]
-        buffer_height = dc.GetTextExtent(sample)[1]
-        for _ in range(3):
-            difference = abs(target_height - buffer_height)
-            if min(target_height, buffer_height) <= 0 or difference <= 1:
-                break
-            adjusted = wx.Font(font)
-            adjusted.SetFractionalPointSize(font.GetFractionalPointSize() * target_height / buffer_height)
-            dc.SetFont(adjusted)
-            measured = dc.GetTextExtent(sample)[1]
-            if abs(measured - target_height) >= difference:
-                dc.SetFont(font)
-                break
-            font, buffer_height = adjusted, measured
+        _set_drawing_font(field, dc)
         index = field.GetCurrentSelection()
         text = field.GetString(index) if 0 <= index < field.GetCount() else field.GetStringSelection()
         radius = max(3, dip(3))
@@ -1484,6 +1812,25 @@ class DarkModeController:
             return wx.EVT_NOTEBOOK_PAGE_CHANGED
         return aui.EVT_AUINOTEBOOK_PAGE_CHANGED
 
+    def _outer_border_colors(self, book, manager, restore=False):
+        art = manager.GetArtProvider()
+        saved = self._outer_colors.get(book)
+        if saved and saved[0] is not art:
+            self._outer_colors.pop(book)
+            saved = None
+        if restore or not self._custom_contrast_allowed():
+            if saved:
+                for key, color in saved[1].items():
+                    if art.GetColour(key) == self.DARK_WINDOW_BG:
+                        art.SetColour(key, color)
+                self._outer_colors.pop(book)
+        elif art and not saved:
+            keys = (aui.AUI_DOCKART_BORDER_COLOUR, aui.AUI_DOCKART_BACKGROUND_COLOUR)
+            colors = {key: wx.Colour(art.GetColour(key)) for key in keys}
+            self._outer_colors[book] = art, colors
+            for key in colors:
+                art.SetColour(key, self.DARK_WINDOW_BG)
+
     def _clear_editor_borders(self):
         for book in list(self._border_books):
             if book and not book.IsBeingDeleted():
@@ -1491,8 +1838,12 @@ class DarkModeController:
                 book.Unbind(self._border_page_event(book), handler=self._on_border_page)
                 handler.Unbind(wx.EVT_PAINT, handler=self._on_border_paint)
                 if handler is not book:
+                    for drag_event in self._border_drag_events:
+                        book.Unbind(drag_event, handler=self._on_border_drag)
+                    self._outer_border_colors(book, handler, restore=True)
                     handler.Unbind(aui.EVT_AUI_RENDER, handler=self._on_outer_render)
                 book.Refresh(True)
+        self._outer_colors.clear()
         self._border_books.clear()
         self._border_pending.clear()
 
@@ -1500,25 +1851,51 @@ class DarkModeController:
         event.Skip()
         self._queue_border(event.GetEventObject())
 
+    def _border_page(self, book):
+        page = book.GetCurrentPage()
+        if isinstance(book, aui.AuiNotebook) and (not page or not page.IsShown()):
+            for index in range(book.GetPageCount()):
+                candidate = book.GetPage(index)
+                if candidate and candidate.IsShown():
+                    return candidate
+            return None
+        return page
+
     def _on_border_page(self, event):
         event.Skip()
         book = event.GetEventObject()
         if book in self._border_books:
             self._queue_border(book)
-            self._queue_border(book.GetParent() if isinstance(book, wx.Notebook) else book.GetCurrentPage())
+            self._queue_border(book.GetParent() if isinstance(book, wx.Notebook) else self._border_page(book))
 
     def _queue_border(self, book):
         if book and book in self._border_books and book not in self._border_pending:
             self._border_pending.add(book)
             wx.CallAfter(self._paint_editor_border, weakref.ref(book))
 
+    _border_drag_events = (
+        aui.EVT_AUINOTEBOOK_BEGIN_DRAG,
+        aui.EVT_AUINOTEBOOK_DRAG_MOTION,
+        aui.EVT_AUINOTEBOOK_END_DRAG,
+        aui.EVT_AUINOTEBOOK_DRAG_DONE,
+    )
+
+    def _on_border_drag(self, event):
+        event.Skip()
+        book = getattr(self.owner_ref(), "_level_notebook", None)
+        if book and book in self._border_books:
+            self._queue_border(book)
+            self._queue_border(self._border_page(book))
+
     def _on_outer_render(self, event):
         event.Skip()
         manager = event.GetManager()
         book = manager.GetManagedWindow() if manager else None
         dc = event.GetDC()
-        if book and book in self._border_books and isinstance(dc, wx.PaintDC):
-            self._draw_editor_border(book, dc)
+        if book and book in self._border_books:
+            self._outer_border_colors(book, manager)
+            if isinstance(dc, wx.DC):
+                self._draw_editor_border(book, dc)
 
     def _editor_margin(self, book, page, tabs):
         width, height = book.GetClientSize()
@@ -1559,7 +1936,7 @@ class DarkModeController:
         try:
             if not book.IsShownOnScreen():
                 return
-            page = book.GetCurrentPage()
+            page = self._border_page(book)
             if not page or not page.IsShownOnScreen():
                 return
             inner = isinstance(book, wx.Notebook)
@@ -1711,6 +2088,18 @@ class DarkModeController:
             self._clear_editor_borders()
         settings_restore_failed = 0
         if not from_watcher:
+            if (self.dark_menu_bar and flatmenu is not None and wx.Platform == "__WXMSW__"
+                    and self._theme_target_allowed(owner)
+                    and self._safe_class_name(owner) == "amulet_map_editor.api.framework.amulet_ui.AmuletUI"):
+                if self._menus is None:
+                    self._menus = _EditorMenus(self, owner)
+                self._menus.sync()
+            elif self._menus is not None:
+                if self._menus.close():
+                    self._menus = None
+                else:
+                    settings_restore_failed += 1
+        if not from_watcher:
             if not self.button_hover_safe:
                 self._currently_hovered_buttons.clear()
             if not self.watch_new_controls:
@@ -1779,6 +2168,9 @@ class DarkModeController:
                     window.Bind(self._border_page_event(window), self._on_border_page)
                     handler.Bind(wx.EVT_PAINT, self._on_border_paint)
                     if handler is not window:
+                        self._outer_border_colors(window, handler)
+                        for drag_event in self._border_drag_events:
+                            window.Bind(drag_event, self._on_border_drag)
                         handler.Bind(aui.EVT_AUI_RENDER, self._on_outer_render)
                     self._border_books.add(window)
                     window.Refresh(True)
@@ -2148,6 +2540,11 @@ class DarkModeController:
         self._cancel_pending_rethemes()
         self._currently_hovered_buttons.clear()
         restored = failed = 0
+        if self._menus is not None:
+            if self._menus.close():
+                self._menus = None
+            else:
+                failed += 1
         if self._restore_editor_frame is not None:
             if self._restore_editor_frame():
                 self._restore_editor_frame = None
@@ -7187,6 +7584,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Color coordinate labels",
             bool(self._loaded_config.get("color_coordinate_labels", False)),
         )
+        self.dark_menu_bar = ModernCheckBox(
+            compatibility_card,
+            "Darken the menu bar",
+            bool(self._loaded_config.get("dark_menu_bar", False)),
+        )
+        self.dark_menu_bar.Enable(wx.Platform == "__WXMSW__" and flatmenu is not None)
         self.dark_editor_tabs = ModernCheckBox(
             compatibility_card,
             "Darken world and side tabs",
@@ -7212,6 +7615,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.dark_editor_border,
             self.dark_dropdowns,
             self.dark_editor_tabs,
+            self.dark_menu_bar,
         )
         for index, checkbox in enumerate(compatibility_checkboxes):
 
@@ -7515,6 +7919,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self.dark_editor_border,
             self.dark_dropdowns,
             self.dark_editor_tabs,
+            self.dark_menu_bar,
         ):
             checkbox.Bind(wx.EVT_CHECKBOX, self._on_live_setting_changed)
 
@@ -7811,6 +8216,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.skip_canvas.SetValue(bool(normalized.get("skip_canvas", True)))
         self.dark_editor_border.SetValue(bool(normalized.get("dark_editor_border", False)))
         self.dark_dropdowns.SetValue(bool(normalized.get("dark_dropdowns", False)))
+        self.dark_menu_bar.SetValue(bool(normalized.get("dark_menu_bar", False)))
         self.dark_editor_tabs.SetValue(bool(normalized.get("dark_editor_tabs", False)))
         self.button_hover_safe.SetValue(
             bool(normalized.get("button_hover_safe", True))
@@ -8015,6 +8421,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "skip_canvas": bool(self.skip_canvas.GetValue()),
             "dark_editor_border": bool(self.dark_editor_border.GetValue()),
             "dark_dropdowns": bool(self.dark_dropdowns.GetValue()),
+            "dark_menu_bar": bool(self.dark_menu_bar.GetValue()),
             "dark_editor_tabs": bool(self.dark_editor_tabs.GetValue()),
             "button_hover_safe": bool(self.button_hover_safe.GetValue()),
             "preserve_selection_colors": bool(
@@ -8429,6 +8836,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             (
                 self.color_coordinate_labels,
                 "Colors only x1 / y1 / z1 and x2 / y2 / z2 labels when enabled.",
+            ),
+            (
+                self.dark_menu_bar,
+                "Darkens the menu bar and its lists of commands. Turn this off to use Amulet's original menus.",
             ),
             (
                 self.dark_editor_tabs,
