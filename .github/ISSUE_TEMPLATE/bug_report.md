@@ -1,6 +1,6 @@
 ---
 name: Bug Report (Simple)
-about: Report a bug, crash, or unexpected behavior in one of the Amulet utility plugins.
+about: Report a bug or crash with a template you can edit.
 title: "[BUG] "
 labels: bug
 assignees: ''
@@ -8,9 +8,10 @@ assignees: ''
 ---
 
 # Bug Report
-> Complete the sections that are relevant to the issue. You may remove optional sections that do not apply, but please keep enough information for the problem to be understood and reproduced.
+
+> You can edit this template or use your own format. You may remove optional sections that do not apply, but please keep enough information for the problem to be understood and reproduced.
 >
-> Do not include private or sensitive information. Review logs, reports, screenshots, videos, and other attached files before submitting them.
+> To start from scratch, choose a blank issue.
 
 ## Plugin
 
@@ -29,8 +30,6 @@ Examples:
 ## Describe the issue
 
 What happened?
-
-Explain the problem clearly. Include what you were doing when the issue happened.
 
 ---
 
@@ -60,47 +59,23 @@ What should have happened instead?
 
 ---
 
-## Plugin settings and report
+## Plugin settings and details
 
-List the settings related to the issue.
+Skip anything you've already covered.
 
-For Auto Farmland:
+* **Auto Light** - Which light type and detection mode did you choose? How many lights did the plugin place?
+* **Auto Farmland** - How big was your selection? Include the crop layout, row direction and any water or slab settings that matter.
+* **Blocks to Storage** - Which container or frame had the problem? For example, "The first chest in the second row, facing east." For frame problems, turn on `Include item frame label audit in report` before trying again.
+* **Dark Mode UI** - Which window, button or menu looked wrong? Which **Target scope** did you choose?
 
-* Reproduce the issue on the smallest practical selection and attach the saved operation report.
-* Include the affected coordinates or selection dimensions.
-* List the crop layout, row direction, irrigation, water cover and slab settings that are relevant to the issue.
-* Explain what the report says was created and what actually appeared in-game.
-
-For Blocks to Storage:
-
-* Reproduce the issue on the smallest practical selection and attach the saved export report.
-* For item-frame issues, enable `Include item frame label audit in report`.
-* Give the exact in-game coordinates of each incorrect or empty container or item frame.
-  * For an item frame, stand in the same block space as the frame when reading the coordinates, not one block in front of it.
-* Explain what the report says was placed and what actually appeared in-game.
-
-For Dark Mode UI, include the Status or Scan UI log when the issue is about missing or incorrect UI styling.
-
-Enable other advanced diagnostics only when requested or clearly related to the issue. Remove any information you do not want to share.
+For Auto Farmland or Blocks to Storage, try a small area on a copy of your world if you can. Leave other advanced checks off unless they help explain the problem or we ask you to turn them on.
 
 ---
 
-## Console errors, logs, or other useful files
+## Logs, files and other notes
 
-Paste relevant console errors or logs here.
+Paste any helpful lines from the error, report or log here. For Dark Mode UI, check **Theme Status** or **Scan UI**. You can also add a screenshot, a short video or anything else that might help.
 
-Attach any useful `.BTSP` files or other diagnostic files here.
+Before you post, hide usernames, file paths, world coordinates and private messages. Never send passwords or secrets.
 
----
-
-## Screenshots or video
-
-(Optional)
-
-Attach screenshots or a short video showing the issue, coordinates, or incorrect in-game result.
-
----
-
-## Additional notes
-
-Anything else that may help reproduce, explain, or understand the issue.
+If you'd rather share details in private, email ZeroTraceAPI@proton.me.
