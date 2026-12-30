@@ -8,9 +8,9 @@ assignees: ''
 ---
 
 # Feature Request
-> Complete the sections that are relevant to your suggestion. You may remove optional sections that do not apply, but please clearly explain the requested feature, why it would be useful, and how you expect it to work.
+> You may edit this template or remove optional sections that do not apply. Please include enough information to help us understand your idea and why it would be useful.
 >
-> Do not include private or sensitive information. Review screenshots, examples, and other attached files before submitting them.
+> Before you post, check your text, screenshots and files for private details such as usernames, file paths or world coordinates. Never share passwords or secrets.
 
 ## Plugin or area
 
@@ -32,59 +32,28 @@ Examples:
 
 What would you like to see added or improved?
 
-Explain the idea clearly. Include what the feature should do and how it could help.
+If you have an idea of how it could work, feel free to explain it.
 
 ---
 
-## Problem or limitation
+## Why would this be useful?
 
-What issue, limitation, or inconvenience would this solve?
-
----
-
-## Proposed solution
-
-Describe how you think this feature could work.
+What problem would this solve, or when would you use this feature?
 
 ---
 
-## Alternatives considered
+## Alternatives or workarounds (Optional)
 
-(Optional)
-
-Have you considered any alternative solutions, settings, or workarounds?
+Is there another way you currently do this? If so, what could be better?
 
 ---
 
-## Use case
+## Environment (Optional)
 
-(Optional)
-
-Describe when or why this feature would be useful.
+If relevant, include your operating system, Amulet version, Minecraft edition and version, plugin version or file name, and world type.
 
 ---
 
-## Environment, if relevant
+## Screenshots, examples and additional notes (Optional)
 
-(Optional)
-
-* OS:
-* Amulet version:
-* Minecraft edition:
-* Minecraft version:
-* Plugin version / file name:
-* World type, if relevant:
-
----
-
-## Screenshots, mockups, or examples
-
-(Optional)
-
-Add screenshots, mockups, references, examples, or extra context if it helps explain the feature.
-
----
-
-## Additional notes
-
-Anything else that may help explain, evaluate, or understand the request.
+Include any screenshots, mockups, examples or other details that might help explain your idea.

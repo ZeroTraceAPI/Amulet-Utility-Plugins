@@ -36,119 +36,49 @@ body:
       description: |
         What would you like to see added or improved?
 
-        Explain the idea clearly. Include what the feature should do and how it could help.
+        If you have an idea of how it could work, feel free to explain it.
       placeholder: |
         Example:
-        Add an option to choose which light source Auto Light places.
+        I'd like to preview which blocks would change before I run the plugin.
     validations:
       required: true
 
   - type: textarea
     attributes:
-      label: Problem or limitation
-      description: What issue, limitation, or inconvenience would this solve?
-      placeholder: |
-        Example:
-        Auto Light currently uses one type of light source, but some builds may need lanterns, sea lanterns, glowstone, or other blocks instead.
-    validations:
-      required: false
-
-  - type: textarea
-    attributes:
-      label: Proposed solution
-      description: Describe how you think this feature could work.
-      placeholder: |
-        Example:
-        Add a dropdown or text field that lets the user choose the light source before running the plugin.
-    validations:
-      required: false
-
-  - type: textarea
-    attributes:
-      label: Alternatives considered
+      label: Why would this be useful?
       description: |
-        Optional.
-
-        Have you considered any alternative solutions, settings, or workarounds?
+        What problem would this solve, or when would you use this feature?
       placeholder: |
         Example:
-        Manually replacing torches after running the plugin works, but it takes extra time.
+        When I select a whole building, I want to check that my changes only affect the roof.
     validations:
       required: false
 
   - type: textarea
     attributes:
-      label: Use case
+      label: Alternatives or workarounds
       description: |
-        Optional.
-
-        Describe when or why this feature would be useful.
+        Is there another way you currently do this? If so, what could be better?
       placeholder: |
         Example:
-        This would help when lighting decorative builds where torches do not match the design.
-    validations:
-      required: false
-
-  - type: input
-    attributes:
-      label: OS, if relevant
-      placeholder: "Windows 11"
-    validations:
-      required: false
-
-  - type: input
-    attributes:
-      label: Amulet version, if relevant
-      placeholder: "0.10.44"
-    validations:
-      required: false
-
-  - type: dropdown
-    attributes:
-      label: Minecraft edition, if relevant
-      options:
-        - Not relevant
-        - Bedrock Edition
-        - Java Edition
-        - Other / Not sure
-    validations:
-      required: false
-
-  - type: input
-    attributes:
-      label: Minecraft version, if relevant
-      placeholder: "1.21.82"
-    validations:
-      required: false
-
-  - type: input
-    attributes:
-      label: Plugin version / file name, if relevant
-      description: Enter the plugin version or exact file name if this request is tied to a specific version.
-      placeholder: "Auto_Light_v1-1-0-0.py"
-    validations:
-      required: false
-
-  - type: input
-    attributes:
-      label: World type, if relevant
-      placeholder: "Minecraft Bedrock Edition world, Realm download, converted world, flat world, large survival world"
+        I select each part of the roof separately, which takes time.
     validations:
       required: false
 
   - type: textarea
     attributes:
-      label: Screenshots, mockups, or examples
+      label: Environment
       description: |
-        Optional.
-
-        Add screenshots, mockups, references, examples, or extra context if it helps explain the feature.
+        If relevant, include your operating system, Amulet version, Minecraft edition and version, plugin version or file name, and world type.
     validations:
       required: false
 
   - type: textarea
     attributes:
-      label: Additional notes
-      description: Anything else that may help explain, evaluate, or understand the request.
+      label: Screenshots, examples and additional notes
+      description: |
+        Include any screenshots, mockups, examples or other details that might help explain your idea.
+
+        Before you post, check your text, screenshots and files for private details such as usernames, file paths or world coordinates. Never share passwords or secrets.
     validations:
       required: false
