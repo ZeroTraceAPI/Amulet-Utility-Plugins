@@ -14,7 +14,7 @@ Auto Light is an Amulet Map Editor operation plugin for placing light sources ac
 * Keeps block selection available while the floating window is open.
 * Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
 * Includes an optional visual light-source selector using Minecraft textures saved by Amulet. If the textures are unavailable, the selector shows text instead.
-* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and whether the visual selector is enabled.
+* Remembers your main window size, file manager size and whether the console was visible. It also remembers whether you prefer icons or text.
 * Saves settings automatically and includes local settings-management tools.
 * Includes a built-in operation report with warnings, timing, and placement details.
 
@@ -26,7 +26,7 @@ Install only one edition. The uncommented edition is recommended for normal use.
 
 ## Basic Use
 
-1. Create a backup of the world before making any changes in case you change your mind.
+1. Back up your world before making any changes.
 2. Open a Minecraft Bedrock Edition world in Amulet.
 3. Open **Auto Light** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
 4. Select the area that should be checked.
@@ -119,15 +119,31 @@ When plant replacement is enabled, Auto Light only replaces plants on its approv
 
 ## Settings and Reports
 
-Settings are saved automatically to:
+The plugin saves your settings automatically in this file.
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Auto Light.config
 ```
 
-**Manage Plugin Files...** can save, reset, repair, import, export, delete, or open the folder for the config file. Settings the plugin does not recognize are kept where possible for compatibility.
+### Manage Plugin Files
 
-The built-in console reports:
+Open **Manage Plugin Files...** and hover over an action to see what it does. Select an action and choose **Continue**, or double-click the action. After each action, you can choose another one. Select **Close** or press **Esc** to leave the file manager.
+
+* **Save current settings now** saves the settings shown in the plugin.
+* **Open settings folder** shows where the plugin saves your settings. **Open plugin folder** shows where the plugin is installed.
+* **Export settings...** saves a backup to a file you choose. You can export the settings shown in the plugin even if you have no settings file yet.
+* **Import settings...** replaces your saved settings with the backup you choose and applies the settings the plugin recognizes.
+* **Repair settings file** tries to recover settings from a damaged file.
+* **Reset settings to defaults** replaces your saved settings with the defaults.
+* **Delete settings file** removes the saved file and returns the plugin to its defaults.
+
+If the plugin cannot read your existing settings file, it stops the export to protect your backup. Check that you can open the file or try **Repair settings file**, then export again.
+
+The plugin keeps settings it does not recognize whenever possible.
+
+### Report Console
+
+The report includes these details.
 
 * Active settings and selection details
 * Recognized light-source information
@@ -136,7 +152,13 @@ The built-in console reports:
 * Warnings and operation timing
 * Performance information
 
-Use **Save Report** to save the latest report as a text file (UTF-8).
+**Save Report** saves the latest report as a UTF-8 text file. **Hide Console** hides the report without clearing it. **Show Console** brings it back. You can select and copy text. When the themed scrollbars are available, hold **Shift** and use the mouse wheel to read across long lines.
+
+**Selection span** tells you how wide, tall and deep your selection is. If you selected two areas, the size includes the gap between them.
+
+If the plugin stops with an error, check what it was doing and how many lights it placed before it stopped.
+
+**Before sharing a report or screenshot**, hide private details. For example, a file path in the Amulet console may show your username. Share only the lines that help explain the problem. Never send passwords or secrets.
 
 ## Things to Consider
 
@@ -152,6 +174,6 @@ Screenshots and preview media are available in [`Media/Auto-Light`](../../Media/
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Auto Light version, Amulet version, Minecraft Bedrock Edition version, settings used, and the saved report when relevant.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Tell us which versions of Auto Light, Amulet and Minecraft Bedrock Edition you use. Include the settings and report lines that help explain the problem.
 
-For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).
+If you'd rather send an email, see [Contact](../../README.md#availability-contact-and-contributing).

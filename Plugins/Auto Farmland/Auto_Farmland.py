@@ -19,6 +19,11 @@ import numpy
 import wx
 
 try:
+    from wx import stc
+except ImportError:
+    stc = None
+
+try:
     from PIL import Image, ImageDraw, ImageFont
 except Exception:
     Image = None
@@ -30,6 +35,7 @@ from amulet.api.chunk import Blocks
 from amulet.api.level import BaseLevel
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
+from amulet_map_editor.programs.edit.api.operations.errors import BaseSilentException, OperationError
 from amulet.utils import block_coords_to_chunk_coords
 from amulet_nbt import TAG_Int, TAG_String
 
@@ -507,12 +513,36 @@ LARGE_COLUMN_WARNING_THRESHOLD = 500_000
 PROGRESS_INTERVAL = 100_000
 
 CUSTOM_UI_NAME_PREFIX = "AmuletUtilityCustomUI"
+
+
+class _ReportError(RuntimeError):
+    pass
+
+
+def _diagnostic_error(exc):
+    if type(exc) is _ReportError:
+        return str(exc)
+    category = "Unexpected error"
+    for kind in (PermissionError, FileNotFoundError, FileExistsError, TimeoutError, OSError,
+                 UnicodeError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+                 ImportError, MemoryError, ArithmeticError, AssertionError, RuntimeError):
+        if isinstance(exc, kind):
+            category = kind.__name__
+            break
+    trace = exc.__traceback__
+    line = None
+    while trace is not None:
+        if trace.tb_frame.f_globals is globals():
+            line = trace.tb_lineno
+        trace = trace.tb_next
+    return f"{category} (plugin line {line})" if line else category
+
 CUSTOM_UI_THEME_OWNED_ATTR = "_amulet_utility_theme_owned"
 
-FLOATING_DEFAULT_SIZE = (520, 760)
+FLOATING_DEFAULT_SIZE = (560, 780)
 FLOATING_MIN_SIZE = (440, 580)
-MANAGE_DIALOG_DEFAULT_SIZE = (560, 460)
-MANAGE_DIALOG_MIN_SIZE = (554, 410)
+MANAGE_DIALOG_DEFAULT_SIZE = (470, 370)
+MANAGE_DIALOG_MIN_SIZE = (340, 230)
 
 AUTO_FARMLAND_THEME = {
 
@@ -542,6 +572,8 @@ AUTO_FARMLAND_THEME = {
 
 TOOLTIP_BORDER_COLOUR = AUTO_FARMLAND_THEME["accent_hover"]
 TOOLTIP_BORDER_WIDTH = 2
+CONSOLE_HINT_WIDTH = 260
+CONTROL_HINT_WIDTH = 300
 
 CHOICE_POPUP_TRANSPARENT_COLOUR = wx.Colour(1, 2, 3)
 
@@ -920,6 +952,9 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
         except Exception:
             refresh()
 
+def _place_settings_card(sizer, card):
+    sizer.Add(card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+
 def _tighten_gap_before_checkbox(sizer):
     _register_checkbox_spacing_sizer(sizer)
 
@@ -1171,6 +1206,17 @@ def _dip(window, value):
     except Exception:
         return int(value)
 
+def _work_area(window, point=None, *, screen_fallback=False):
+    index = wx.Display.GetFromPoint(point) if point is not None else wx.NOT_FOUND
+    if index == wx.NOT_FOUND:
+        index = wx.Display.GetFromWindow(window)
+    try:
+        return wx.Display(0 if index == wx.NOT_FOUND else index).GetClientArea()
+    except Exception:
+        if screen_fallback:
+            return wx.Rect(0, 0, *wx.GetDisplaySize())
+        raise
+
 def _parent_background(window):
     try:
         parent = window.GetParent()
@@ -1259,18 +1305,7 @@ def _refresh_wrapped_text_layout(control_reference):
     except Exception:
         parent = None
 
-    current = control
-    for _depth in range(12):
-        if current is None:
-            break
-        try:
-            current.InvalidateBestSize()
-        except Exception:
-            pass
-        try:
-            current = current.GetParent()
-        except Exception:
-            break
+    _invalidate_layout_best_size_chain(control)
 
     try:
         if parent is not None:
@@ -1522,16 +1557,7 @@ def _set_wrapped_text(control, label):
     except Exception:
         return False
 
-class AmuletCropIconCache:
-
-    TEXTURE_LIMIT = 4 * 1024 * 1024
-
-    def __init__(self):
-        self._loaded = False
-        self._resource_roots = []
-        self._textures = {}
-        self._bitmap_cache = {}
-
+class _PreviewResources:
     @staticmethod
     def _local_app_data_root():
         value = os.environ.get("LOCALAPPDATA", "").strip()
@@ -1580,6 +1606,29 @@ class AmuletCropIconCache:
             roots.append(vanilla)
         self._resource_roots = roots
 
+    @staticmethod
+    def _pil_to_bitmap(image):
+        image = image.convert("RGBA")
+        width, height = image.size
+        raw = image.tobytes()
+        try:
+            return wx.Bitmap.FromBufferRGBA(width, height, raw)
+        except Exception:
+            wx_image = wx.Image(width, height)
+            wx_image.SetData(image.convert("RGB").tobytes())
+            wx_image.SetAlpha(image.getchannel("A").tobytes())
+            return wx.Bitmap(wx_image)
+
+class AmuletCropIconCache(_PreviewResources):
+
+    TEXTURE_LIMIT = 4 * 1024 * 1024
+
+    def __init__(self):
+        self._loaded = False
+        self._resource_roots = []
+        self._textures = {}
+        self._bitmap_cache = {}
+
     def _find_texture_path(self, texture_name):
         relative = Path("textures") / "block" / f"{texture_name}.png"
         for root in self._resource_roots:
@@ -1615,19 +1664,6 @@ class AmuletCropIconCache:
             return Image.Resampling.NEAREST
         except Exception:
             return Image.NEAREST
-
-    @staticmethod
-    def _pil_to_bitmap(image):
-        image = image.convert("RGBA")
-        width, height = image.size
-        raw = image.tobytes()
-        try:
-            return wx.Bitmap.FromBufferRGBA(width, height, raw)
-        except Exception:
-            wx_image = wx.Image(width, height)
-            wx_image.SetData(image.convert("RGB").tobytes())
-            wx_image.SetAlpha(image.getchannel("A").tobytes())
-            return wx.Bitmap(wx_image)
 
     @staticmethod
     def _stem_tint(state):
@@ -1728,7 +1764,7 @@ class AmuletCropIconCache:
         self._bitmap_cache[key] = bitmap
         return bitmap
 
-class AmuletSlabIconCache:
+class AmuletSlabIconCache(_PreviewResources):
 
     MODEL_JSON_LIMIT = 2 * 1024 * 1024
     TEXTURE_LIMIT = 4 * 1024 * 1024
@@ -1743,31 +1779,6 @@ class AmuletSlabIconCache:
         self._compact_bitmap_cache = {}
 
     @staticmethod
-    def _local_app_data_root():
-        value = os.environ.get("LOCALAPPDATA", "").strip()
-        if value:
-            return Path(value)
-        return Path.home() / "AppData" / "Local"
-
-    @classmethod
-    def _java_cache_root(cls):
-        return (
-            cls._local_app_data_root()
-            / "AmuletTeam"
-            / "AmuletMapEditor"
-            / "Cache"
-            / "resource_packs"
-            / "java"
-        )
-
-    @staticmethod
-    def _safe_mtime(path):
-        try:
-            return float(Path(path).stat().st_mtime)
-        except Exception:
-            return 0.0
-
-    @staticmethod
     def _safe_json(path, size_limit):
         try:
             path = Path(path)
@@ -1777,29 +1788,6 @@ class AmuletSlabIconCache:
                 return json.load(handle)
         except Exception:
             return None
-
-    def _discover_resource_roots(self):
-        root = self._java_cache_root()
-        try:
-            children = [child for child in root.iterdir() if child.is_dir()]
-        except Exception:
-            children = []
-        children.sort(
-            key=lambda child: (
-                child.name.lower() == "vanilla",
-                -self._safe_mtime(child),
-                child.name.lower(),
-            )
-        )
-        roots = []
-        for child in children:
-            candidate = child / "assets" / "minecraft"
-            if candidate.is_dir():
-                roots.append(candidate)
-        vanilla = root / "vanilla" / "assets" / "minecraft"
-        if vanilla.is_dir() and vanilla not in roots:
-            roots.append(vanilla)
-        self._resource_roots = roots
 
     def _find_resource_file(self, relative_path):
         relative_path = Path(relative_path)
@@ -2033,19 +2021,6 @@ class AmuletSlabIconCache:
         )
         return canvas
 
-    @staticmethod
-    def _pil_to_bitmap(image):
-        image = image.convert("RGBA")
-        width, height = image.size
-        raw = image.tobytes()
-        try:
-            return wx.Bitmap.FromBufferRGBA(width, height, raw)
-        except Exception:
-            wx_image = wx.Image(width, height)
-            wx_image.SetData(image.convert("RGB").tobytes())
-            wx_image.SetAlpha(image.getchannel("A").tobytes())
-            return wx.Bitmap(wx_image)
-
     def ensure_loaded(self):
         if self._loaded:
             return bool(self._base_icons)
@@ -2107,44 +2082,34 @@ class AmuletSlabIconCache:
         self._compact_bitmap_cache[key] = bitmap
         return bitmap
 
-def _rounded_scanline_inset(width, height, radius, y):
-    width = max(1, int(width))
-    height = max(1, int(height))
-    radius = max(1, min(int(radius), width // 2, height // 2))
-    y = int(y)
-
-    if y < radius:
-        vertical = radius - (y + 0.5)
-    elif y >= height - radius:
-        vertical = (y + 0.5) - (height - radius)
-    else:
-        return 0
-
-    remaining = max(0.0, float(radius * radius) - vertical * vertical)
-    inset = int(max(0.0, radius - remaining ** 0.5) + 0.999)
-    return min(radius, inset)
-
-def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
+def _rounded_bands(width, height, radius):
     radius = max(1, min(int(radius), width // 2, height // 2))
     start = 0
-    inset = _rounded_scanline_inset(width, height, radius, 0)
-    row = 1
+    row = 0
+    inset = None
     while row < height:
-        next_inset = _rounded_scanline_inset(width, height, radius, row)
-        if next_inset != inset:
-            row_width = width - inset * 2
-            if row_width > 0:
-                dc.DrawRectangle(x + inset, y + start, row_width, row - start)
-            start = row
-            inset = next_inset
-        if radius <= row < height - radius:
-            row = height - radius
+        edge = min(row, height - 1 - row)
+        if edge < radius:
+            vertical = radius - (edge + 0.5)
+            remaining = max(0.0, radius * radius - vertical * vertical)
+            padding = min(radius, int(max(0.0, radius - remaining ** 0.5) + 0.999))
+            next_row = row + 1
         else:
-            row += 1
-    row_width = width - inset * 2
-    if row_width > 0:
-        dc.DrawRectangle(x + inset, y + start, row_width, height - start)
+            padding = 0
+            next_row = height - radius
+        if padding != inset:
+            if inset is not None:
+                yield inset, start, width - 2 * inset, row - start
+            start = row
+            inset = padding
+        row = next_row
+    if inset is not None:
+        yield inset, start, width - 2 * inset, height - start
 
+def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
+    for left, top, span, depth in _rounded_bands(width, height, radius):
+        if span > 0:
+            dc.DrawRectangle(x + left, y + top, span, depth)
 
 def _watch_enabled_appearance(window, apply_visual_state=None):
     window._enabled_appearance = window.IsEnabled()
@@ -2292,7 +2257,46 @@ class RoundedPanel(wx.Panel):
         )
         return True
 
-class ModernButton(wx.Control):
+class _PaintedControl(wx.Control):
+
+    def __init__(self, parent):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
+        _mark_custom_ui_owned(self)
+        self._hovered = False
+
+    def _bind_control_events(self):
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
+        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
+        for event in (wx.EVT_SET_FOCUS, wx.EVT_KILL_FOCUS, wx.EVT_SIZE):
+            self.Bind(event, self._refresh_on_event)
+
+    def _refresh_on_event(self, event):
+        self.Refresh(False)
+        event.Skip()
+
+    def _on_enter(self, event):
+        self._hovered = True
+        self._refresh_on_event(event)
+
+    def _on_paint(self, _event):
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+class _LabeledControl(_PaintedControl):
+
+    def __init__(self, parent, label):
+        super().__init__(parent)
+        self._label = str(label)
+
+    def SetLabel(self, label):
+        self._label = str(label)
+        self.Refresh(False)
+
+    def GetLabel(self):
+        return self._label
+
+class ModernButton(_LabeledControl):
 
     def __init__(
         self,
@@ -2303,18 +2307,8 @@ class ModernButton(wx.Control):
         content_alignment="center",
         trailing_chevron=False,
     ):
-        super().__init__(
-            parent,
-            style=(
-                wx.BORDER_NONE
-                | wx.WANTS_CHARS
-                | wx.FULL_REPAINT_ON_RESIZE
-            ),
-        )
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._primary = bool(primary)
-        self._hovered = False
         self._pressed = False
 
         self._busy = False
@@ -2327,22 +2321,9 @@ class ModernButton(wx.Control):
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, 34 if compact else 40)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        return self._label
 
     def DoGetBestClientSize(self):
         dc = wx.ClientDC(self)
@@ -2432,9 +2413,6 @@ class ModernButton(wx.Control):
             fill = AUTO_FARMLAND_THEME["surface_alt"]
         return fill, AUTO_FARMLAND_THEME["text"], AUTO_FARMLAND_THEME["border"]
 
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
-
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
                 self._content_alignment, self._trailing_chevron,
@@ -2489,11 +2467,6 @@ class ModernButton(wx.Control):
             gc.DrawRoundedRectangle(2.5, 2.5, max(1, size.width - 5), max(1, size.height - 5), _dip(self, 7))
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         if not self.HasCapture():
@@ -2532,33 +2505,17 @@ class ModernButton(wx.Control):
             return
         event.Skip()
 
-class ModernCheckBox(wx.Control):
+class ModernCheckBox(_LabeledControl):
 
     def __init__(self, parent, label, value=False):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._value = bool(value)
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, UI_CHECKBOX_HEIGHT)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_UP, self._on_activate)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        return self._label
 
     def GetValue(self):
         return bool(self._value)
@@ -2595,9 +2552,6 @@ class ModernCheckBox(wx.Control):
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
-
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
 
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
@@ -2638,11 +2592,6 @@ class ModernCheckBox(wx.Control):
         )
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         self.Refresh(False)
@@ -2665,29 +2614,21 @@ class ModernCheckBox(wx.Control):
             return
         event.Skip()
 
-class ModernSlider(wx.Control):
+class ModernSlider(_PaintedControl):
 
     def __init__(self, parent, value, minValue, maxValue):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
+        super().__init__(parent)
         self._minimum = int(minValue)
         self._maximum = max(self._minimum, int(maxValue))
         self._value = max(self._minimum, min(self._maximum, int(value)))
         self._dragging = False
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((_dip(self, 180), _dip(self, 30)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_MOTION, self._on_motion)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
 
     def GetValue(self):
@@ -2726,9 +2667,6 @@ class ModernSlider(wx.Control):
         if emit:
             _emit_command_event(self, wx.EVT_SLIDER)
 
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
-
     def _paint_key(self):
         return (self._value, self._minimum, self._maximum, self._track_bounds(),
                 self._dragging, self._hovered, self.IsEnabled(), self.HasFocus(),
@@ -2758,11 +2696,6 @@ class ModernSlider(wx.Control):
         gc.SetBrush(wx.Brush(AUTO_FARMLAND_THEME["accent_hover"] if self._hovered and self.IsEnabled() else AUTO_FARMLAND_THEME["accent"]))
         gc.DrawEllipse(knob_x - knob_radius, center_y - knob_radius, knob_radius * 2, knob_radius * 2)
         return True
-
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
 
     def _on_leave(self, event):
         self._hovered = False
@@ -2957,7 +2890,7 @@ class ModernScrollViewport(wx.Panel):
 
 class ModernScrollBar(wx.Control):
 
-    def __init__(self, parent, target, on_scrolled=None):
+    def __init__(self, parent, target, on_scrolled=None, horizontal=False):
         super().__init__(
             parent,
             style=wx.BORDER_NONE | wx.FULL_REPAINT_ON_RESIZE,
@@ -2968,13 +2901,16 @@ class ModernScrollBar(wx.Control):
         self._hovered = False
         self._dragging = False
         self._drag_offset = 0.0
-        self._drag_mouse_y = None
+        self._drag_position = None
         self._drag_timer = wx.Timer(self)
         self._wheel_remainder = 0.0
         self._wheel_pixels = float(_dip(target, 36))
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetMinSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
-        self.SetMaxSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
+        self._horizontal = horizontal
+        thickness = _dip(self, UI_SCROLLBAR_WIDTH)
+        size = (-1, thickness) if horizontal else (thickness, -1)
+        self.SetMinSize(size)
+        self.SetMaxSize(size)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
 
         self.Bind(wx.EVT_PAINT, self._on_paint)
@@ -2991,8 +2927,9 @@ class ModernScrollBar(wx.Control):
         )
 
         self._wheel_bound_windows = weakref.WeakSet()
-        self._bind_wheel_tree(target)
-        target.Bind(wx.EVT_SIZE, self._on_target_size)
+        if not horizontal:
+            self._bind_wheel_tree(target)
+            target.Bind(wx.EVT_SIZE, self._on_target_size)
 
     def _target(self):
         try:
@@ -3034,17 +2971,17 @@ class ModernScrollBar(wx.Control):
 
     def _thumb_geometry(self):
         size = self.GetClientSize()
-        track_top = float(_dip(self, 3))
-        track_height = max(1.0, float(size.height) - track_top * 2.0)
+        track_start = float(_dip(self, 3))
+        track_length = max(1.0, float(size.width if self._horizontal else size.height) - track_start * 2.0)
         offset, viewport, content, maximum, _pixels_per_unit = self._metrics()
         if maximum <= 0.0 or content <= viewport:
-            return track_top, track_height, track_top, track_height, maximum
+            return track_start, track_length, track_start, track_length, maximum
         min_thumb = float(_dip(self, 30))
-        thumb_height = max(min_thumb, track_height * (viewport / content))
-        thumb_height = min(track_height, thumb_height)
-        movable = max(1.0, track_height - thumb_height)
-        thumb_top = track_top + movable * (offset / maximum)
-        return track_top, track_height, thumb_top, thumb_height, maximum
+        thumb_length = max(min_thumb, track_length * (viewport / content))
+        thumb_length = min(track_length, thumb_length)
+        movable = max(1.0, track_length - thumb_length)
+        thumb_start = track_start + movable * (offset / maximum)
+        return track_start, track_length, thumb_start, thumb_length, maximum
 
     def _scroll_to_pixel(self, offset):
         target = self._target()
@@ -3097,31 +3034,22 @@ class ModernScrollBar(wx.Control):
         if size.width <= 1 or size.height <= 1:
             return
 
-        track_top, track_height, thumb_top, thumb_height, maximum = (
+        track_start, track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return
 
-        track_width = float(_dip(self, 5))
-        track_x = (float(size.width) - track_width) / 2.0
+        if self._horizontal:
+            gc.ConcatTransform(gc.CreateMatrix(0, 1, 1, 0, 0, 0))
+        thickness = size.height if self._horizontal else size.width
         gc.SetPen(wx.TRANSPARENT_PEN)
-        gc.SetBrush(wx.Brush(AUTO_FARMLAND_THEME["surface_alt"]))
-        gc.DrawRoundedRectangle(
-            track_x,
-            track_top,
-            track_width,
-            track_height,
-            track_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, track_start, track_length, 5, AUTO_FARMLAND_THEME["surface_alt"])
         if maximum <= 0.0:
             return
 
-        thumb_width = float(
-            _dip(self, 7 if self._hovered or self._dragging else 6)
-        )
-        thumb_x = (float(size.width) - thumb_width) / 2.0
+        thumb_width = 7 if self._hovered or self._dragging else 6
         thumb_color = (
             AUTO_FARMLAND_THEME["accent_hover"]
             if self._dragging
@@ -3129,14 +3057,12 @@ class ModernScrollBar(wx.Control):
             if self._hovered
             else AUTO_FARMLAND_THEME["border"]
         )
-        gc.SetBrush(wx.Brush(thumb_color))
-        gc.DrawRoundedRectangle(
-            thumb_x,
-            thumb_top,
-            thumb_width,
-            thumb_height,
-            thumb_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, thumb_start, thumb_length, thumb_width, thumb_color)
+
+    def _draw_segment(self, gc, thickness, start, length, width, color):
+        width = float(_dip(self, width))
+        gc.SetBrush(wx.Brush(color))
+        gc.DrawRoundedRectangle((thickness - width) / 2.0, start, width, length, width / 2.0)
 
     def _on_enter(self, event):
         self._hovered = True
@@ -3149,51 +3075,52 @@ class ModernScrollBar(wx.Control):
             self.Refresh(False)
         event.Skip()
 
+    def _event_position(self, event):
+        return float(event.GetX() if self._horizontal else event.GetY())
+
     def _on_left_down(self, event):
-        _track_top, _track_height, thumb_top, thumb_height, maximum = (
+        _track_start, _track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
 
-        mouse_y = float(event.GetY())
-        self._drag_mouse_y = mouse_y
-        if thumb_top <= mouse_y <= thumb_top + thumb_height:
-            self._dragging = True
-            self._drag_offset = mouse_y - thumb_top
+        position = self._event_position(event)
+        self._drag_position = position
+        self._dragging = True
+        if thumb_start <= position <= thumb_start + thumb_length:
+            self._drag_offset = position - thumb_start
         else:
-            self._dragging = True
-            self._drag_offset = thumb_height / 2.0
-            self._drag_to(mouse_y)
+            self._drag_offset = thumb_length / 2.0
+            self._drag_to(position)
 
         try:
             self.CaptureMouse()
         except Exception:
             pass
         try:
-
             self._drag_timer.Start(8)
         except Exception:
             pass
         self.Refresh(False)
 
-    def _drag_to(self, mouse_y):
-        track_top, track_height, _thumb_top, thumb_height, maximum = (
+    def _drag_to(self, position):
+        track_start, track_length, _thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
-        movable = max(1.0, track_height - thumb_height)
-        desired_top = max(
-            track_top,
-            min(float(mouse_y) - self._drag_offset, track_top + movable),
+        movable = max(1.0, track_length - thumb_length)
+        desired_start = max(
+            track_start,
+            min(float(position) - self._drag_offset, track_start + movable),
         )
-        ratio = (desired_top - track_top) / movable
+        ratio = (desired_start - track_start) / movable
         self._scroll_to_pixel(ratio * maximum)
 
     def _on_motion(self, event):
         if self._dragging and event.Dragging() and event.LeftIsDown():
-            self._drag_mouse_y = float(event.GetY())
+            self._drag_position = self._event_position(event)
             return
         event.Skip()
 
@@ -3216,15 +3143,15 @@ class ModernScrollBar(wx.Control):
 
         try:
             point = self.ScreenToClient(wx.GetMousePosition())
-            self._drag_mouse_y = float(point.y)
+            self._drag_position = float(point.x if self._horizontal else point.y)
         except Exception:
             pass
-        if self._drag_mouse_y is not None:
-            self._drag_to(self._drag_mouse_y)
+        if self._drag_position is not None:
+            self._drag_to(self._drag_position)
 
     def _finish_drag(self):
         self._dragging = False
-        self._drag_mouse_y = None
+        self._drag_position = None
         try:
             self._drag_timer.Stop()
         except Exception:
@@ -3246,8 +3173,8 @@ class ModernScrollBar(wx.Control):
     def _on_left_up(self, event):
         was_dragging = self._dragging
         if was_dragging:
-            self._drag_mouse_y = float(event.GetY())
-            self._drag_to(self._drag_mouse_y)
+            self._drag_position = self._event_position(event)
+            self._drag_to(self._drag_position)
         self._finish_drag()
         if was_dragging:
             self._notify_scrolled()
@@ -3293,6 +3220,124 @@ class ModernScrollBar(wx.Control):
             wx.CallAfter(self.sync)
         except Exception:
             self.sync()
+
+
+def _scroll_area(panel, wide, tall):
+
+    width, height = panel.GetClientSize()
+
+    bar = _dip(panel, UI_SCROLLBAR_WIDTH)
+    vertical = tall > height - (bar if wide > width else 0)
+    width = max(1, width - (bar if vertical else 0))
+    horizontal = wide > width
+    height = max(1, height - (bar if horizontal else 0))
+    panel.horizontal.SetSize(0, height, width, bar)
+    panel.vertical.SetSize(width, 0, bar, height)
+    panel.horizontal.Show(horizontal)
+    panel.vertical.Show(vertical)
+    panel.vertical.Refresh(False)
+    panel.horizontal.Refresh(False)
+    return width, height
+
+class _ReportBar(ModernScrollBar):
+
+    def _on_target_mousewheel(self, event):
+        sideways = event.GetWheelAxis() == wx.MOUSE_WHEEL_HORIZONTAL
+        if sideways or event.ShiftDown():
+            view = self._target()
+            if view and view.horizontal.IsShown():
+                bar = view.horizontal
+                steps = event.GetWheelRotation() / (event.GetWheelDelta() or 120)
+                distance = steps * _dip(bar, 44) * (1 if sideways else -1)
+                bar._scroll_to_pixel(bar._metrics()[0] + distance)
+                return
+        super()._on_target_mousewheel(event)
+
+    def _metrics(self):
+        view = self._target()
+        if not view or not view.text:
+            return 0, 1, 1, 0, 1
+        text = view.text
+        if self._horizontal:
+            offset, total, visible = text.GetXOffset(), text.GetScrollWidth(), text.ClientSize.width
+        else:
+            line = text.TextHeight(0)
+            offset = text.GetFirstVisibleLine() * line
+            total, visible = text.GetLineCount() * line, text.LinesOnScreen() * line
+        return offset, visible, total, max(0, total - visible), 1
+
+    def _scroll_to_pixel(self, offset):
+        current, _, _, maximum, _ = self._metrics()
+        offset = max(0, min(maximum, round(offset)))
+        if current == offset:
+            return False
+        text = self._target().text
+        if self._horizontal:
+            text.SetXOffset(offset)
+        else:
+            text.SetFirstVisibleLine(round(offset / text.TextHeight(0)))
+        self.Refresh(False)
+        return True
+
+class _ReportView(wx.Panel):
+
+    def __init__(self, parent, font):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
+        _mark_custom_ui_owned(self)
+        self.SetBackgroundColour(AUTO_FARMLAND_THEME["console_bg"])
+        self.text = text = stc.StyledTextCtrl(self, style=wx.BORDER_NONE)
+        text.StyleSetFont(stc.STC_STYLE_DEFAULT, font)
+        text.StyleSetBackground(stc.STC_STYLE_DEFAULT, AUTO_FARMLAND_THEME["console_bg"])
+        text.StyleSetForeground(stc.STC_STYLE_DEFAULT, AUTO_FARMLAND_THEME["console_text"])
+        text.StyleClearAll()
+        text.SetSelBackground(True, AUTO_FARMLAND_THEME["accent"])
+        text.SetSelForeground(True, AUTO_FARMLAND_THEME["text"])
+        text.SetCaretForeground(AUTO_FARMLAND_THEME["text"])
+        text.SetMarginWidth(1, 0)
+        text.SetWrapMode(stc.STC_WRAP_NONE)
+        text.SetUseHorizontalScrollBar(False)
+        text.SetUseVerticalScrollBar(False)
+        text.SetScrollWidth(1)
+        text.SetUndoCollection(False)
+        text.SetReadOnly(True)
+        self.horizontal = _ReportBar(self, self, horizontal=True)
+        self.vertical = _ReportBar(self, self)
+        text.Bind(stc.EVT_STC_UPDATEUI, self._moved)
+
+    def _moved(self, event):
+
+        if event.GetUpdated() & (stc.STC_UPDATE_V_SCROLL | stc.STC_UPDATE_H_SCROLL):
+            self.horizontal.Refresh(False)
+            self.vertical.Refresh(False)
+        event.Skip()
+
+    def _modern_sync_layout(self):
+        if not self or not self.text or self.IsBeingDeleted():
+            return
+        text = self.text
+        width, height = _scroll_area(self, text.GetScrollWidth(), text.GetLineCount() * text.TextHeight(0))
+        text.SetSize(0, 0, width, height)
+        text.SetXOffset(min(text.GetXOffset(), max(0, text.GetScrollWidth() - width)))
+        text.SetFirstVisibleLine(min(text.GetFirstVisibleLine(), max(0, text.GetLineCount() - text.LinesOnScreen())))
+
+    def write(self, message):
+
+        if not self or not self.text:
+            return
+        text = self.text
+        text.SetReadOnly(False)
+        try:
+            if message:
+                text.AppendText(message)
+                width = max(text.TextWidth(stc.STC_STYLE_DEFAULT, line) for line in message.splitlines())
+                text.SetScrollWidth(max(text.GetScrollWidth(), width + _dip(self, 10)))
+            else:
+                text.ClearAll()
+                text.SetScrollWidth(1)
+        finally:
+            text.SetReadOnly(True)
+        self._modern_sync_layout()
+        text.SetFirstVisibleLine(max(0, text.GetLineCount() - text.LinesOnScreen()))
 
 class ModernChoiceOption(ModernButton):
 
@@ -3508,6 +3553,27 @@ class ModernIconChoiceOption(ModernChoiceOption):
             )
         return True
 
+def _window_style_functions(user32):
+    get_style = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_style = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    try:
+        get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        set_style.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        set_style.restype = ctypes.c_ssize_t
+    except Exception:
+        pass
+    return get_style, set_style
+
+def _refresh_window_frame(user32, hwnd):
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_NOZORDER = 0x0004
+    SWP_NOACTIVATE = 0x0010
+    SWP_FRAMECHANGED = 0x0020
+    flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, flags)
+
 class ModernChoicePopup(wx.Frame):
 
     def __init__(self, owner):
@@ -3598,66 +3664,17 @@ class ModernChoicePopup(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_EXSTYLE = -20
             WS_EX_LAYERED = 0x00080000
             LWA_COLORKEY = 0x00000001
 
             hwnd = ctypes.c_void_p(handle)
-            extended_style = int(
-                get_window_long(hwnd, GWL_EXSTYLE)
-            )
+            extended_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             if not extended_style & WS_EX_LAYERED:
-                set_window_long(
-                    hwnd,
-                    GWL_EXSTYLE,
-                    ctypes.c_ssize_t(
-                        extended_style | WS_EX_LAYERED
-                    ),
-                )
-
-                SWP_NOSIZE = 0x0001
-                SWP_NOMOVE = 0x0002
-                SWP_NOZORDER = 0x0004
-                SWP_NOACTIVATE = 0x0010
-                SWP_FRAMECHANGED = 0x0020
-                user32.SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOSIZE
-                    | SWP_NOMOVE
-                    | SWP_NOZORDER
-                    | SWP_NOACTIVATE
-                    | SWP_FRAMECHANGED,
-                )
+                set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(extended_style | WS_EX_LAYERED))
+                _refresh_window_frame(user32, hwnd)
 
             colour = self._transparent_corner_colour
             colour_key = (
@@ -3735,52 +3752,27 @@ class ModernChoicePopup(wx.Frame):
                 hgap=_dip(self._list_content, SLAB_SELECTOR_GRID_GAP),
             )
             self._content.Add(grid, 0, wx.EXPAND)
-            for index, label in enumerate(choices):
+
+        for index, label in enumerate(choices):
+            if self._icon_mode:
                 button = ModernIconChoiceOption(
-                    self._list_content,
-                    label,
-                    owner.GetIconBitmap(label, SLAB_SELECTOR_ICON_SIZE),
-                    selected=(index == selection),
-                )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
+                    self._list_content, label, owner.GetIconBitmap(label, SLAB_SELECTOR_ICON_SIZE),
+                    selected=index == selection,
                 )
                 grid.Add(button, 1, wx.EXPAND)
-                self._buttons.append(button)
-        else:
-            for index, label in enumerate(choices):
+            else:
                 button = ModernChoiceOption(
-                    self._list_content,
-                    label,
-                    selected=(index == selection),
-                    row_height=32,
+                    self._list_content, label, selected=index == selection, row_height=32,
                 )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                self._content.Add(
-                    button,
-                    0,
-                    wx.EXPAND | wx.BOTTOM,
-                    _dip(self._list_content, 2),
-                )
-                self._buttons.append(button)
+                self._content.Add(button, 0, wx.EXPAND | wx.BOTTOM, _dip(self._list_content, 2))
 
-        self._scroll._modern_sync_layout()
-        try:
-            self._scrollbar._bind_wheel_tree(self._scroll)
-        except Exception:
-            pass
+            def choose(_event, item_index=index):
+                self._choose(item_index)
+
+            button.Bind(wx.EVT_BUTTON, choose)
+            button.Bind(wx.EVT_LEFT_DCLICK, choose)
+            self._buttons.append(button)
+
         self._scrollbar.sync()
         self.Layout()
 
@@ -3793,15 +3785,7 @@ class ModernChoicePopup(wx.Frame):
             owner_rect.x + owner_rect.width // 2,
             owner_rect.y + owner_rect.height // 2,
         )
-        display_index = wx.Display.GetFromPoint(owner_center)
-        if display_index == wx.NOT_FOUND:
-            display_index = wx.Display.GetFromWindow(owner)
-        if display_index == wx.NOT_FOUND:
-            display_index = 0
-        try:
-            work_area = wx.Display(display_index).GetClientArea()
-        except Exception:
-            work_area = wx.Rect(0, 0, *wx.GetDisplaySize())
+        work_area = _work_area(owner, owner_center, screen_fallback=True)
 
         if self._icon_mode:
             width = max(
@@ -3876,7 +3860,6 @@ class ModernChoicePopup(wx.Frame):
         self.SetPosition((x, y))
         self._refresh_rounded_window_boundary()
         self.Layout()
-        self._scroll._modern_sync_layout()
         self._scrollbar.sync()
         self._dismiss_notified = False
         self._closing = False
@@ -4444,7 +4427,7 @@ class ModernChoice(wx.Panel):
                 pass
         event.Skip()
 
-class CropToggleTile(wx.Control):
+class CropToggleTile(_LabeledControl):
 
     def __init__(
         self,
@@ -4454,16 +4437,10 @@ class CropToggleTile(wx.Control):
         value=False,
         interactive=True,
     ):
-        super().__init__(
-            parent,
-            style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE,
-        )
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._icon_cache = icon_cache
         self._value = bool(value)
         self._interactive = bool(interactive)
-        self._hovered = False
         self._pressed = False
         self._show_icons = True
         self._minimum_state = 0
@@ -4472,23 +4449,10 @@ class CropToggleTile(wx.Control):
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetMinSize((_dip(self, 92), _dip(self, 112)))
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND if interactive else wx.CURSOR_ARROW))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
-
-    def GetLabel(self):
-        return self._label
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
 
     def SetValue(self, value):
         self._value = bool(value)
@@ -4673,11 +4637,6 @@ class CropToggleTile(wx.Control):
                 2.5, 2.5, max(1, size.width - 5), max(1, size.height - 5), _dip(self, 8)
             )
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         if not self.HasCapture():
@@ -4793,7 +4752,360 @@ class CropExclusiveSelector(wx.Panel):
         if changed:
             _emit_command_event(self, wx.EVT_CHOICE)
 
-class DarkActionPickerDialog(wx.Dialog):
+class DarkMessageDialog(wx.Dialog):
+
+    def __init__(self, parent, message, caption, style):
+        dialog_style = wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER
+        super().__init__(parent, title=str(caption), style=dialog_style)
+        _mark_custom_ui_owned(
+            self,
+            f"{CUSTOM_UI_NAME_PREFIX}:AutoFarmlandDialog",
+        )
+        self._message_style = int(style)
+        self.SetBackgroundColour(AUTO_FARMLAND_THEME["window"])
+        _style_title_bar(self, AUTO_FARMLAND_THEME["window"], AUTO_FARMLAND_THEME["text"])
+        self.SetMinSize((_dip(self, 390), _dip(self, 190)))
+
+        root = wx.Panel(self, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
+        _mark_custom_ui_owned(root)
+        root.SetBackgroundColour(AUTO_FARMLAND_THEME["window"])
+        outer = wx.BoxSizer(wx.VERTICAL)
+
+        title = _make_text(root, str(caption), point_size=13, bold=True)
+        outer.Add(title, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 18))
+
+        message_text = _make_text(root, str(message), muted=False)
+        message_text.Wrap(_dip(root, 470))
+        outer.Add(
+            message_text,
+            1,
+            wx.EXPAND | wx.ALL,
+            _dip(root, 18),
+        )
+
+        button_row = wx.BoxSizer(wx.HORIZONTAL)
+        button_row.AddStretchSpacer(1)
+
+        if style & wx.YES_NO:
+            buttons = [
+                ("Yes", wx.ID_YES, not bool(style & wx.NO_DEFAULT)),
+                ("No", wx.ID_NO, bool(style & wx.NO_DEFAULT)),
+            ]
+        else:
+            buttons = [("OK", wx.ID_OK, True)]
+
+        default_button = None
+        for label, result_id, is_default in buttons:
+            button = ModernButton(
+                root,
+                label,
+                primary=is_default,
+                compact=True,
+            )
+            button.SetMinSize((_dip(root, 92), _dip(root, 36)))
+            button.Bind(
+                wx.EVT_BUTTON,
+                lambda _event, modal_id=result_id: self.EndModal(modal_id),
+            )
+            button_row.Add(button, 0, wx.LEFT, _dip(root, 8))
+            if is_default:
+                default_button = button
+
+        outer.Add(
+            button_row,
+            0,
+            wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM,
+            _dip(root, 18),
+        )
+        root.SetSizer(outer)
+
+        dialog_sizer = wx.BoxSizer(wx.VERTICAL)
+        dialog_sizer.Add(root, 1, wx.EXPAND)
+        self.SetSizer(dialog_sizer)
+        self.Fit()
+        size = self.GetSize()
+        self.SetSize((max(size.width, _dip(self, 420)), max(size.height, _dip(self, 210))))
+        self.CenterOnParent()
+
+        if default_button is not None:
+            try:
+                default_button.SetFocus()
+            except Exception:
+                pass
+
+        self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+
+    def _on_char_hook(self, event):
+        if event.GetKeyCode() == wx.WXK_ESCAPE:
+            if self._message_style & wx.YES_NO:
+                self.EndModal(wx.ID_NO)
+            else:
+                self.EndModal(wx.ID_OK)
+            return
+        event.Skip()
+
+def _show_dark_message(message, caption, style, operation):
+    dialog = DarkMessageDialog(operation._plugin_window or operation, message, caption, style)
+    try:
+        return dialog.ShowModal()
+    finally:
+        dialog.Destroy()
+
+def _file_actions():
+    return (
+        (
+            ("save", "Save current settings now",
+             "Saves the settings shown in the plugin right away."),
+        ),
+        (
+            ("settings", "Open settings folder",
+             "Opens the folder containing Auto Farmland.config."),
+            ("plugin", "Open plugin folder",
+             "Opens the folder containing the Auto Farmland plugin you are using."),
+        ),
+        (
+            ("import", "Import settings...",
+             "Replaces your saved settings with a backup you choose and applies the settings the "
+             "plugin recognizes."),
+            ("export", "Export settings...",
+             "Saves a backup of your current settings in a file you choose. The plugin keeps "
+             "using its usual settings file."),
+        ),
+        (
+            ("repair", "Repair settings file",
+             "Tries to correct formatting errors that prevent the settings file from opening. "
+             "Keeps the settings it can recover."),
+            ("reset", "Reset settings to defaults",
+             "Restores the default settings and saves them."),
+        ),
+        (
+            ("delete", "Delete settings file",
+             "Deletes Auto Farmland.config and restores the default settings. Your worlds and "
+             "the plugin stay in place."),
+        ),
+    )
+
+
+class _ControlHelp:
+
+    CONTROL_TOOLTIP_DELAY_MS = 550
+
+    def _init_control_help(self):
+        self._control_help_window = None
+        self._control_help_call = None
+        self._control_help_anchor_ref = None
+        self._control_help_text = ""
+
+    def _tooltip_targets(self, control):
+        result = []
+        stack = [control]
+        seen = set()
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            result.append(current)
+            try:
+                stack.extend(list(current.GetChildren()))
+            except Exception:
+                pass
+        return result
+
+    def _set_control_tooltip(self, control, text):
+        if control is None or not text:
+            return
+        anchor_ref = weakref.ref(control)
+        tooltip_text = str(text)
+
+        def on_enter(event):
+            self._on_control_help_enter(event, anchor_ref, tooltip_text)
+
+        def on_leave(event):
+            self._on_control_help_leave(event, anchor_ref)
+
+        on_interaction = self._hide_control_help_event
+        for target in self._tooltip_targets(control):
+            try:
+                target.SetToolTip(None)
+            except Exception:
+                pass
+            try:
+                target.Bind(wx.EVT_ENTER_WINDOW, on_enter)
+                target.Bind(wx.EVT_LEAVE_WINDOW, on_leave)
+                target.Bind(wx.EVT_LEFT_DOWN, on_interaction)
+                target.Bind(wx.EVT_RIGHT_DOWN, on_interaction)
+                target.Bind(wx.EVT_MIDDLE_DOWN, on_interaction)
+                target.Bind(wx.EVT_SET_FOCUS, on_interaction)
+            except Exception:
+                pass
+
+    def _hide_control_help_event(self, event):
+        self._hide_control_help()
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+    def _help_blocked(self):
+        return (
+            getattr(self, "_tooltips_suspended", False)
+            or getattr(self, "_operation_running", False)
+            or getattr(self, "_destroying", False)
+        )
+
+    def _control_help_anchor(self):
+        try:
+            return self._control_help_anchor_ref() if self._control_help_anchor_ref is not None else None
+        except Exception:
+            return None
+
+    def _cancel_control_help(self):
+        pending = self._control_help_call
+        self._control_help_call = None
+        if pending is not None:
+            try:
+                pending.Stop()
+            except Exception:
+                pass
+
+    def _hide_control_help(self, clear_anchor=True):
+        self._cancel_control_help()
+        window = self._control_help_window
+        if window is not None:
+            try:
+                window.dismiss()
+            except Exception:
+                pass
+        if clear_anchor:
+            self._control_help_anchor_ref = None
+            self._control_help_text = ""
+
+    def _on_control_help_enter(self, event, anchor_ref, text):
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        try:
+            anchor = anchor_ref()
+        except Exception:
+            anchor = None
+        if anchor is None:
+            return
+
+        current_anchor = self._control_help_anchor()
+
+        same_tip = (
+            current_anchor is anchor
+            and self._control_help_text == str(text)
+        )
+        if same_tip:
+            try:
+                if self._control_help_call is not None or (
+                    self._control_help_window is not None
+                    and self._control_help_window.IsShown()
+                ):
+                    return
+            except Exception:
+                pass
+
+        self._hide_control_help()
+        self._control_help_anchor_ref = anchor_ref
+        self._control_help_text = str(text)
+        try:
+            self._control_help_call = wx.CallLater(
+                self.CONTROL_TOOLTIP_DELAY_MS,
+                self._show_control_help,
+            )
+        except Exception:
+            self._control_help_call = None
+
+    def _on_control_help_leave(self, event, anchor_ref):
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        try:
+            wx.CallAfter(
+                self._hide_control_help_if_pointer_left,
+                anchor_ref,
+            )
+        except Exception:
+            self._hide_control_help_if_pointer_left(anchor_ref)
+
+    def _hide_control_help_if_pointer_left(self, anchor_ref):
+        current_anchor = self._control_help_anchor()
+        try:
+            leaving_anchor = anchor_ref()
+        except Exception:
+            leaving_anchor = None
+
+        if current_anchor is not leaving_anchor:
+            return
+
+        try:
+            if (
+                leaving_anchor is not None
+                and leaving_anchor.IsShownOnScreen()
+                and leaving_anchor.GetScreenRect().Contains(
+                    wx.GetMousePosition()
+                )
+            ):
+                return
+        except Exception:
+            pass
+
+        self._hide_control_help()
+
+    def _show_control_help(self):
+        self._control_help_call = None
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        anchor = self._control_help_anchor()
+        if anchor is None or not self._control_help_text:
+            return
+
+        try:
+            if not anchor.IsShownOnScreen():
+                return
+            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
+                return
+            if wx.GetMouseState().LeftIsDown():
+
+                self._control_help_call = wx.CallLater(
+                    120,
+                    self._show_control_help,
+                )
+                return
+        except Exception:
+            return
+
+        if self._control_help_window is None:
+            try:
+                owner = getattr(self, "_plugin_window", None)
+                if owner is None:
+                    owner = self.GetTopLevelParent()
+                self._control_help_window = CursorControlHint(owner)
+            except Exception:
+                self._control_help_window = None
+                return
+
+        try:
+            self._control_help_window.set_text(self._control_help_text)
+            self._control_help_window.show_at_pointer(anchor)
+        except Exception:
+            pass
+
+
+class DarkActionPickerDialog(wx.Dialog, _ControlHelp):
 
     def __init__(
         self,
@@ -4804,69 +5116,27 @@ class DarkActionPickerDialog(wx.Dialog):
     ):
         super().__init__(
             parent,
-            title="Manage Auto Farmland Plugin Files",
+            title="Manage Plugin Files - Auto Farmland",
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         _mark_custom_ui_owned(
             self,
             f"{CUSTOM_UI_NAME_PREFIX}:AutoFarmlandSettingsDialog",
         )
-        self._actions = list(actions)
-        self._selection = wx.NOT_FOUND
+        self._selection = None
         self._on_size_changed = on_size_changed
         self.SetBackgroundColour(AUTO_FARMLAND_THEME["window"])
         _style_title_bar(self, AUTO_FARMLAND_THEME["window"], AUTO_FARMLAND_THEME["text"])
-        minimum_size = (
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[0]),
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[1]),
-        )
-        self.SetMinSize(minimum_size)
-
-        requested_size = initial_size
-        if (
-            not isinstance(requested_size, (list, tuple))
-            or len(requested_size) != 2
-            or any(
-                isinstance(value, bool) or not isinstance(value, int)
-                for value in requested_size
-            )
-        ):
-            requested_size = MANAGE_DIALOG_DEFAULT_SIZE
-
-        width = max(minimum_size[0], int(requested_size[0]))
-        height = max(minimum_size[1], int(requested_size[1]))
-        try:
-            display_index = wx.Display.GetFromWindow(parent)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-            width = min(width, max(minimum_size[0], work_area.width))
-            height = min(height, max(minimum_size[1], work_area.height))
-        except Exception:
-            pass
-        self.SetSize((width, height))
-
         root = wx.Panel(self, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
         _mark_custom_ui_owned(root)
         root.SetBackgroundColour(AUTO_FARMLAND_THEME["window"])
         outer = wx.BoxSizer(wx.VERTICAL)
 
         title = _make_text(root, "MANAGE PLUGIN FILES", point_size=14, bold=True)
-        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 18))
-
-        self._description = _make_text(
-            root,
-            "Choose an Auto Farmland file-management action.",
-            muted=True,
-        )
-        self._description.SetMinSize((-1, _dip(root, 72)))
-        self._description.Wrap(_dip(root, 490))
-        outer.Add(
-            self._description,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
+        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 12))
+        guide = _make_text(root, "Hover over an action for details.", muted=True)
+        outer.AddSpacer(_dip(root, 4))
+        outer.Add(guide, 0, wx.LEFT | wx.RIGHT, _dip(root, 12))
 
         list_card = RoundedPanel(
             root,
@@ -4874,140 +5144,172 @@ class DarkActionPickerDialog(wx.Dialog):
             border=AUTO_FARMLAND_THEME["border_soft"],
             radius=10,
         )
-        card_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        self._scroll = ModernScrollViewport(
-            list_card,
-            background=AUTO_FARMLAND_THEME["surface"],
-        )
-        self._list_content = self._scroll.GetContentWindow()
-        self._list_sizer = wx.BoxSizer(wx.VERTICAL)
+        self._scroll = ModernScrollViewport(list_card, background=AUTO_FARMLAND_THEME["surface"])
+        content = self._scroll.GetContentWindow()
+        layout = wx.BoxSizer(wx.VERTICAL)
         self._rows = []
-        for index, (label, _description) in enumerate(self._actions):
-            row = ModernChoiceOption(
-                self._list_content,
-                label,
-                selected=False,
-            )
-            row.Bind(
-                wx.EVT_BUTTON,
-                lambda _event, item_index=index: self._select(item_index),
-            )
-            row.Bind(
-                wx.EVT_LEFT_DCLICK,
-                lambda _event, item_index=index: self._open(item_index),
-            )
-            self._list_sizer.Add(
-                row,
-                0,
-                wx.EXPAND | wx.BOTTOM,
-                _dip(self._list_content, 4),
-            )
-            self._rows.append(row)
-        self._scroll.SetContentSizer(self._list_sizer)
+        self._choices = {}
+        self._init_control_help()
+        gap = _dip(content, 6)
+        for group in actions:
+            buttons = []
+            for key, label, help_text in group:
+                button = ModernChoiceOption(content, label)
+                button.SetName(label)
+                width, height = button.GetTextExtent(label)
+                button.SetMinSize((width + _dip(button, 26), max(_dip(button, 34), height + _dip(button, 10))))
+                button.Bind(wx.EVT_BUTTON, self._select)
+                button.Bind(wx.EVT_LEFT_DCLICK, self._accept)
+                self._set_control_tooltip(button, help_text)
+                button.Bind(wx.EVT_SET_FOCUS, self._focus)
+                button.Bind(wx.EVT_KILL_FOCUS, self._dismiss)
+                self._choices[button] = key
+                buttons.append(button)
 
-        list_row = wx.BoxSizer(wx.HORIZONTAL)
-        list_row.Add(self._scroll, 1, wx.EXPAND)
-        self._scrollbar = ModernScrollBar(list_card, self._scroll)
-        list_row.Add(
-            self._scrollbar,
-            0,
-            wx.EXPAND | wx.LEFT,
-            _dip(list_card, 4),
-        )
-        card_sizer.Add(list_row, 1, wx.EXPAND | wx.ALL, _dip(list_card, 6))
-        list_card.SetSizer(card_sizer)
-        outer.Add(
-            list_card,
-            1,
-            wx.EXPAND | wx.LEFT | wx.RIGHT,
-            _dip(root, 18),
-        )
+            row = wx.BoxSizer(wx.HORIZONTAL)
+            for index, button in enumerate(buttons):
+                if index:
+                    row.AddSpacer(gap)
+                row.Add(button, 1, wx.EXPAND)
+            if self._rows:
+                layout.AddSpacer(gap)
+            layout.Add(row, 0, wx.EXPAND)
+            self._rows.append(buttons)
 
-        button_row = wx.BoxSizer(wx.HORIZONTAL)
-        button_row.AddStretchSpacer(1)
-        self._open_button = ModernButton(root, "Open", primary=True, compact=True)
+        self._scroll.SetContentSizer(layout)
+        self._scrollbar = ModernScrollBar(list_card, self._scroll, self._dismiss)
+        body = wx.BoxSizer(wx.HORIZONTAL)
+        body.Add(self._scroll, 1, wx.EXPAND | wx.ALL, gap)
+        body.Add(self._scrollbar, 0, wx.EXPAND | wx.TOP | wx.BOTTOM | wx.RIGHT, gap)
+        list_card.SetSizer(body)
+        outer.Add(list_card, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 10))
+
+        footer = wx.BoxSizer(wx.HORIZONTAL)
+        footer.AddStretchSpacer(1)
+        self._open_button = ModernButton(root, "Continue", primary=True, compact=True)
         self._open_button.Enable(False)
-        self._open_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        self._open_button.Bind(wx.EVT_BUTTON, lambda _event: self._open(self._selection))
+        self._open_button.Bind(wx.EVT_BUTTON, self._accept)
         close_button = ModernButton(root, "Close", compact=True)
-        close_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        close_button.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_CANCEL))
-        button_row.Add(self._open_button, 0, wx.LEFT, _dip(root, 8))
-        button_row.Add(close_button, 0, wx.LEFT, _dip(root, 8))
-        outer.Add(
-            button_row,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
-
+        close_button.Bind(wx.EVT_BUTTON, lambda event: self.EndModal(wx.ID_CANCEL))
+        self._set_control_tooltip(self._open_button, "Runs the selected action.")
+        self._set_control_tooltip(close_button, "Closes this window without running an action.")
+        for button in (self._open_button, close_button):
+            width, height = button.GetTextExtent(button.GetLabel())
+            button.SetMinSize((
+                max(_dip(root, 96), width + _dip(root, 26)),
+                max(_dip(root, 34), height + _dip(root, 10)),
+            ))
+            footer.Add(button, 0, wx.LEFT, _dip(root, 8))
+        outer.Add(footer, 0, wx.EXPAND | wx.ALL, _dip(root, 10))
         root.SetSizer(outer)
         dialog_sizer = wx.BoxSizer(wx.VERTICAL)
         dialog_sizer.Add(root, 1, wx.EXPAND)
         self.SetSizer(dialog_sizer)
+
+        tallest = max(button.GetMinSize().height for button in self._choices)
+        list_card.SetMinSize((
+            layout.CalcMin().width + 3 * gap + _dip(root, UI_SCROLLBAR_WIDTH),
+            3 * tallest + 4 * gap,
+        ))
+        minimum = self.ClientToWindowSize(outer.CalcMin())
+        self.SetMinSize(minimum)
+        if not (
+            isinstance(initial_size, (list, tuple))
+            and len(initial_size) == 2
+            and all(type(value) is int and value > 0 for value in initial_size)
+        ):
+            initial_size = MANAGE_DIALOG_DEFAULT_SIZE
+        width, height = initial_size
+        index = wx.Display.GetFromWindow(parent)
+        if index != wx.NOT_FOUND:
+            area = wx.Display(index).GetClientArea()
+            width, height = min(width, area.width), min(height, area.height)
+        self.SetSize((max(minimum.width, width), max(minimum.height, height)))
         self.CenterOnParent()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.Bind(wx.EVT_SIZE, self._on_size)
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self.Bind(wx.EVT_SHOW, self._on_show)
+        self.Bind(wx.EVT_MOVE, self._dismiss)
+        list_card.Bind(wx.EVT_SIZE, self._fit_list)
 
-    def _sync_scroll_area(self):
-        try:
-            self._scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self._scrollbar.sync()
-        except Exception:
-            pass
+    def _on_show(self, event):
+        if event.IsShown():
+            self.Layout()
+            self._fit_list()
+            self._rows[0][0].SetFocus()
+        else:
+            self._dismiss()
+        event.Skip()
+
+    def _fit_list(self, event=None):
+        if event is not None:
+            event.Skip()
+        card = self._scroll.GetParent()
+        height = card.GetClientSize().height - 2 * _dip(card, 6)
+        layout = self._scroll.GetContentWindow().GetSizer()
+        self._scrollbar.Show(layout.CalcMin().height > height)
+        card.Layout()
+        self._scrollbar.sync()
+        focused = wx.Window.FindFocus()
+        if focused in self._choices:
+            self._scroll.ScrollChildIntoView(focused)
 
     def _on_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self._dismiss()
+        if self._on_size_changed is not None:
+            self._on_size_changed(self)
+        event.Skip()
 
-        callback = self._on_size_changed
-        if callback is not None:
-            try:
-                callback(self)
-            except Exception:
-                pass
+    def _dismiss(self, event=None):
+        self._hide_control_help()
+        if event is not None:
+            event.Skip()
+
+    def _focus(self, event):
+        self._scroll.ScrollChildIntoView(event.GetEventObject())
+        self._scrollbar.Refresh(False)
+        event.Skip()
 
     def GetSelection(self):
         return self._selection
 
-    def _select(self, index):
-        if not (0 <= index < len(self._actions)):
-            return
-        self._selection = index
-        for row_index, row in enumerate(self._rows):
-            row.SetSelected(row_index == index)
-        self._description.SetLabel(self._actions[index][1])
-        self._description.Wrap(max(_dip(self, 320), self.GetClientSize().width - _dip(self, 70)))
+    def _select(self, event):
+        button = event.GetEventObject()
+        self._selection = self._choices[button]
+        for other in self._choices:
+            other.SetSelected(other is button)
         self._open_button.Enable(True)
-        self.Layout()
 
-    def _open(self, index):
-        if 0 <= index < len(self._actions):
-            self._selection = index
+    def _accept(self, event):
+        button = event.GetEventObject()
+        if button in self._choices:
+            self._selection = self._choices[button]
+        if self._selection is not None:
             self.EndModal(wx.ID_OK)
 
     def _on_char_hook(self, event):
         key = event.GetKeyCode()
+        self._dismiss()
         if key == wx.WXK_ESCAPE:
             self.EndModal(wx.ID_CANCEL)
             return
-        if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and self._selection != wx.NOT_FOUND:
-            self.EndModal(wx.ID_OK)
-            return
+        button = wx.Window.FindFocus()
+        if button in self._choices:
+            if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+                self._selection = self._choices[button]
+                self.EndModal(wx.ID_OK)
+                return
+            if key in (wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_UP, wx.WXK_DOWN):
+                row = next(i for i, line in enumerate(self._rows) if button in line)
+                column = self._rows[row].index(button)
+                if key in (wx.WXK_LEFT, wx.WXK_RIGHT):
+                    column += 1 if key == wx.WXK_RIGHT else -1
+                else:
+                    row += 1 if key == wx.WXK_DOWN else -1
+                if 0 <= row < len(self._rows):
+                    line = self._rows[row]
+                    line[max(0, min(column, len(line) - 1))].SetFocus()
+                return
         event.Skip()
 
 class ModernTextField(RoundedPanel):
@@ -5118,152 +5420,52 @@ def _apply_rounded_window_shape(window, radius=10):
             region = wx.Region(0, 0, width, height)
         else:
             region = None
-            for y in range(height):
-                inset = _rounded_scanline_inset(
-                    width,
-                    height,
-                    radius_px,
-                    y,
-                )
-                row_width = max(1, width - inset * 2)
-                row = wx.Region(inset, y, row_width, 1)
+            for left, top, span, depth in _rounded_bands(width, height, radius_px):
+                band = wx.Region(left, top, max(1, span), depth)
                 if region is None:
-                    region = row
+                    region = band
                 else:
-                    region.Union(row)
+                    region.Union(band)
 
         result = window.SetShape(region)
         return result is not False
     except Exception:
         return False
 
-class _PortableAnchoredConsoleHint(wx.Frame):
+def _hint_position(anchor, size, *, at_pointer):
+    width, height = size
+    if at_pointer:
+        origin = wx.GetMousePosition()
+        gap = _dip(anchor, 16)
+        below = _dip(anchor, 20)
+        x = origin.x + gap
+        y = origin.y + below
+    else:
+        origin = anchor.ClientToScreen((0, 0))
+        box = anchor.GetClientSize()
+        gap = _dip(anchor, 10)
+        x = origin.x + box.width + gap
+        y = origin.y + max(0, (box.height - height) // 2)
 
-    def __init__(self, owner, text):
+    area = _work_area(anchor, origin)
+    if x + width > area.GetRight():
+        x = origin.x - width - gap
+    if at_pointer and y + height > area.GetBottom():
+        y = origin.y - height - below
+    return (max(area.x, min(x, area.GetRight() - width)),
+            max(area.y, min(y, area.GetBottom() - height)))
+
+class _PortableTooltipFrame(wx.Frame):
+
+    def __init__(self, owner, name, text=None):
         style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
         style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
         style |= getattr(wx, "FRAME_SHAPED", 0)
         super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableConsoleHint",
-        )
+        _mark_custom_ui_owned(self, f"{CUSTOM_UI_NAME_PREFIX}:{name}")
         self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
         try:
-            self.SetBackgroundColour(self._shape_edge_colour)
-            self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        except Exception:
-            pass
-
-        panel = RoundedPanel(
-            self,
-            background=AUTO_FARMLAND_THEME["surface"],
-            border=TOOLTIP_BORDER_COLOUR,
-            radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
-        )
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        panel.SetSizer(sizer)
-        label = _make_text(panel, text, point_size=8, muted=False)
-        label.Wrap(_dip(panel, 260))
-        sizer.Add(label, 0, wx.ALL | wx.EXPAND, _dip(panel, 10))
-
-        frame_sizer = wx.BoxSizer(wx.VERTICAL)
-        frame_sizer.Add(panel, 1, wx.EXPAND)
-        self.SetSizerAndFit(frame_sizer)
-        self.Bind(wx.EVT_SIZE, self._on_shape_size)
-        _apply_rounded_window_shape(self, self._shape_radius)
-
-    def _on_shape_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
-        except Exception:
-            _apply_rounded_window_shape(self, self._shape_radius)
-
-    def show_for(self, anchor):
-        try:
-            _apply_rounded_window_shape(self, self._shape_radius)
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            hint_size = self.GetSize()
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = (
-                anchor_origin.y
-                + max(0, (anchor_size.height - hint_size.height) // 2)
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = anchor_origin.x - hint_size.width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
-            if callable(show_without_activating):
-                show_without_activating()
-            else:
-                self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def dismiss(self):
-        try:
-            self.Hide()
-        except Exception:
-            pass
-
-class _PortableCursorControlHint(wx.Frame):
-
-    def __init__(self, owner):
-        style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
-        style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
-        style |= getattr(wx, "FRAME_SHAPED", 0)
-        super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableControlHint",
-        )
-        self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
-        try:
-            self.SetBackgroundColour(self._shape_edge_colour)
+            self.SetBackgroundColour(TOOLTIP_BORDER_COLOUR)
             self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         except Exception:
             pass
@@ -5273,27 +5475,24 @@ class _PortableCursorControlHint(wx.Frame):
             background=AUTO_FARMLAND_THEME["surface"],
             border=TOOLTIP_BORDER_COLOUR,
             radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
+            clear_background=TOOLTIP_BORDER_COLOUR,
         )
-        self._label = _make_text(
-            self._panel,
-            "",
-            point_size=8,
-            muted=False,
-        )
+        self._label = _make_text(self._panel, "" if text is None else text, point_size=8)
+        if text is not None:
+            self._label.Wrap(_dip(self._panel, CONSOLE_HINT_WIDTH))
         panel_sizer = wx.BoxSizer(wx.VERTICAL)
-        panel_sizer.Add(
-            self._label,
-            0,
-            wx.ALL | wx.EXPAND,
-            _dip(self._panel, 10),
-        )
+        panel_sizer.Add(self._label, 0, wx.ALL | wx.EXPAND, _dip(self._panel, 10))
         self._panel.SetSizer(panel_sizer)
 
         frame_sizer = wx.BoxSizer(wx.VERTICAL)
         frame_sizer.Add(self._panel, 1, wx.EXPAND)
-        self.SetSizer(frame_sizer)
+        if text is None:
+            self.SetSizer(frame_sizer)
+        else:
+            self.SetSizerAndFit(frame_sizer)
         self.Bind(wx.EVT_SIZE, self._on_shape_size)
+        if text is not None:
+            _apply_rounded_window_shape(self, self._shape_radius)
 
     def _on_shape_size(self, event):
         try:
@@ -5301,73 +5500,22 @@ class _PortableCursorControlHint(wx.Frame):
         except Exception:
             pass
         try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             _apply_rounded_window_shape(self, self._shape_radius)
 
-    def set_text(self, text):
-        try:
-            self._label.SetLabel(str(text))
-            self._label.Wrap(_dip(self._panel, 300))
-            self._panel.Layout()
-            self.GetSizer().Fit(self)
-            _apply_rounded_window_shape(self, self._shape_radius)
-        except Exception:
-            pass
-
-    def show_at_pointer(self, anchor):
+    def _show_hint(self, anchor, *, at_pointer):
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
-            pointer = wx.GetMousePosition()
-            hint_size = self.GetSize()
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = pointer.x - hint_size.width - offset_x
-            if y + hint_size.height > work_area.GetBottom():
-                y = pointer.y - hint_size.height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
+            self.Move(_hint_position(anchor, self.GetSize(), at_pointer=at_pointer))
+            show_without_activating = getattr(self, "ShowWithoutActivating", None)
             if callable(show_without_activating):
                 show_without_activating()
             else:
                 self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
+            if not at_pointer or not isinstance(self.GetParent(), wx.Dialog):
+                self.Raise()
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             pass
 
@@ -5376,6 +5524,32 @@ class _PortableCursorControlHint(wx.Frame):
             self.Hide()
         except Exception:
             pass
+
+class _PortableAnchoredConsoleHint(_PortableTooltipFrame):
+
+    def __init__(self, owner, text):
+        super().__init__(owner, "PortableConsoleHint", text)
+
+    def show_for(self, anchor):
+        self._show_hint(anchor, at_pointer=False)
+
+class _PortableCursorControlHint(_PortableTooltipFrame):
+
+    def __init__(self, owner):
+        super().__init__(owner, "PortableControlHint")
+
+    def set_text(self, text):
+        try:
+            self._label.SetLabel(str(text))
+            self._label.Wrap(_dip(self._panel, CONTROL_HINT_WIDTH))
+            self._panel.Layout()
+            self.GetSizer().Fit(self)
+            _apply_rounded_window_shape(self, self._shape_radius)
+        except Exception:
+            pass
+
+    def show_at_pointer(self, anchor):
+        self._show_hint(anchor, at_pointer=True)
 
 if os.name == "nt":
     class _WinPoint(ctypes.Structure):
@@ -5548,30 +5722,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_STYLE = -16
             GWL_EXSTYLE = -20
@@ -5588,61 +5739,16 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             WS_EX_LAYERED = 0x00080000
             WS_EX_NOACTIVATE = 0x08000000
 
-            style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_STYLE,
-                )
-            )
-            style &= ~(
-                WS_BORDER
-                | WS_DLGFRAME
-                | WS_THICKFRAME
-                | WS_CAPTION
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_STYLE,
-                ctypes.c_ssize_t(style),
-            )
+            hwnd = ctypes.c_void_p(handle)
+            style = int(get_window_long(hwnd, GWL_STYLE))
+            style &= ~(WS_BORDER | WS_DLGFRAME | WS_THICKFRAME | WS_CAPTION)
+            set_window_long(hwnd, GWL_STYLE, ctypes.c_ssize_t(style))
 
-            ex_style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_EXSTYLE,
-                )
-            )
+            ex_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             ex_style &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE)
-            ex_style |= (
-                WS_EX_LAYERED
-                | WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE
-                | WS_EX_TRANSPARENT
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_EXSTYLE,
-                ctypes.c_ssize_t(ex_style),
-            )
-
-            SWP_NOSIZE = 0x0001
-            SWP_NOMOVE = 0x0002
-            SWP_NOZORDER = 0x0004
-            SWP_NOACTIVATE = 0x0010
-            SWP_FRAMECHANGED = 0x0020
-            user32.SetWindowPos(
-                ctypes.c_void_p(handle),
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOSIZE
-                | SWP_NOMOVE
-                | SWP_NOZORDER
-                | SWP_NOACTIVATE
-                | SWP_FRAMECHANGED,
-            )
+            ex_style |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+            set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(ex_style))
+            _refresh_window_frame(user32, hwnd)
             return True
         except Exception:
             return False
@@ -5999,66 +6105,35 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             except Exception:
                 pass
 
-class _WindowsLayeredAnchoredConsoleHint(
-    _WindowsLayeredTooltipFrame
-):
+    def _show_layered_hint(self, anchor, *, at_pointer):
+        try:
+            position = _hint_position(anchor, self._rendered_size, at_pointer=at_pointer)
+            if self._update_layered_window(*position):
+                if self._fallback is not None:
+                    self._fallback.dismiss()
+                return True
+        except Exception:
+            pass
+        return False
+
+class _WindowsLayeredAnchoredConsoleHint(_WindowsLayeredTooltipFrame):
 
     def __init__(self, owner, text):
-        super().__init__(owner, max_text_width=260)
+        super().__init__(owner, max_text_width=CONSOLE_HINT_WIDTH)
         self._text = str(text)
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        try:
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            width, height = self._rendered_size
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = anchor_origin.y + max(
-                0,
-                (anchor_size.height - height) // 2,
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = anchor_origin.x - width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=False):
+            return
         if self._fallback is None:
-            self._fallback = _PortableAnchoredConsoleHint(
-                self._owner,
-                self._text,
-            )
+            self._fallback = _PortableAnchoredConsoleHint(self._owner, self._text)
         self._fallback.show_for(anchor)
 
-class _WindowsLayeredCursorControlHint(
-    _WindowsLayeredTooltipFrame
-):
+class _WindowsLayeredCursorControlHint(_WindowsLayeredTooltipFrame):
 
     def __init__(self, owner):
-        super().__init__(owner, max_text_width=300)
+        super().__init__(owner, max_text_width=CONTROL_HINT_WIDTH)
 
     def set_text(self, text):
         self._text = str(text)
@@ -6067,45 +6142,10 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        try:
-            pointer = wx.GetMousePosition()
-            width, height = self._rendered_size
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = pointer.x - width - offset_x
-            if y + height > work_area.GetBottom():
-                y = pointer.y - height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=True):
+            return
         if self._fallback is None:
-            self._fallback = _PortableCursorControlHint(
-                self._owner
-            )
+            self._fallback = _PortableCursorControlHint(self._owner)
             self._fallback.set_text(self._text)
         self._fallback.show_at_pointer(anchor)
 
@@ -6313,7 +6353,7 @@ class AutoFarmlandWindow(wx.Frame):
             host._update_launcher_status()
         event.Skip()
 
-class AutoFarmland(wx.Panel, DefaultOperationUI):
+class AutoFarmland(wx.Panel, _ControlHelp, DefaultOperationUI):
 
     SETTINGS_CONFIG_FILENAME = "Auto Farmland.config"
     SETTINGS_CONFIG_FORMAT_VERSION = 5
@@ -6321,7 +6361,6 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     MAX_SETTINGS_CONFIG_BYTES = 1024 * 1024
     CONSOLE_SEMANTIC_NAME = "AmuletPluginConsole:AutoFarmland"
     CONSOLE_TOOLTIP_DELAY_MS = 650
-    CONTROL_TOOLTIP_DELAY_MS = 550
 
     SETTINGS_VIEWPORT_HEIGHT = 280
     SETTINGS_GROW_PROPORTION = 4
@@ -6347,25 +6386,21 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._plugin_window = None
         self._window_has_been_shown = False
         self._destroying = False
+        self._last_normal_window_size = list(FLOATING_DEFAULT_SIZE)
         self._manage_dialog_size = MANAGE_DIALOG_DEFAULT_SIZE
         self._console_visible = True
         self._operation_running = False
         self._operation_button_restore_call = None
-        self._control_help_window = None
-        self._control_help_call = None
-        self._control_help_anchor_ref = None
-        self._control_help_text = ""
+        self._init_control_help()
         self._console_help_window = None
         self._console_help_call = None
         self._console_help_hovered = False
         self._console_help_text = (
-            "Shows the current operation report. Click or focus the console to "
-            "read, select, and copy text without the help bubble remaining open."
+            "Shows the latest farm report. Select text in the console to copy it."
         )
         self._crop_icon_cache = AmuletCropIconCache()
         self._slab_icon_cache = AmuletSlabIconCache()
 
-        wx.ToolTip.SetAutoPop(28000)
         self._build_launcher_ui()
         self._build_floating_ui()
         self._initialize_settings_persistence()
@@ -6398,6 +6433,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             primary=True,
             compact=True,
         )
+        self._set_control_tooltip(self.open_window_button, "Opens the Auto Farmland window or brings it to the front.")
         self.open_window_button.Bind(wx.EVT_BUTTON, self._show_plugin_window)
         outer.Add(
             self.open_window_button,
@@ -6524,6 +6560,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._sync_main_content_width()
         event.Skip()
 
+    def _add_checkbox(self, card, sizer, label, checked, hint, *, tighten=True):
+        control = ModernCheckBox(card, label, checked)
+        self._set_control_tooltip(control, hint)
+        if tighten:
+            _tighten_gap_before_checkbox(sizer)
+        sizer.Add(control, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, UI_CARD_PADDING)
+        return control, sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
+
     def _build_floating_ui(self):
         owner = wx.GetTopLevelParent(self) or self
         self._plugin_window = AutoFarmlandWindow(owner, self)
@@ -6623,25 +6667,12 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "Farmland Placement",
             "Choose whether Auto Farmland replaces grass or builds above safe surfaces.",
         )
-        self.replace_grass_cb = ModernCheckBox(
-            placement_card,
-            "Replace grass blocks with farmland",
-            True,
-        )
-        self._set_control_tooltip(
-            self.replace_grass_cb,
+        self.replace_grass_cb, _ = self._add_checkbox(
+            placement_card, placement_sizer, "Replace grass blocks with farmland", True,
             "Enabled: eligible exposed grass blocks become farmland at their "
             "current level. Disabled: the original support remains and farmland "
             "is placed one block above safe exposed surfaces.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.replace_grass_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(placement_sizer)
         placement_sizer.AddSpacer(UI_CHECKBOX_GROUP_TRANSITION_GAP)
         self.placement_explanation = _make_wrapped_text(
@@ -6664,49 +6695,18 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "Controls which retained surface blocks may support farmland in raised "
             "mode. Partial, fluid, interactive, and block-entity supports are always rejected.",
         )
-        self.replace_plants_cb = ModernCheckBox(
-            placement_card,
-            "Replace decorative plants above targets",
-            True,
-        )
-        self._set_control_tooltip(
-            self.replace_plants_cb,
+        self.replace_plants_cb, _ = self._add_checkbox(
+            placement_card, placement_sizer, "Replace decorative plants above targets", True,
             "Allows a narrow safe list of grass, ferns, flowers, and similar "
             "decoration to be removed. Existing crops and productive plants are protected.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.replace_plants_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.skip_isolated_raised_cb = ModernCheckBox(
-            placement_card,
-            "Skip isolated raised farmland",
-            True,
-        )
-        self._set_control_tooltip(
-            self.skip_isolated_raised_cb,
+        self.skip_isolated_raised_cb, _ = self._add_checkbox(
+            placement_card, placement_sizer, "Skip isolated raised farmland", True,
             "Prevents raised mode from scattering single farmland blocks across "
             "rough terrain. A selection containing only one valid column remains allowed.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.skip_isolated_raised_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(placement_sizer)
-        content.Add(
-            placement_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(content, placement_card)
 
         crop_card, crop_sizer = self._create_card(
             self.settings_content_panel,
@@ -6840,31 +6840,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "Automatic chooses the longer horizontal axis separately for each "
             "selection box. Stem rows use the same direction setting.",
         )
-        self.show_crop_icons_cb = ModernCheckBox(
-            crop_card,
-            "Show live crop previews",
-            True,
-        )
-        self._set_control_tooltip(
-            self.show_crop_icons_cb,
+        self.show_crop_icons_cb, _ = self._add_checkbox(
+            crop_card, crop_sizer, "Show live crop previews", True,
             "Uses crop textures from Amulet's local vanilla resource cache. "
             "The selectors remain available as labeled text tiles when artwork is missing.",
         )
-        _tighten_gap_before_checkbox(crop_sizer)
-        crop_sizer.Add(
-            self.show_crop_icons_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        crop_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(crop_sizer)
-        content.Add(
-            crop_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(content, crop_card)
 
         growth_card, growth_sizer = self._create_card(
             self.settings_content_panel,
@@ -7049,55 +7031,26 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        content.Add(
-            growth_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(content, growth_card)
 
         water_card, water_sizer = self._create_card(
             self.settings_content_panel,
             "Irrigation",
             "Reuse existing water and add efficient sources only where safely needed.",
         )
-        self.add_water_cb = ModernCheckBox(
-            water_card,
-            "Add water sources where safely needed",
-            True,
-        )
-        self._set_control_tooltip(
-            self.add_water_cb,
+        self.add_water_cb, self._dirt_floor_spacing = self._add_checkbox(
+            water_card, water_sizer, "Add water sources where safely needed", True,
             "Detects existing hydration first, then places safe source blocks "
             "that cover the most remaining farmland. Water is never forced into "
             "an invalid or poorly surrounded position.",
         )
-        _tighten_gap_before_checkbox(water_sizer)
-        water_sizer.Add(
-            self.add_water_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        self._dirt_floor_spacing = water_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.add_dirt_floor_cb = ModernCheckBox(
-            water_card,
-            "Add dirt floors beneath new water sources",
-            False,
-        )
-        self._set_control_tooltip(
-            self.add_dirt_floor_cb,
+        self.add_dirt_floor_cb, _ = self._add_checkbox(
+            water_card, water_sizer, "Add dirt floors beneath new water sources", False,
             "Fills air or replaces dry lower slabs and stairs with dirt directly beneath "
             "new water sources, only inside the selection. Suitable floors are kept. "
             "Waterlogged blocks, blocks with stored data and other unsuitable blocks are protected.",
+            tighten=False,
         )
-        water_sizer.Add(
-            self.add_dirt_floor_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        water_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(water_sizer)
         self._water_options_transition_spacing = water_sizer.AddSpacer(
             UI_CHECKBOX_GROUP_TRANSITION_GAP
@@ -7133,38 +7086,20 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
         oak_index = self.slab_type_choice.FindString("Oak Slab")
         self.slab_type_choice.SetSelection(oak_index if oak_index != wx.NOT_FOUND else 0)
-        self.show_slab_icons_cb = ModernCheckBox(
-            water_card,
-            "Show slab icons",
-            True,
-        )
-        self._set_control_tooltip(
-            self.show_slab_icons_cb,
+        self.show_slab_icons_cb, _ = self._add_checkbox(
+            water_card, water_sizer, "Show slab icons", True,
             "Uses slab item textures from Amulet's local vanilla resource cache. "
             "Disable this option to use a compact text-only slab list.",
         )
-        _tighten_gap_before_checkbox(water_sizer)
-        water_sizer.Add(
-            self.show_slab_icons_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        water_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         self._slab_icon_group_bottom_spacing = (
             _add_checkbox_group_bottom_spacing(water_sizer)
         )
-        content.Add(
-            water_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(content, water_card)
 
         files_card, files_sizer = self._create_card(
             self.settings_content_panel,
             "Plugin Files",
-            "Manage local settings without affecting worlds or unrelated files.",
+            "Manage saved settings and backups without changing your worlds.",
         )
         self.manage_plugin_files_button = ModernButton(
             files_card,
@@ -7172,8 +7107,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
         self._set_control_tooltip(
             self.manage_plugin_files_button,
-            "Open folders, reset, repair, import, export, or delete the files "
-            "owned by Auto Farmland.",
+            "Opens tools to save, back up, import, repair, reset or delete settings. "
+            "You can also open the settings or plugin folder.",
         )
         files_sizer.Add(
             self.manage_plugin_files_button,
@@ -7181,12 +7116,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        content.Add(
-            files_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(content, files_card)
         content.AddSpacer(_dip(self.scroll, 2))
 
         settings_row.Add(self.scroll, 1, wx.EXPAND)
@@ -7228,7 +7158,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self.status = _make_text(status_card, "Ready", point_size=9)
         self._set_control_tooltip(
             self.status,
-            "Shows the current operation state and the most recent result.",
+            "Shows the current status and the most recent result.",
         )
         status_sizer.Add(
             status_caption,
@@ -7264,6 +7194,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
         self.save_report_button = ModernButton(footer, "Save Report")
+        self._set_control_tooltip(self.save_report_button, "Saves the latest report as a text file.")
         self.save_report_button.ProtectFromExternalDisable(True)
         self.save_report_button.SetAvailable(False)
         action_row.Add(
@@ -7278,6 +7209,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             "Hide Console",
             compact=True,
         )
+        self._set_control_tooltip(self.console_toggle_button, "Shows or hides the report without clearing it.")
         self.console_toggle_button.Bind(wx.EVT_BUTTON, self._toggle_console)
         action_row.Add(self.console_toggle_button, 1, wx.EXPAND)
         footer_sizer.Add(
@@ -7309,29 +7241,30 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND,
             _dip(self.console_card, 12),
         )
-        self.text = wx.TextCtrl(
-            self.console_card,
-            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE,
-            size=(-1, self.CONSOLE_MIN_TEXT_HEIGHT),
-        )
-        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
-        self.text.SetForegroundColour(AUTO_FARMLAND_THEME["console_text"])
-        self.text.SetBackgroundColour(AUTO_FARMLAND_THEME["console_bg"])
-        try:
-            wx.CallAfter(_try_apply_dark_native_theme, self.text)
-        except Exception:
-            pass
-        try:
-            font = wx.Font(
-                9,
-                wx.FONTFAMILY_TELETYPE,
-                wx.FONTSTYLE_NORMAL,
-                wx.FONTWEIGHT_NORMAL,
+        font = wx.Font(9, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+        if stc is not None:
+            console = _ReportView(self.console_card, font)
+            self.text = console.text
+            self._write_console = console.write
+        else:
+
+            console = self.text = wx.TextCtrl(
+                self.console_card, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE
             )
             self.text.SetFont(font)
-        except Exception:
-            pass
-        self.text.SetMinSize(
+            self.text.SetForegroundColour(AUTO_FARMLAND_THEME["console_text"])
+            self.text.SetBackgroundColour(AUTO_FARMLAND_THEME["console_bg"])
+            wx.CallAfter(_try_apply_dark_native_theme, self.text)
+
+            def write_line(line):
+                if line:
+                    console.AppendText(line)
+                else:
+                    console.SetValue("")
+
+            self._write_console = write_line
+        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
+        console.SetMinSize(
             (
                 _dip(self.console_card, 340),
                 _dip(self.console_card, self.CONSOLE_MIN_TEXT_HEIGHT),
@@ -7341,7 +7274,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             (-1, _dip(root, self.CONSOLE_MIN_CARD_HEIGHT))
         )
         console_sizer.Add(
-            self.text,
+            console,
             1,
             wx.ALL | wx.EXPAND,
             _dip(self.console_card, 12),
@@ -7460,10 +7393,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             owner = wx.GetTopLevelParent(self)
             owner_rect = owner.GetScreenRect()
             size = window.GetSize()
-            display_index = wx.Display.GetFromWindow(owner)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work = wx.Display(display_index).GetClientArea()
+            work = _work_area(owner)
             x = owner_rect.x - int(round(size.width / 2.0))
             y = owner_rect.y + int(round((owner_rect.height - size.height) / 2.0))
             x = min(max(x, work.x), max(work.x, work.right - size.width))
@@ -7500,32 +7430,35 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         except Exception:
             pass
         self._sync_settings_viewport()
-        if not self._settings_ready:
-            return
+        if self._settings_ready and not self._settings_config_applying:
+            if self._remember_normal_window_size():
+                self._schedule_settings_save()
+
+    def _remember_normal_window_size(self):
         try:
-            if self._plugin_window.IsMaximized() or self._plugin_window.IsIconized():
-                return
+            window = self._plugin_window
+            if window.IsIconized() or window.IsMaximized():
+                return False
+            size = window.GetSize()
+            self._last_normal_window_size = [int(size.width), int(size.height)]
+            return True
         except Exception:
-            pass
-        self._schedule_settings_save()
+            return False
 
     def _current_window_size_config(self):
-        try:
-            if self._plugin_window.IsMaximized() or self._plugin_window.IsIconized():
-                return list(FLOATING_DEFAULT_SIZE)
-            size = self._plugin_window.GetSize()
-            return [int(size.width), int(size.height)]
-        except Exception:
-            return list(FLOATING_DEFAULT_SIZE)
+        self._remember_normal_window_size()
+        return list(self._last_normal_window_size)
 
     def _current_manage_dialog_size_config(self):
         return [int(self._manage_dialog_size[0]), int(self._manage_dialog_size[1])]
 
-    def _remember_manage_dialog_size(self, dialog):
+    def _remember_manage_dialog_size(self, dialog, save_size=True):
         try:
+            if dialog.IsIconized() or dialog.IsMaximized():
+                return
             size = dialog.GetSize()
             self._manage_dialog_size = (int(size.width), int(size.height))
-            if self._settings_ready:
+            if save_size and self._settings_ready:
                 self._schedule_settings_save()
         except Exception:
             pass
@@ -7561,15 +7494,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             width = max(minimum_width, int(size[0]))
             height = max(minimum_height, int(size[1]))
             try:
-                display_index = wx.Display.GetFromWindow(self._plugin_window)
-                if display_index == wx.NOT_FOUND:
-                    display_index = 0
-                work = wx.Display(display_index).GetClientArea()
+                work = _work_area(self._plugin_window)
                 width = min(width, max(minimum_width, work.width))
                 height = min(height, max(minimum_height, work.height))
             except Exception:
                 pass
             self._plugin_window.SetSize((width, height))
+            self._last_normal_window_size = [width, height]
 
         manage_size = ui.get("manage_window_size")
         if (
@@ -7640,13 +7571,15 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             pass
 
     def _sync_settings_viewport(self):
+        scroll = getattr(self, "scroll", None)
+        if scroll is None:
+            return
         try:
-            self.scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self.settings_scrollbar._bind_wheel_tree(self.scroll)
-            self.settings_scrollbar.sync()
+            bar = getattr(self, "settings_scrollbar", None)
+            if bar is None:
+                scroll._modern_sync_layout()
+            else:
+                bar.sync()
         except Exception:
             pass
 
@@ -7655,215 +7588,6 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         try:
             self._plugin_window.Layout()
             self._plugin_window.Refresh(False)
-        except Exception:
-            pass
-
-    def _tooltip_targets(self, control):
-        targets = [control]
-        try:
-            targets.extend(control.GetChildren())
-        except Exception:
-            pass
-        return targets
-
-    def _set_control_tooltip(self, control, text):
-        if control is None or not text:
-            return
-        anchor_ref = weakref.ref(control)
-        for target in self._tooltip_targets(control):
-            try:
-                target.Bind(
-                    wx.EVT_ENTER_WINDOW,
-                    lambda event, ref=anchor_ref, help_text=str(text): self._on_control_help_enter(
-                        event, ref, help_text
-                    ),
-                )
-                target.Bind(
-                    wx.EVT_LEAVE_WINDOW,
-                    lambda event, ref=anchor_ref: self._on_control_help_leave(event, ref),
-                )
-                target.Bind(wx.EVT_LEFT_DOWN, self._hide_control_help_event)
-                target.Bind(wx.EVT_SET_FOCUS, self._hide_control_help_event)
-            except Exception:
-                pass
-
-    def _hide_control_help_event(self, event):
-        self._hide_control_help()
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-    def _cancel_control_help(self):
-        pending = self._control_help_call
-        self._control_help_call = None
-        if pending is not None:
-            try:
-                pending.Stop()
-            except Exception:
-                pass
-
-    def _hide_control_help(self, clear_anchor=True):
-        self._cancel_control_help()
-        window = self._control_help_window
-        if window is not None:
-            try:
-                window.dismiss()
-            except Exception:
-                pass
-        if clear_anchor:
-            self._control_help_anchor_ref = None
-            self._control_help_text = ""
-
-    def _on_control_help_enter(self, event, anchor_ref, text):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = anchor_ref()
-        except Exception:
-            anchor = None
-        if anchor is None:
-            return
-
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-
-        same_tip = (
-            current_anchor is anchor
-            and self._control_help_text == str(text)
-        )
-        if same_tip:
-            try:
-                if self._control_help_call is not None or (
-                    self._control_help_window is not None
-                    and self._control_help_window.IsShown()
-                ):
-                    return
-            except Exception:
-                pass
-
-        self._hide_control_help()
-        self._control_help_anchor_ref = anchor_ref
-        self._control_help_text = str(text)
-        try:
-            self._control_help_call = wx.CallLater(
-                self.CONTROL_TOOLTIP_DELAY_MS,
-                self._show_control_help,
-            )
-        except Exception:
-            self._control_help_call = None
-
-    def _on_control_help_leave(self, event, anchor_ref):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        try:
-            wx.CallAfter(
-                self._hide_control_help_if_pointer_left,
-                anchor_ref,
-            )
-        except Exception:
-            self._hide_control_help_if_pointer_left(anchor_ref)
-
-    def _hide_control_help_if_pointer_left(self, anchor_ref):
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-        try:
-            leaving_anchor = anchor_ref()
-        except Exception:
-            leaving_anchor = None
-
-        if current_anchor is not leaving_anchor:
-            return
-
-        try:
-            if (
-                leaving_anchor is not None
-                and leaving_anchor.IsShownOnScreen()
-                and leaving_anchor.GetScreenRect().Contains(
-                    wx.GetMousePosition()
-                )
-            ):
-                return
-        except Exception:
-            pass
-
-        self._hide_control_help()
-
-    def _show_control_help(self):
-        self._control_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            anchor = None
-        if anchor is None or not self._control_help_text:
-            return
-
-        try:
-            if not anchor.IsShownOnScreen():
-                return
-            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
-                return
-            if wx.GetMouseState().LeftIsDown():
-
-                self._control_help_call = wx.CallLater(
-                    120,
-                    self._show_control_help,
-                )
-                return
-        except Exception:
-            return
-
-        if self._control_help_window is None:
-            try:
-                owner = getattr(self, "_plugin_window", None)
-                if owner is None:
-                    owner = self.GetTopLevelParent()
-                self._control_help_window = CursorControlHint(owner)
-            except Exception:
-                self._control_help_window = None
-                return
-
-        try:
-            self._control_help_window.set_text(self._control_help_text)
-            self._control_help_window.show_at_pointer(anchor)
         except Exception:
             pass
 
@@ -7889,11 +7613,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             event.Skip()
         except Exception:
             pass
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
+        if self._help_blocked():
             self._console_help_hovered = False
             self._hide_console_help()
             return
@@ -7930,13 +7650,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     def _show_console_help(self):
         self._console_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-            or not self._console_help_hovered
-            or not self._console_visible
-        ):
+        if self._help_blocked() or not self._console_help_hovered or not self._console_visible:
             self._hide_console_help()
             return
         try:
@@ -8229,9 +7943,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         loaded = self._load_settings_config_data(path)
         if loaded is None:
             self._log(
-                "Settings warning: Auto Farmland.config could not be loaded; "
-                "current defaults are active. Reason: "
-                f"{self._settings_config_load_error or 'Unknown error'}"
+                "Settings warning: Auto Farmland.config could not be read. "
+                "Using defaults. Check file access and use Manage Plugin Files... to repair invalid settings."
             )
             self._settings_ready = True
             return
@@ -8258,25 +7971,22 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._write_settings_config,
         )
 
-    def _show_plugin_file_action_dialog(
-        self,
-        actions: Sequence[Tuple[str, str]],
-    ) -> Optional[int]:
+    def _show_plugin_file_action_dialog(self, save_size):
         parent = self._plugin_window or wx.GetTopLevelParent(self) or self
         dialog = DarkActionPickerDialog(
             parent,
-            actions,
+            _file_actions(),
             initial_size=self._current_manage_dialog_size_config(),
-            on_size_changed=self._remember_manage_dialog_size,
+            on_size_changed=self._remember_manage_dialog_size if save_size else None,
         )
         try:
             if dialog.ShowModal() != wx.ID_OK:
                 return None
-            selection = dialog.GetSelection()
-            return selection if selection != wx.NOT_FOUND else None
+            return dialog.GetSelection()
         finally:
-            self._remember_manage_dialog_size(dialog)
+            self._remember_manage_dialog_size(dialog, save_size)
             dialog.Destroy()
+
     def _settings_config_path(self) -> Path:
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         root = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
@@ -8380,7 +8090,11 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             if os.path.exists(temp_name):
                 os.unlink(temp_name)
 
-    def _write_settings_config(self, create_if_missing: bool = True) -> bool:
+    @staticmethod
+    def _format_settings_config(data):
+        return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
+    def _write_settings_config(self, create_if_missing: bool = True, reset: bool = False) -> bool:
         if self._settings_config_applying:
             return False
 
@@ -8388,22 +8102,27 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         if not create_if_missing and not path.exists():
             return True
 
-        data = self._merge_settings_config_data()
-        payload = json.dumps(
-            data,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        existing = None
+        if not reset and path.is_file():
+            existing = self._load_settings_config_data(path)
+            if existing is None:
+                self._settings_config_write_error = (
+                    "The settings file could not be read. Try Repair settings file first."
+                )
+                return False
+
+        data = self._merge_settings_config_data(existing)
+        payload = self._format_settings_config(data)
 
         self._settings_config_write_error = ""
         try:
             self._write_text_atomically(path, payload)
             self._settings_config_unknown_data = dict(data)
+            self._settings_config_load_error = ""
             return True
         except Exception as exc:
             self._settings_config_write_error = str(exc)
-            self._log(f"Settings warning: could not save Auto Farmland.config: {exc}")
+            self._log(f"Settings warning: could not save Auto Farmland.config: {_diagnostic_error(exc)}")
             return False
 
     def _stop_pending_settings_save(self) -> None:
@@ -8423,7 +8142,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._stop_pending_settings_save()
         self._apply_settings_data(defaults)
         self._settings_config_unknown_data = {}
-        return self._write_settings_config(create_if_missing=True)
+        return self._write_settings_config(create_if_missing=True, reset=True)
 
     @staticmethod
     def _repair_json_missing_line_commas(content: str) -> str:
@@ -8453,6 +8172,34 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
         return "\n".join(repaired)
 
+    @staticmethod
+    def _remove_trailing_settings_commas(content):
+        parts = []
+        start = 0
+        quote = None
+        escaped = False
+        for index, char in enumerate(content):
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+            elif char in ('"', "'"):
+                quote = char
+            elif char == ",":
+                following = index + 1
+                while following < len(content) and content[following].isspace():
+                    following += 1
+                if following < len(content) and content[following] in "]}":
+                    parts.append(content[start:index])
+                    start = index + 1
+        if not parts:
+            return content
+        parts.append(content[start:])
+        return "".join(parts)
+
     def _attempt_parse_repaired_settings_config(
         self,
         content: str,
@@ -8475,22 +8222,22 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         if data is not None:
             return data, repairs
 
-        without_trailing_commas = re.sub(r",(\s*[}\]])", r"\1", normalized)
-        data = try_json(without_trailing_commas, "removed trailing commas")
+        without_trailing_commas = self._remove_trailing_settings_commas(normalized)
+        data = try_json(without_trailing_commas, "Removed trailing commas")
         if data is not None:
             return data, repairs
 
         with_line_commas = self._repair_json_missing_line_commas(
             without_trailing_commas
         )
-        data = try_json(with_line_commas, "restored missing entry commas")
+        data = try_json(with_line_commas, "Restored missing commas between entries")
         if data is not None:
             return data, repairs
 
         try:
             literal_data = ast.literal_eval(with_line_commas)
             if isinstance(literal_data, dict):
-                repairs.append("normalized Python-style JSON values")
+                repairs.append("Converted Python-style values to JSON")
                 return dict(literal_data), repairs
         except Exception:
             pass
@@ -8509,7 +8256,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     def _repair_existing_settings_config(self) -> None:
         path = self._settings_config_path()
         if not path.is_file():
-            wx.MessageBox(
+            _show_dark_message(
                 "No active Auto Farmland settings file was found.",
                 "Auto Farmland",
                 wx.OK | wx.ICON_INFORMATION,
@@ -8522,7 +8269,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 raise ValueError("The settings file exceeds the 1 MiB safety limit.")
             content = path.read_text(encoding="utf-8-sig", errors="strict")
         except Exception as exc:
-            wx.MessageBox(
+            _show_dark_message(
                 f"The settings file could not be read.\n\nReason: {exc}",
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
@@ -8532,10 +8279,9 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
         repaired_data, repairs = self._attempt_parse_repaired_settings_config(content)
         if repaired_data is None:
-            wx.MessageBox(
+            _show_dark_message(
                 "The settings file could not be repaired safely.\n\n"
-                "No changes were made. Correct the JSON manually or import a "
-                "known-good settings file.",
+                "No changes were made. Check the file for typing errors or import a saved backup.",
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
                 self,
@@ -8543,11 +8289,11 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             return
 
         confirmation_lines = [
-            "Repair and normalize the active Auto Farmland settings file?",
+            "Repair the Auto Farmland settings file?",
             "",
-            "Recognized settings will be validated before they are applied.",
-            "Unknown entries will be preserved.",
-            "Missing current settings will be added with their defaults.",
+            "The plugin checks the settings it recognizes before applying them.",
+            "Other entries stay in the file.",
+            "Missing settings return to their defaults.",
             "The original file changes only after the repaired file is complete.",
         ]
         if repairs:
@@ -8558,36 +8304,26 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             confirmation_lines.extend(
                 [
                     "",
-                    "The JSON is readable. It will be normalized and merged "
-                    "with the current setting structure.",
+                    "The file is readable. The plugin can check the values and fill in missing settings.",
                 ]
             )
 
-        confirmation = wx.MessageDialog(
-            self,
+        if _show_dark_message(
             "\n".join(confirmation_lines),
-            "Repair settings config?",
+            "Repair settings file?",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
-        )
-        try:
-            if confirmation.ShowModal() != wx.ID_YES:
-                return
-        finally:
-            confirmation.Destroy()
+            self,
+        ) != wx.ID_YES:
+            return
 
         merged = self._merge_recovered_settings_config_data(repaired_data)
-        normalized_content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        normalized_content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
             self._write_text_atomically(path, normalized_content)
         except Exception as exc:
-            wx.MessageBox(
+            _show_dark_message(
                 "The repaired settings file could not be written.\n\n"
                 f"Reason: {exc}",
                 "Auto Farmland",
@@ -8601,32 +8337,38 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._settings_config_write_error = ""
         self._apply_settings_data(merged)
 
-        wx.MessageBox(
+        _show_dark_message(
             "The settings file was repaired and reloaded successfully.",
             "Auto Farmland",
             wx.OK | wx.ICON_INFORMATION,
             self,
         )
 
-    def _import_settings_config(self) -> None:
+    def _choose_config_path(self, *, export: bool):
+        action = "Export" if export else "Import"
+        style = wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT if export else wx.FD_OPEN | wx.FD_FILE_MUST_EXIST
         dialog = wx.FileDialog(
-            self,
-            "Import Auto Farmland settings",
-            wildcard=(
-                "Auto Farmland config (*.config)|*.config|All files (*.*)|*.*"
-            ),
-            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+            self._plugin_window or self,
+            f"{action} Auto Farmland settings",
+            defaultFile=self.SETTINGS_CONFIG_FILENAME if export else "",
+            wildcard="Auto Farmland config (*.config)|*.config|All files (*.*)|*.*",
+            style=style,
         )
         try:
             if dialog.ShowModal() != wx.ID_OK:
-                return
-            source_path = Path(dialog.GetPath())
+                return None
+            return Path(dialog.GetPath())
         finally:
             dialog.Destroy()
 
+    def _import_settings_config(self) -> None:
+        source_path = self._choose_config_path(export=False)
+        if source_path is None:
+            return
+
         data = self._load_settings_config_data(source_path)
         if data is None:
-            wx.MessageBox(
+            _show_dark_message(
                 "The selected settings file could not be imported.\n\n"
                 f"Reason: {self._settings_config_load_error or 'Invalid file'}",
                 "Auto Farmland",
@@ -8636,20 +8378,15 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             return
 
         merged = self._merge_recovered_settings_config_data(data)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
             self._write_text_atomically(self._settings_config_path(), content)
         except Exception as exc:
-            wx.MessageBox(
+            _show_dark_message(
                 "The selected settings were valid, but the active settings file "
-                "could not be written.\n\n"
+                "could not be written. The visible settings were not changed.\n\n"
                 f"Reason: {exc}",
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
@@ -8662,7 +8399,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._settings_config_write_error = ""
         self._apply_settings_data(merged)
 
-        wx.MessageBox(
+        _show_dark_message(
             "Settings imported successfully.",
             "Auto Farmland",
             wx.OK | wx.ICON_INFORMATION,
@@ -8676,44 +8413,27 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         if active_path.is_file():
             existing = self._load_settings_config_data(active_path)
             if existing is None:
-                wx.MessageBox(
-                    "The active settings file is malformed or unreadable.\n\n"
-                    "Repair it before exporting so unknown saved entries are not "
-                    "silently lost.",
+                _show_dark_message(
+                    "The active settings file could not be read. Exporting now could leave "
+                    "saved settings out of your backup.\n\n"
+                    "Check that the file is accessible or try Repair settings file before exporting again.",
                     "Auto Farmland",
                     wx.OK | wx.ICON_WARNING,
                     self,
                 )
                 return
 
-        dialog = wx.FileDialog(
-            self,
-            "Export Auto Farmland settings",
-            defaultFile=self.SETTINGS_CONFIG_FILENAME,
-            wildcard=(
-                "Auto Farmland config (*.config)|*.config|All files (*.*)|*.*"
-            ),
-            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
-        )
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            destination = Path(dialog.GetPath())
-        finally:
-            dialog.Destroy()
+        destination = self._choose_config_path(export=True)
+        if destination is None:
+            return
 
         merged = self._merge_settings_config_data(existing)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         try:
             self._write_text_atomically(destination, content)
         except Exception as exc:
-            wx.MessageBox(
+            _show_dark_message(
                 f"Could not export the settings file.\n\nReason: {exc}",
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
@@ -8721,7 +8441,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             )
             return
 
-        wx.MessageBox(
+        _show_dark_message(
             "Settings exported successfully.",
             "Auto Farmland",
             wx.OK | wx.ICON_INFORMATION,
@@ -8729,53 +8449,40 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         )
 
     def _manage_plugin_files(self, _event) -> None:
-        actions = [
-            (
-                "Open plugin folder",
-                "Open the folder containing the loaded Auto Farmland Python plugin.",
-            ),
-            (
-                "Open settings folder",
-                "Open the local Amulet edit-plugins settings folder containing "
-                "Auto Farmland.config and other plugin config files.",
-            ),
-            (
-                "Reset saved settings to defaults",
-                "Restore every Auto Farmland option to the current plugin defaults "
-                "and rewrite the active settings file.",
-            ),
-            (
-                "Attempt to repair existing settings config",
-                "Try a conservative manual repair when simple JSON damage prevents "
-                "Auto Farmland.config from loading. Unknown recovered values are "
-                "preserved where possible.",
-            ),
-            (
-                "Import settings...",
-                "Copy a selected Auto Farmland settings backup into the stable "
-                "active config location and load its recognized values.",
-            ),
-            (
-                "Export settings...",
-                "Save a backup copy of the current Auto Farmland settings without "
-                "moving or changing the active config path.",
-            ),
-            (
-                "Delete settings config",
-                "Delete only Auto Farmland.config and restore the visible controls "
-                "to plugin defaults. Worlds and the plugin file are not changed.",
-            ),
-        ]
+        save_size = True
+        while True:
+            action = self._show_plugin_file_action_dialog(save_size)
+            if action is None:
+                return
+            self._run_file_action(action)
+            try:
+                save_size = self._settings_config_path().is_file()
+            except OSError:
+                save_size = False
 
-        action = self._show_plugin_file_action_dialog(actions)
-        if action is None:
+    def _run_file_action(self, action):
+        if action == "save":
+            self._stop_pending_settings_save()
+            saved = self._write_settings_config(create_if_missing=True)
+            message = "Current settings were saved successfully."
+            if not saved:
+                message = "The settings file could not be saved.\n\n" + (
+                    self._settings_config_write_error or "Please try again."
+                )
+            _show_dark_message(
+                message,
+                "Auto Farmland",
+                wx.OK | (wx.ICON_INFORMATION if saved else wx.ICON_WARNING),
+                self,
+            )
             return
 
-        if action == 0:
+        if action == "plugin":
             try:
-                wx.LaunchDefaultApplication(str(self._plugin_directory()))
+                if not wx.LaunchDefaultApplication(str(self._plugin_directory())):
+                    raise OSError("No application opened the folder.")
             except Exception as exc:
-                wx.MessageBox(
+                _show_dark_message(
                     f"Could not open the plugin folder.\n\nReason: {exc}",
                     "Auto Farmland",
                     wx.OK | wx.ICON_WARNING,
@@ -8783,13 +8490,14 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 )
             return
 
-        if action == 1:
+        if action == "settings":
             try:
                 directory = self._settings_config_path().parent
                 directory.mkdir(parents=True, exist_ok=True)
-                wx.LaunchDefaultApplication(str(directory))
+                if not wx.LaunchDefaultApplication(str(directory)):
+                    raise OSError("No application opened the folder.")
             except Exception as exc:
-                wx.MessageBox(
+                _show_dark_message(
                     f"Could not open the settings folder.\n\nReason: {exc}",
                     "Auto Farmland",
                     wx.OK | wx.ICON_WARNING,
@@ -8797,30 +8505,25 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 )
             return
 
-        if action == 2:
-            confirmation = wx.MessageDialog(
-                self,
-                "Reset all Auto Farmland settings to their current defaults?\n\n"
-                "The active settings file will be rewritten.",
+        if action == "reset":
+            if _show_dark_message(
+                "Reset all Auto Farmland settings to their defaults?\n\n"
+                "This replaces the settings in your saved file.",
                 "Reset saved settings?",
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
-            )
-            try:
-                confirmed = confirmation.ShowModal() == wx.ID_YES
-            finally:
-                confirmation.Destroy()
-            if not confirmed:
+                self,
+            ) != wx.ID_YES:
                 return
 
             if self._reset_settings_to_defaults():
-                wx.MessageBox(
+                _show_dark_message(
                     "Auto Farmland settings were reset successfully.",
                     "Auto Farmland",
                     wx.OK | wx.ICON_INFORMATION,
                     self,
                 )
             else:
-                wx.MessageBox(
+                _show_dark_message(
                     "The settings could not be reset.\n\n"
                     f"Reason: {self._settings_config_write_error or 'Unknown error'}",
                     "Auto Farmland",
@@ -8829,31 +8532,28 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 )
             return
 
-        if action == 3:
+        if action == "repair":
             self._repair_existing_settings_config()
             return
 
-        if action == 4:
+        if action == "import":
             self._import_settings_config()
             return
 
-        if action == 5:
+        if action == "export":
             self._export_settings_config()
             return
 
-        confirmation = wx.MessageDialog(
-            self,
+        if action != "delete":
+            return
+
+        if _show_dark_message(
             "Delete Auto Farmland.config?\n\n"
-            "The visible settings will return to defaults. Worlds and the plugin "
-            "file will not be changed.",
+            "The plugin will use its default settings. Your worlds and the plugin stay in place.",
             "Delete Auto Farmland settings?",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
-        )
-        try:
-            confirmed = confirmation.ShowModal() == wx.ID_YES
-        finally:
-            confirmation.Destroy()
-        if not confirmed:
+            self,
+        ) != wx.ID_YES:
             return
 
         self._stop_pending_settings_save()
@@ -8862,7 +8562,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             if path.is_file():
                 path.unlink()
         except Exception as exc:
-            wx.MessageBox(
+            _show_dark_message(
                 f"The settings file could not be deleted.\n\nReason: {exc}",
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
@@ -8877,9 +8577,8 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self._settings_config_load_error = ""
         self._settings_config_write_error = ""
 
-        wx.MessageBox(
-            "Auto Farmland.config was deleted and visible settings were restored "
-            "to defaults.",
+        _show_dark_message(
+            "Auto Farmland.config was deleted. The plugin is using its default settings.",
             "Auto Farmland",
             wx.OK | wx.ICON_INFORMATION,
             self,
@@ -9206,21 +8905,24 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
     def _clear_log(self) -> None:
         self._report_lines = []
         self._last_report_text = ""
-        self.save_report_button.Enable(False)
+        self.save_report_button.SetAvailable(False)
         try:
-            self.text.SetValue("")
+            self._write_console("")
         except Exception:
             pass
 
     def _append_log_text(self, message: str) -> None:
         try:
-            self.text.AppendText(str(message) + "\n")
+            self._write_console(str(message) + "\n")
         except Exception:
             pass
 
     def _log(self, message: object = "") -> None:
         text = str(message)
-        print(text)
+        try:
+            print("[Auto Farmland] " + text.replace("\n", "\n[Auto Farmland] "))
+        except (OSError, ValueError):
+            pass
         self._report_lines.append(text)
         try:
             wx.CallAfter(self._append_log_text, text)
@@ -9243,12 +8945,20 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
 
     def _finalize_report(self) -> None:
         self._last_report_text = "\n".join(self._report_lines).strip()
-        self.save_report_button.Enable(bool(self._last_report_text))
+
+        def update_button():
+            if self.save_report_button:
+                self.save_report_button.SetAvailable(bool(self._last_report_text))
+
+        if wx.IsMainThread():
+            update_button()
+        else:
+            wx.CallAfter(update_button)
 
     def _save_last_report(self, _event) -> None:
         if not self._last_report_text:
-            wx.MessageBox(
-                "No Auto Farmland report is available yet.",
+            _show_dark_message(
+                "No report is available yet. Run Auto Farmland first.",
                 "No Report",
                 wx.OK | wx.ICON_INFORMATION,
                 self,
@@ -9260,27 +8970,32 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             + datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
             + ".txt"
         )
-        dialog = wx.FileDialog(
-            self,
-            message="Save Auto Farmland report",
-            defaultFile=default_name,
-            wildcard="Text files (*.txt)|*.txt|All files (*.*)|*.*",
-            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
-        )
         try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            path = Path(dialog.GetPath())
+            with wx.FileDialog(
+                self._plugin_window or self,
+                message="Save Auto Farmland report",
+                defaultFile=default_name,
+                wildcard="Text files (*.txt)|*.txt|All files (*.*)|*.*",
+                style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
+            ) as dialog:
+                if dialog.ShowModal() != wx.ID_OK:
+                    return
+                path = Path(dialog.GetPath())
             path.write_text(self._last_report_text + "\n", encoding="utf-8", newline="\n")
         except Exception as exc:
-            wx.MessageBox(
-                f"The report could not be saved.\n\nReason: {exc}",
+            _show_dark_message(
+                f"Could not save report:\n{exc}",
                 "Save Failed",
                 wx.OK | wx.ICON_ERROR,
                 self,
             )
-        finally:
-            dialog.Destroy()
+        else:
+            _show_dark_message(
+                f"Report saved:\n{path}",
+                "Report Saved",
+                wx.OK | wx.ICON_INFORMATION,
+                self,
+            )
 
     @staticmethod
     def _normalize_box_tuple(box) -> BoxTuple:
@@ -10897,7 +10612,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                         (plat, ver),
                     )
             except Exception as exc:
-                return False, pos, str(exc)
+                return False, pos, _diagnostic_error(exc)
 
             if current_block != expected_block:
                 return False, pos, "block changed after planning"
@@ -10914,16 +10629,15 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         ver,
     ) -> Tuple[int, int]:
         writes, expected = self._build_write_maps(plan, plat, ver)
-        valid, changed_pos, reason = self._validate_plan_unchanged(
+        valid, _, reason = self._validate_plan_unchanged(
             expected,
             dim,
             plat,
             ver,
         )
         if not valid:
-            raise RuntimeError(
-                "The world changed after planning at "
-                f"{changed_pos}: {reason}. No Auto Farmland writes were started."
+            raise _ReportError(
+                f"Could not confirm the plan: {reason}. No Auto Farmland writes were started."
             )
 
         crop_positions = set(plan.crop_positions)
@@ -11046,7 +10760,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             and layout != "Farmland only"
             and settings["growth_mode"] == "Random growth range"
         ):
-            setting_rows.append(("Pattern seed", settings["pattern_seed"]))
+            setting_rows.append(("Pattern seed", "Used for repeatable placement or growth"))
 
         setting_rows.extend(
             [
@@ -11251,7 +10965,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log("Operation not started: no selection was found.")
             self._finalize_report()
-            wx.MessageBox(
+            _show_dark_message(
                 "No selection was found.",
                 "Auto Farmland",
                 wx.OK | wx.ICON_ERROR,
@@ -11283,13 +10997,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log(f"Operation not started: {bounds_error}")
             self._finalize_report()
-            wx.MessageBox(bounds_error, "Auto Farmland", wx.OK | wx.ICON_WARNING, self)
+            _show_dark_message(bounds_error, "Auto Farmland", wx.OK | wx.ICON_WARNING, self)
             self._finish_operation_ui()
             return
 
         estimated_columns = self._selection_column_estimate(boxes)
         if estimated_columns >= LARGE_COLUMN_WARNING_THRESHOLD:
-            answer = wx.MessageBox(
+            answer = _show_dark_message(
                 "Large Auto Farmland selection\n\n"
                 f"Estimated selected surface columns: {estimated_columns:,}\n\n"
                 "The planner stores surface candidates and hydration coverage in "
@@ -11298,7 +11012,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
                 self,
             )
-            if answer != wx.YES:
+            if answer != wx.ID_YES:
                 self._log("Operation cancelled at the large-selection warning.")
                 self._finalize_report()
                 self._finish_operation_ui()
@@ -11314,7 +11028,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log(f"Operation not started: {settings_error}")
             self._finalize_report()
-            wx.MessageBox(
+            _show_dark_message(
                 settings_error,
                 "Auto Farmland",
                 wx.OK | wx.ICON_WARNING,
@@ -11326,11 +11040,13 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
         self.status.SetLabel("Planning farm...")
 
         def operation():
+            stage = "Planning the farm"
             planning_start = perf_counter()
             try:
                 plan = self._build_plan(boxes, settings, dim, plat, ver)
                 planning_time = perf_counter() - planning_start
 
+                stage = "Checking and applying the plan"
                 write_start = perf_counter()
                 writes_applied, changed_chunks = self._apply_plan(
                     plan,
@@ -11340,6 +11056,7 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                 )
                 write_time = perf_counter() - write_start
 
+                stage = "Preparing the report"
                 self._report_plan(
                     plan,
                     planning_time,
@@ -11352,33 +11069,38 @@ class AutoFarmland(wx.Panel, DefaultOperationUI):
                     self.status.SetLabel,
                     f"Done: {writes_applied:,} world positions written.",
                 )
+            except BaseSilentException:
+                self._log("Operation cancelled or stopped.")
+                raise
             except Exception as exc:
                 elapsed = perf_counter() - planning_start
                 self._log("Auto Farmland Report")
                 self._log(f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
                 self._log("")
-                self._log("Operation failure")
-                self._log(f"Error type: {exc.__class__.__name__}")
-                self._log(f"Error: {exc}")
+                failure = f"{stage} failed: {_diagnostic_error(exc)}"
+                self._log(failure)
                 self._log(f"Elapsed time: {self._format_seconds(elapsed)}")
                 wx.CallAfter(
                     self.status.SetLabel,
                     "Auto Farmland failed. Review the report.",
                 )
-                raise
+                raise OperationError(f"Auto Farmland: {failure}") from None
             finally:
                 self._finalize_report()
 
         try:
             self.canvas.run_operation(operation)
         except Exception as exc:
-            if not self._report_lines:
+            if self._report_lines:
+                if not isinstance(exc, (OperationError, BaseSilentException)):
+                    self._log(f"Operation runner failed: {_diagnostic_error(exc)}")
+                    self._finalize_report()
+            else:
                 self._log("Auto Farmland Report")
                 self._log(f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
                 self._log("")
-                self._log(f"Operation failed to start: {exc}")
+                self._log(f"Operation failed to start: {_diagnostic_error(exc)}")
                 self._finalize_report()
-            raise
         finally:
             self._finish_operation_ui()
 

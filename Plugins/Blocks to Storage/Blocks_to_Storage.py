@@ -19,6 +19,11 @@ import numpy
 import wx
 
 try:
+    from wx import stc
+except ImportError:
+    stc = None
+
+try:
     from PIL import Image, ImageDraw, ImageFont
 except Exception:
     Image = None
@@ -26,6 +31,7 @@ except Exception:
     ImageFont = None
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
+from amulet_map_editor.programs.edit.api.operations.errors import BaseSilentException, OperationError
 
 from amulet.api.block import Block
 from amulet.api.block_entity import BlockEntity
@@ -64,12 +70,36 @@ if TYPE_CHECKING:
     from amulet_map_editor.programs.edit.api.canvas import EditCanvas
 
 CUSTOM_UI_NAME_PREFIX = "AmuletUtilityCustomUI"
+
+
+class _ReportError(RuntimeError):
+    pass
+
+
+def _diagnostic_error(exc):
+    if type(exc) is _ReportError:
+        return str(exc)
+    category = "Unexpected error"
+    for kind in (PermissionError, FileNotFoundError, FileExistsError, TimeoutError, OSError,
+                 UnicodeError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+                 ImportError, MemoryError, ArithmeticError, AssertionError, RuntimeError):
+        if isinstance(exc, kind):
+            category = kind.__name__
+            break
+    trace = exc.__traceback__
+    line = None
+    while trace is not None:
+        if trace.tb_frame.f_globals is globals():
+            line = trace.tb_lineno
+        trace = trace.tb_next
+    return f"{category} (plugin line {line})" if line else category
+
 CUSTOM_UI_THEME_OWNED_ATTR = "_amulet_utility_theme_owned"
 
 FLOATING_DEFAULT_SIZE = (560, 780)
 FLOATING_MIN_SIZE = (440, 580)
-MANAGE_DIALOG_DEFAULT_SIZE = (560, 460)
-MANAGE_DIALOG_MIN_SIZE = (554, 410)
+MANAGE_DIALOG_DEFAULT_SIZE = (470, 370)
+MANAGE_DIALOG_MIN_SIZE = (340, 230)
 
 BLOCKS_TO_STORAGE_THEME = {
     "passive_window": wx.Colour(20, 15, 25),
@@ -97,6 +127,8 @@ BLOCKS_TO_STORAGE_THEME = {
 
 TOOLTIP_BORDER_COLOUR = BLOCKS_TO_STORAGE_THEME["accent_hover"]
 TOOLTIP_BORDER_WIDTH = 2
+CONSOLE_HINT_WIDTH = 260
+CONTROL_HINT_WIDTH = 300
 
 CHOICE_POPUP_TRANSPARENT_COLOUR = wx.Colour(1, 2, 3)
 
@@ -469,6 +501,9 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
         except Exception:
             refresh()
 
+def _place_settings_card(sizer, card):
+    sizer.Add(card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+
 def _tighten_gap_before_checkbox(sizer):
     _register_checkbox_spacing_sizer(sizer)
 
@@ -807,6 +842,17 @@ def _dip(window, value):
     except Exception:
         return int(value)
 
+def _work_area(window, point=None, *, screen_fallback=False):
+    index = wx.Display.GetFromPoint(point) if point is not None else wx.NOT_FOUND
+    if index == wx.NOT_FOUND:
+        index = wx.Display.GetFromWindow(window)
+    try:
+        return wx.Display(0 if index == wx.NOT_FOUND else index).GetClientArea()
+    except Exception:
+        if screen_fallback:
+            return wx.Rect(0, 0, *wx.GetDisplaySize())
+        raise
+
 def _parent_background(window):
     try:
         parent = window.GetParent()
@@ -895,18 +941,7 @@ def _refresh_wrapped_text_layout(control_reference):
     except Exception:
         parent = None
 
-    current = control
-    for _depth in range(12):
-        if current is None:
-            break
-        try:
-            current.InvalidateBestSize()
-        except Exception:
-            pass
-        try:
-            current = current.GetParent()
-        except Exception:
-            break
+    _invalidate_layout_best_size_chain(control)
 
     try:
         if parent is not None:
@@ -1949,44 +1984,34 @@ class AmuletStorageIconCache:
         self._compact_bitmap_cache[key] = bitmap
         return bitmap
 
-def _rounded_scanline_inset(width, height, radius, y):
-    width = max(1, int(width))
-    height = max(1, int(height))
-    radius = max(1, min(int(radius), width // 2, height // 2))
-    y = int(y)
-
-    if y < radius:
-        vertical = radius - (y + 0.5)
-    elif y >= height - radius:
-        vertical = (y + 0.5) - (height - radius)
-    else:
-        return 0
-
-    remaining = max(0.0, float(radius * radius) - vertical * vertical)
-    inset = int(max(0.0, radius - remaining ** 0.5) + 0.999)
-    return min(radius, inset)
-
-def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
+def _rounded_bands(width, height, radius):
     radius = max(1, min(int(radius), width // 2, height // 2))
     start = 0
-    inset = _rounded_scanline_inset(width, height, radius, 0)
-    row = 1
+    row = 0
+    inset = None
     while row < height:
-        next_inset = _rounded_scanline_inset(width, height, radius, row)
-        if next_inset != inset:
-            row_width = width - inset * 2
-            if row_width > 0:
-                dc.DrawRectangle(x + inset, y + start, row_width, row - start)
-            start = row
-            inset = next_inset
-        if radius <= row < height - radius:
-            row = height - radius
+        edge = min(row, height - 1 - row)
+        if edge < radius:
+            vertical = radius - (edge + 0.5)
+            remaining = max(0.0, radius * radius - vertical * vertical)
+            padding = min(radius, int(max(0.0, radius - remaining ** 0.5) + 0.999))
+            next_row = row + 1
         else:
-            row += 1
-    row_width = width - inset * 2
-    if row_width > 0:
-        dc.DrawRectangle(x + inset, y + start, row_width, height - start)
+            padding = 0
+            next_row = height - radius
+        if padding != inset:
+            if inset is not None:
+                yield inset, start, width - 2 * inset, row - start
+            start = row
+            inset = padding
+        row = next_row
+    if inset is not None:
+        yield inset, start, width - 2 * inset, height - start
 
+def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
+    for left, top, span, depth in _rounded_bands(width, height, radius):
+        if span > 0:
+            dc.DrawRectangle(x + left, y + top, span, depth)
 
 def _watch_enabled_appearance(window, apply_visual_state=None):
     window._enabled_appearance = window.IsEnabled()
@@ -2134,7 +2159,46 @@ class RoundedPanel(wx.Panel):
         )
         return True
 
-class ModernButton(wx.Control):
+class _PaintedControl(wx.Control):
+
+    def __init__(self, parent):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
+        _mark_custom_ui_owned(self)
+        self._hovered = False
+
+    def _bind_control_events(self):
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
+        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
+        for event in (wx.EVT_SET_FOCUS, wx.EVT_KILL_FOCUS, wx.EVT_SIZE):
+            self.Bind(event, self._refresh_on_event)
+
+    def _refresh_on_event(self, event):
+        self.Refresh(False)
+        event.Skip()
+
+    def _on_enter(self, event):
+        self._hovered = True
+        self._refresh_on_event(event)
+
+    def _on_paint(self, _event):
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+class _LabeledControl(_PaintedControl):
+
+    def __init__(self, parent, label):
+        super().__init__(parent)
+        self._label = str(label)
+
+    def SetLabel(self, label):
+        self._label = str(label)
+        self.Refresh(False)
+
+    def GetLabel(self):
+        return self._label
+
+class ModernButton(_LabeledControl):
 
     def __init__(
         self,
@@ -2145,18 +2209,8 @@ class ModernButton(wx.Control):
         content_alignment="center",
         trailing_chevron=False,
     ):
-        super().__init__(
-            parent,
-            style=(
-                wx.BORDER_NONE
-                | wx.WANTS_CHARS
-                | wx.FULL_REPAINT_ON_RESIZE
-            ),
-        )
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._primary = bool(primary)
-        self._hovered = False
         self._pressed = False
 
         self._busy = False
@@ -2169,22 +2223,9 @@ class ModernButton(wx.Control):
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, 34 if compact else 40)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        return self._label
 
     def DoGetBestClientSize(self):
         dc = wx.ClientDC(self)
@@ -2274,9 +2315,6 @@ class ModernButton(wx.Control):
             fill = BLOCKS_TO_STORAGE_THEME["surface_alt"]
         return fill, BLOCKS_TO_STORAGE_THEME["text"], BLOCKS_TO_STORAGE_THEME["border"]
 
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
-
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
                 self._content_alignment, self._trailing_chevron,
@@ -2331,11 +2369,6 @@ class ModernButton(wx.Control):
             gc.DrawRoundedRectangle(2.5, 2.5, max(1, size.width - 5), max(1, size.height - 5), _dip(self, 7))
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         if not self.HasCapture():
@@ -2374,33 +2407,17 @@ class ModernButton(wx.Control):
             return
         event.Skip()
 
-class ModernCheckBox(wx.Control):
+class ModernCheckBox(_LabeledControl):
 
     def __init__(self, parent, label, value=False):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._value = bool(value)
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, UI_CHECKBOX_HEIGHT)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_UP, self._on_activate)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        return self._label
 
     def GetValue(self):
         return bool(self._value)
@@ -2437,9 +2454,6 @@ class ModernCheckBox(wx.Control):
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
-
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
 
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
@@ -2480,11 +2494,6 @@ class ModernCheckBox(wx.Control):
         )
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         self.Refresh(False)
@@ -2507,29 +2516,21 @@ class ModernCheckBox(wx.Control):
             return
         event.Skip()
 
-class ModernSlider(wx.Control):
+class ModernSlider(_PaintedControl):
 
     def __init__(self, parent, value, minValue, maxValue):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
+        super().__init__(parent)
         self._minimum = int(minValue)
         self._maximum = max(self._minimum, int(maxValue))
         self._value = max(self._minimum, min(self._maximum, int(value)))
         self._dragging = False
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((_dip(self, 180), _dip(self, 30)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_MOTION, self._on_motion)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
 
     def GetValue(self):
@@ -2568,9 +2569,6 @@ class ModernSlider(wx.Control):
         if emit:
             _emit_command_event(self, wx.EVT_SLIDER)
 
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
-
     def _paint_key(self):
         return (self._value, self._minimum, self._maximum, self._track_bounds(),
                 self._dragging, self._hovered, self.IsEnabled(), self.HasFocus(),
@@ -2600,11 +2598,6 @@ class ModernSlider(wx.Control):
         gc.SetBrush(wx.Brush(BLOCKS_TO_STORAGE_THEME["accent_hover"] if self._hovered and self.IsEnabled() else BLOCKS_TO_STORAGE_THEME["accent"]))
         gc.DrawEllipse(knob_x - knob_radius, center_y - knob_radius, knob_radius * 2, knob_radius * 2)
         return True
-
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
 
     def _on_leave(self, event):
         self._hovered = False
@@ -2799,7 +2792,7 @@ class ModernScrollViewport(wx.Panel):
 
 class ModernScrollBar(wx.Control):
 
-    def __init__(self, parent, target, on_scrolled=None):
+    def __init__(self, parent, target, on_scrolled=None, horizontal=False):
         super().__init__(
             parent,
             style=wx.BORDER_NONE | wx.FULL_REPAINT_ON_RESIZE,
@@ -2810,13 +2803,16 @@ class ModernScrollBar(wx.Control):
         self._hovered = False
         self._dragging = False
         self._drag_offset = 0.0
-        self._drag_mouse_y = None
+        self._drag_position = None
         self._drag_timer = wx.Timer(self)
         self._wheel_remainder = 0.0
         self._wheel_pixels = float(_dip(target, 36))
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetMinSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
-        self.SetMaxSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
+        self._horizontal = horizontal
+        thickness = _dip(self, UI_SCROLLBAR_WIDTH)
+        size = (-1, thickness) if horizontal else (thickness, -1)
+        self.SetMinSize(size)
+        self.SetMaxSize(size)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
 
         self.Bind(wx.EVT_PAINT, self._on_paint)
@@ -2833,8 +2829,9 @@ class ModernScrollBar(wx.Control):
         )
 
         self._wheel_bound_windows = weakref.WeakSet()
-        self._bind_wheel_tree(target)
-        target.Bind(wx.EVT_SIZE, self._on_target_size)
+        if not horizontal:
+            self._bind_wheel_tree(target)
+            target.Bind(wx.EVT_SIZE, self._on_target_size)
 
     def _target(self):
         try:
@@ -2876,17 +2873,17 @@ class ModernScrollBar(wx.Control):
 
     def _thumb_geometry(self):
         size = self.GetClientSize()
-        track_top = float(_dip(self, 3))
-        track_height = max(1.0, float(size.height) - track_top * 2.0)
+        track_start = float(_dip(self, 3))
+        track_length = max(1.0, float(size.width if self._horizontal else size.height) - track_start * 2.0)
         offset, viewport, content, maximum, _pixels_per_unit = self._metrics()
         if maximum <= 0.0 or content <= viewport:
-            return track_top, track_height, track_top, track_height, maximum
+            return track_start, track_length, track_start, track_length, maximum
         min_thumb = float(_dip(self, 30))
-        thumb_height = max(min_thumb, track_height * (viewport / content))
-        thumb_height = min(track_height, thumb_height)
-        movable = max(1.0, track_height - thumb_height)
-        thumb_top = track_top + movable * (offset / maximum)
-        return track_top, track_height, thumb_top, thumb_height, maximum
+        thumb_length = max(min_thumb, track_length * (viewport / content))
+        thumb_length = min(track_length, thumb_length)
+        movable = max(1.0, track_length - thumb_length)
+        thumb_start = track_start + movable * (offset / maximum)
+        return track_start, track_length, thumb_start, thumb_length, maximum
 
     def _scroll_to_pixel(self, offset):
         target = self._target()
@@ -2939,31 +2936,22 @@ class ModernScrollBar(wx.Control):
         if size.width <= 1 or size.height <= 1:
             return
 
-        track_top, track_height, thumb_top, thumb_height, maximum = (
+        track_start, track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return
 
-        track_width = float(_dip(self, 5))
-        track_x = (float(size.width) - track_width) / 2.0
+        if self._horizontal:
+            gc.ConcatTransform(gc.CreateMatrix(0, 1, 1, 0, 0, 0))
+        thickness = size.height if self._horizontal else size.width
         gc.SetPen(wx.TRANSPARENT_PEN)
-        gc.SetBrush(wx.Brush(BLOCKS_TO_STORAGE_THEME["surface_alt"]))
-        gc.DrawRoundedRectangle(
-            track_x,
-            track_top,
-            track_width,
-            track_height,
-            track_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, track_start, track_length, 5, BLOCKS_TO_STORAGE_THEME["surface_alt"])
         if maximum <= 0.0:
             return
 
-        thumb_width = float(
-            _dip(self, 7 if self._hovered or self._dragging else 6)
-        )
-        thumb_x = (float(size.width) - thumb_width) / 2.0
+        thumb_width = 7 if self._hovered or self._dragging else 6
         thumb_color = (
             BLOCKS_TO_STORAGE_THEME["accent_hover"]
             if self._dragging
@@ -2971,14 +2959,12 @@ class ModernScrollBar(wx.Control):
             if self._hovered
             else BLOCKS_TO_STORAGE_THEME["border"]
         )
-        gc.SetBrush(wx.Brush(thumb_color))
-        gc.DrawRoundedRectangle(
-            thumb_x,
-            thumb_top,
-            thumb_width,
-            thumb_height,
-            thumb_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, thumb_start, thumb_length, thumb_width, thumb_color)
+
+    def _draw_segment(self, gc, thickness, start, length, width, color):
+        width = float(_dip(self, width))
+        gc.SetBrush(wx.Brush(color))
+        gc.DrawRoundedRectangle((thickness - width) / 2.0, start, width, length, width / 2.0)
 
     def _on_enter(self, event):
         self._hovered = True
@@ -2991,51 +2977,52 @@ class ModernScrollBar(wx.Control):
             self.Refresh(False)
         event.Skip()
 
+    def _event_position(self, event):
+        return float(event.GetX() if self._horizontal else event.GetY())
+
     def _on_left_down(self, event):
-        _track_top, _track_height, thumb_top, thumb_height, maximum = (
+        _track_start, _track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
 
-        mouse_y = float(event.GetY())
-        self._drag_mouse_y = mouse_y
-        if thumb_top <= mouse_y <= thumb_top + thumb_height:
-            self._dragging = True
-            self._drag_offset = mouse_y - thumb_top
+        position = self._event_position(event)
+        self._drag_position = position
+        self._dragging = True
+        if thumb_start <= position <= thumb_start + thumb_length:
+            self._drag_offset = position - thumb_start
         else:
-            self._dragging = True
-            self._drag_offset = thumb_height / 2.0
-            self._drag_to(mouse_y)
+            self._drag_offset = thumb_length / 2.0
+            self._drag_to(position)
 
         try:
             self.CaptureMouse()
         except Exception:
             pass
         try:
-
             self._drag_timer.Start(8)
         except Exception:
             pass
         self.Refresh(False)
 
-    def _drag_to(self, mouse_y):
-        track_top, track_height, _thumb_top, thumb_height, maximum = (
+    def _drag_to(self, position):
+        track_start, track_length, _thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
-        movable = max(1.0, track_height - thumb_height)
-        desired_top = max(
-            track_top,
-            min(float(mouse_y) - self._drag_offset, track_top + movable),
+        movable = max(1.0, track_length - thumb_length)
+        desired_start = max(
+            track_start,
+            min(float(position) - self._drag_offset, track_start + movable),
         )
-        ratio = (desired_top - track_top) / movable
+        ratio = (desired_start - track_start) / movable
         self._scroll_to_pixel(ratio * maximum)
 
     def _on_motion(self, event):
         if self._dragging and event.Dragging() and event.LeftIsDown():
-            self._drag_mouse_y = float(event.GetY())
+            self._drag_position = self._event_position(event)
             return
         event.Skip()
 
@@ -3058,15 +3045,15 @@ class ModernScrollBar(wx.Control):
 
         try:
             point = self.ScreenToClient(wx.GetMousePosition())
-            self._drag_mouse_y = float(point.y)
+            self._drag_position = float(point.x if self._horizontal else point.y)
         except Exception:
             pass
-        if self._drag_mouse_y is not None:
-            self._drag_to(self._drag_mouse_y)
+        if self._drag_position is not None:
+            self._drag_to(self._drag_position)
 
     def _finish_drag(self):
         self._dragging = False
-        self._drag_mouse_y = None
+        self._drag_position = None
         try:
             self._drag_timer.Stop()
         except Exception:
@@ -3088,8 +3075,8 @@ class ModernScrollBar(wx.Control):
     def _on_left_up(self, event):
         was_dragging = self._dragging
         if was_dragging:
-            self._drag_mouse_y = float(event.GetY())
-            self._drag_to(self._drag_mouse_y)
+            self._drag_position = self._event_position(event)
+            self._drag_to(self._drag_position)
         self._finish_drag()
         if was_dragging:
             self._notify_scrolled()
@@ -3135,6 +3122,124 @@ class ModernScrollBar(wx.Control):
             wx.CallAfter(self.sync)
         except Exception:
             self.sync()
+
+
+def _scroll_area(panel, wide, tall):
+
+    width, height = panel.GetClientSize()
+
+    bar = _dip(panel, UI_SCROLLBAR_WIDTH)
+    vertical = tall > height - (bar if wide > width else 0)
+    width = max(1, width - (bar if vertical else 0))
+    horizontal = wide > width
+    height = max(1, height - (bar if horizontal else 0))
+    panel.horizontal.SetSize(0, height, width, bar)
+    panel.vertical.SetSize(width, 0, bar, height)
+    panel.horizontal.Show(horizontal)
+    panel.vertical.Show(vertical)
+    panel.vertical.Refresh(False)
+    panel.horizontal.Refresh(False)
+    return width, height
+
+class _ReportBar(ModernScrollBar):
+
+    def _on_target_mousewheel(self, event):
+        sideways = event.GetWheelAxis() == wx.MOUSE_WHEEL_HORIZONTAL
+        if sideways or event.ShiftDown():
+            view = self._target()
+            if view and view.horizontal.IsShown():
+                bar = view.horizontal
+                steps = event.GetWheelRotation() / (event.GetWheelDelta() or 120)
+                distance = steps * _dip(bar, 44) * (1 if sideways else -1)
+                bar._scroll_to_pixel(bar._metrics()[0] + distance)
+                return
+        super()._on_target_mousewheel(event)
+
+    def _metrics(self):
+        view = self._target()
+        if not view or not view.text:
+            return 0, 1, 1, 0, 1
+        text = view.text
+        if self._horizontal:
+            offset, total, visible = text.GetXOffset(), text.GetScrollWidth(), text.ClientSize.width
+        else:
+            line = text.TextHeight(0)
+            offset = text.GetFirstVisibleLine() * line
+            total, visible = text.GetLineCount() * line, text.LinesOnScreen() * line
+        return offset, visible, total, max(0, total - visible), 1
+
+    def _scroll_to_pixel(self, offset):
+        current, _, _, maximum, _ = self._metrics()
+        offset = max(0, min(maximum, round(offset)))
+        if current == offset:
+            return False
+        text = self._target().text
+        if self._horizontal:
+            text.SetXOffset(offset)
+        else:
+            text.SetFirstVisibleLine(round(offset / text.TextHeight(0)))
+        self.Refresh(False)
+        return True
+
+class _ReportView(wx.Panel):
+
+    def __init__(self, parent, font):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
+        _mark_custom_ui_owned(self)
+        self.SetBackgroundColour(BLOCKS_TO_STORAGE_THEME["console_bg"])
+        self.text = text = stc.StyledTextCtrl(self, style=wx.BORDER_NONE)
+        text.StyleSetFont(stc.STC_STYLE_DEFAULT, font)
+        text.StyleSetBackground(stc.STC_STYLE_DEFAULT, BLOCKS_TO_STORAGE_THEME["console_bg"])
+        text.StyleSetForeground(stc.STC_STYLE_DEFAULT, BLOCKS_TO_STORAGE_THEME["console_text"])
+        text.StyleClearAll()
+        text.SetSelBackground(True, BLOCKS_TO_STORAGE_THEME["accent"])
+        text.SetSelForeground(True, BLOCKS_TO_STORAGE_THEME["text"])
+        text.SetCaretForeground(BLOCKS_TO_STORAGE_THEME["text"])
+        text.SetMarginWidth(1, 0)
+        text.SetWrapMode(stc.STC_WRAP_NONE)
+        text.SetUseHorizontalScrollBar(False)
+        text.SetUseVerticalScrollBar(False)
+        text.SetScrollWidth(1)
+        text.SetUndoCollection(False)
+        text.SetReadOnly(True)
+        self.horizontal = _ReportBar(self, self, horizontal=True)
+        self.vertical = _ReportBar(self, self)
+        text.Bind(stc.EVT_STC_UPDATEUI, self._moved)
+
+    def _moved(self, event):
+
+        if event.GetUpdated() & (stc.STC_UPDATE_V_SCROLL | stc.STC_UPDATE_H_SCROLL):
+            self.horizontal.Refresh(False)
+            self.vertical.Refresh(False)
+        event.Skip()
+
+    def _modern_sync_layout(self):
+        if not self or not self.text or self.IsBeingDeleted():
+            return
+        text = self.text
+        width, height = _scroll_area(self, text.GetScrollWidth(), text.GetLineCount() * text.TextHeight(0))
+        text.SetSize(0, 0, width, height)
+        text.SetXOffset(min(text.GetXOffset(), max(0, text.GetScrollWidth() - width)))
+        text.SetFirstVisibleLine(min(text.GetFirstVisibleLine(), max(0, text.GetLineCount() - text.LinesOnScreen())))
+
+    def write(self, message):
+
+        if not self or not self.text:
+            return
+        text = self.text
+        text.SetReadOnly(False)
+        try:
+            if message:
+                text.AppendText(message)
+                width = max(text.TextWidth(stc.STC_STYLE_DEFAULT, line) for line in message.splitlines())
+                text.SetScrollWidth(max(text.GetScrollWidth(), width + _dip(self, 10)))
+            else:
+                text.ClearAll()
+                text.SetScrollWidth(1)
+        finally:
+            text.SetReadOnly(True)
+        self._modern_sync_layout()
+        text.SetFirstVisibleLine(max(0, text.GetLineCount() - text.LinesOnScreen()))
 
 class ModernChoiceOption(ModernButton):
 
@@ -3342,6 +3447,27 @@ class ModernIconChoiceOption(ModernChoiceOption):
             )
         return True
 
+def _window_style_functions(user32):
+    get_style = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_style = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    try:
+        get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        set_style.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        set_style.restype = ctypes.c_ssize_t
+    except Exception:
+        pass
+    return get_style, set_style
+
+def _refresh_window_frame(user32, hwnd):
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_NOZORDER = 0x0004
+    SWP_NOACTIVATE = 0x0010
+    SWP_FRAMECHANGED = 0x0020
+    flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, flags)
+
 class ModernChoicePopup(wx.Frame):
 
     def __init__(self, owner):
@@ -3432,66 +3558,17 @@ class ModernChoicePopup(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_EXSTYLE = -20
             WS_EX_LAYERED = 0x00080000
             LWA_COLORKEY = 0x00000001
 
             hwnd = ctypes.c_void_p(handle)
-            extended_style = int(
-                get_window_long(hwnd, GWL_EXSTYLE)
-            )
+            extended_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             if not extended_style & WS_EX_LAYERED:
-                set_window_long(
-                    hwnd,
-                    GWL_EXSTYLE,
-                    ctypes.c_ssize_t(
-                        extended_style | WS_EX_LAYERED
-                    ),
-                )
-
-                SWP_NOSIZE = 0x0001
-                SWP_NOMOVE = 0x0002
-                SWP_NOZORDER = 0x0004
-                SWP_NOACTIVATE = 0x0010
-                SWP_FRAMECHANGED = 0x0020
-                user32.SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOSIZE
-                    | SWP_NOMOVE
-                    | SWP_NOZORDER
-                    | SWP_NOACTIVATE
-                    | SWP_FRAMECHANGED,
-                )
+                set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(extended_style | WS_EX_LAYERED))
+                _refresh_window_frame(user32, hwnd)
 
             colour = self._transparent_corner_colour
             colour_key = (
@@ -3570,52 +3647,27 @@ class ModernChoicePopup(wx.Frame):
                 hgap=_dip(self._list_content, STORAGE_SELECTOR_GRID_GAP),
             )
             self._content.Add(grid, 0, wx.EXPAND)
-            for index, label in enumerate(choices):
+
+        for index, label in enumerate(choices):
+            if self._icon_mode:
                 button = ModernIconChoiceOption(
-                    self._list_content,
-                    label,
-                    owner.GetIconBitmap(label, STORAGE_SELECTOR_ICON_SIZE),
-                    selected=(index == selection),
-                )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
+                    self._list_content, label, owner.GetIconBitmap(label, STORAGE_SELECTOR_ICON_SIZE),
+                    selected=index == selection,
                 )
                 grid.Add(button, 1, wx.EXPAND)
-                self._buttons.append(button)
-        else:
-            for index, label in enumerate(choices):
+            else:
                 button = ModernChoiceOption(
-                    self._list_content,
-                    label,
-                    selected=(index == selection),
-                    row_height=32,
+                    self._list_content, label, selected=index == selection, row_height=32,
                 )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                self._content.Add(
-                    button,
-                    0,
-                    wx.EXPAND | wx.BOTTOM,
-                    _dip(self._list_content, 2),
-                )
-                self._buttons.append(button)
+                self._content.Add(button, 0, wx.EXPAND | wx.BOTTOM, _dip(self._list_content, 2))
 
-        self._scroll._modern_sync_layout()
-        try:
-            self._scrollbar._bind_wheel_tree(self._scroll)
-        except Exception:
-            pass
+            def choose(_event, item_index=index):
+                self._choose(item_index)
+
+            button.Bind(wx.EVT_BUTTON, choose)
+            button.Bind(wx.EVT_LEFT_DCLICK, choose)
+            self._buttons.append(button)
+
         self._scrollbar.sync()
         self.Layout()
 
@@ -3624,13 +3676,7 @@ class ModernChoicePopup(wx.Frame):
         self.rebuild(owner, choices, owner.GetSelection())
 
         owner_rect = owner.GetScreenRect()
-        display_index = wx.Display.GetFromWindow(owner)
-        if display_index == wx.NOT_FOUND:
-            display_index = 0
-        try:
-            work_area = wx.Display(display_index).GetClientArea()
-        except Exception:
-            work_area = wx.Rect(0, 0, *wx.GetDisplaySize())
+        work_area = _work_area(owner, screen_fallback=True)
 
         if self._icon_mode:
             icon_columns = owner.GetIconPopupColumns()
@@ -3645,26 +3691,15 @@ class ModernChoicePopup(wx.Frame):
             )
             tile_height = _dip(owner, STORAGE_SELECTOR_TILE_HEIGHT)
             grid_gap = _dip(owner, STORAGE_SELECTOR_GRID_GAP)
-            wanted_height = (
-                rows * tile_height
-                + max(0, rows - 1) * grid_gap
-                + _dip(owner, 14)
-            )
+            def grid_height(count):
+                return count * tile_height + (count - 1) * grid_gap + _dip(owner, 14)
+
+            wanted_height = grid_height(rows)
             minimum_height = _dip(owner, 180)
-            work_area_limit = max(
-                _dip(owner, 220),
-                int(work_area.height * 0.65),
-            )
-            if visible_rows is None:
-                maximum_height = work_area_limit
-            else:
+            maximum_height = max(_dip(owner, 220), int(work_area.height * 0.65))
+            if visible_rows is not None:
                 bounded_rows = max(1, min(rows, int(visible_rows)))
-                visible_height = (
-                    bounded_rows * tile_height
-                    + max(0, bounded_rows - 1) * grid_gap
-                    + _dip(owner, 14)
-                )
-                maximum_height = min(work_area_limit, visible_height)
+                maximum_height = min(maximum_height, grid_height(bounded_rows))
         else:
             width = max(owner_rect.width, _dip(owner, 240))
             row_height = _dip(owner, 35)
@@ -3685,7 +3720,6 @@ class ModernChoicePopup(wx.Frame):
         self.SetPosition((x, y))
         self._refresh_rounded_window_boundary()
         self.Layout()
-        self._scroll._modern_sync_layout()
         self._scrollbar.sync()
         self._dismiss_notified = False
         self._closing = False
@@ -4377,7 +4411,270 @@ def _show_dark_message(
     finally:
         dialog.Destroy()
 
-class DarkActionPickerDialog(wx.Dialog):
+def _file_actions():
+    return (
+        (
+            ("save", "Save current settings now",
+             "Saves the settings shown in the plugin right away."),
+        ),
+        (
+            ("settings", "Open settings folder",
+             "Opens the folder containing Blocks to Storage.config."),
+            ("plugin", "Open plugin folder",
+             "Opens the folder containing the Blocks to Storage plugin you are using."),
+        ),
+        (
+            ("import", "Import settings...",
+             "Replaces your saved settings with a backup you choose and applies the settings the "
+             "plugin recognizes."),
+            ("export", "Export settings...",
+             "Saves a backup of your current settings in a file you choose. The plugin keeps "
+             "using its usual settings file."),
+        ),
+        (
+            ("create", "Create selected files...",
+             "Creates missing files for settings, block names or conversions. Existing files "
+             "stay unchanged."),
+            ("update", "Update names from file",
+             "Adds missing block and item names from en_US.lang to Found Entries.BTSP. Existing "
+             "names stay unchanged."),
+        ),
+        (
+            ("repair", "Repair settings file",
+             "Tries to correct formatting errors that prevent the settings file from opening. "
+             "Keeps the settings it can recover."),
+            ("reset", "Reset settings to defaults",
+             "Restores the default settings and saves them. This also resets which sections are "
+             "expanded. Your BTSP data files stay in place."),
+        ),
+        (
+            ("delete", "Delete selected files...",
+             "Lets you select settings, block names or conversion files to delete. Your worlds "
+             "and the plugin stay in place."),
+        ),
+    )
+
+
+class _ControlHelp:
+
+    CONTROL_TOOLTIP_DELAY_MS = 550
+
+    def _init_control_help(self):
+        self._control_help_window = None
+        self._control_help_call = None
+        self._control_help_anchor_ref = None
+        self._control_help_text = ""
+
+    def _tooltip_targets(self, window):
+        result = []
+        stack = [window]
+        seen = set()
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            result.append(current)
+            try:
+                stack.extend(list(current.GetChildren()))
+            except Exception:
+                pass
+        return result
+
+    def _set_control_tooltip(self, window, text):
+        if window is None or not str(text).strip():
+            return
+        tooltip_text = str(text)
+        root_ref = weakref.ref(window)
+
+        def on_enter(event):
+            self._on_control_help_enter(event, root_ref, tooltip_text)
+
+        def on_leave(event):
+            self._on_control_help_leave(event, root_ref)
+
+        def on_interaction(event):
+            self._hide_control_help()
+            try:
+                event.Skip()
+            except Exception:
+                pass
+
+        for target in self._tooltip_targets(window):
+            try:
+                target.SetToolTip(None)
+            except Exception:
+                pass
+
+            try:
+                target.Bind(wx.EVT_ENTER_WINDOW, on_enter)
+                target.Bind(wx.EVT_LEAVE_WINDOW, on_leave)
+                target.Bind(wx.EVT_LEFT_DOWN, on_interaction)
+                target.Bind(wx.EVT_RIGHT_DOWN, on_interaction)
+                target.Bind(wx.EVT_MIDDLE_DOWN, on_interaction)
+                target.Bind(wx.EVT_SET_FOCUS, on_interaction)
+            except Exception:
+                pass
+
+    def _help_blocked(self):
+        return (
+            getattr(self, "_tooltips_suspended", False)
+            or getattr(self, "_operation_running", False)
+            or getattr(self, "_destroying", False)
+        )
+
+    def _control_help_anchor(self):
+        try:
+            return self._control_help_anchor_ref() if self._control_help_anchor_ref is not None else None
+        except Exception:
+            return None
+
+    def _cancel_control_help(self):
+        pending = self._control_help_call
+        self._control_help_call = None
+        if pending is not None:
+            try:
+                pending.Stop()
+            except Exception:
+                pass
+
+    def _hide_control_help(self, clear_anchor=True):
+        self._cancel_control_help()
+        window = self._control_help_window
+        if window is not None:
+            try:
+                window.dismiss()
+            except Exception:
+                pass
+        if clear_anchor:
+            self._control_help_anchor_ref = None
+            self._control_help_text = ""
+
+    def _on_control_help_enter(self, event, anchor_ref, text):
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        try:
+            anchor = anchor_ref()
+        except Exception:
+            anchor = None
+        if anchor is None:
+            return
+
+        current_anchor = self._control_help_anchor()
+
+        same_tip = (
+            current_anchor is anchor
+            and self._control_help_text == str(text)
+        )
+        if same_tip:
+            try:
+                if self._control_help_call is not None or (
+                    self._control_help_window is not None
+                    and self._control_help_window.IsShown()
+                ):
+                    return
+            except Exception:
+                pass
+
+        self._hide_control_help()
+        self._control_help_anchor_ref = anchor_ref
+        self._control_help_text = str(text)
+        try:
+            self._control_help_call = wx.CallLater(
+                self.CONTROL_TOOLTIP_DELAY_MS,
+                self._show_control_help,
+            )
+        except Exception:
+            self._control_help_call = None
+
+    def _on_control_help_leave(self, event, anchor_ref):
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        try:
+            wx.CallAfter(
+                self._hide_control_help_if_pointer_left,
+                anchor_ref,
+            )
+        except Exception:
+            self._hide_control_help_if_pointer_left(anchor_ref)
+
+    def _hide_control_help_if_pointer_left(self, anchor_ref):
+        current_anchor = self._control_help_anchor()
+        try:
+            leaving_anchor = anchor_ref()
+        except Exception:
+            leaving_anchor = None
+
+        if current_anchor is not leaving_anchor:
+            return
+
+        try:
+            if (
+                leaving_anchor is not None
+                and leaving_anchor.IsShownOnScreen()
+                and leaving_anchor.GetScreenRect().Contains(
+                    wx.GetMousePosition()
+                )
+            ):
+                return
+        except Exception:
+            pass
+
+        self._hide_control_help()
+
+    def _show_control_help(self):
+        self._control_help_call = None
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        anchor = self._control_help_anchor()
+        if anchor is None or not self._control_help_text:
+            return
+
+        try:
+            if not anchor.IsShownOnScreen():
+                return
+            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
+                return
+            if wx.GetMouseState().LeftIsDown():
+
+                self._control_help_call = wx.CallLater(
+                    120,
+                    self._show_control_help,
+                )
+                return
+        except Exception:
+            return
+
+        if self._control_help_window is None:
+            try:
+                owner = getattr(self, "_plugin_window", None)
+                if owner is None:
+                    owner = self.GetTopLevelParent()
+                self._control_help_window = CursorControlHint(owner)
+            except Exception:
+                self._control_help_window = None
+                return
+
+        try:
+            self._control_help_window.set_text(self._control_help_text)
+            self._control_help_window.show_at_pointer(anchor)
+        except Exception:
+            pass
+
+
+class DarkActionPickerDialog(wx.Dialog, _ControlHelp):
 
     def __init__(
         self,
@@ -4388,69 +4685,27 @@ class DarkActionPickerDialog(wx.Dialog):
     ):
         super().__init__(
             parent,
-            title="Manage Blocks to Storage files",
+            title="Manage Plugin Files - Blocks to Storage",
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         _mark_custom_ui_owned(
             self,
             f"{CUSTOM_UI_NAME_PREFIX}:BlocksToStorageSettingsDialog",
         )
-        self._actions = list(actions)
-        self._selection = wx.NOT_FOUND
+        self._selection = None
         self._on_size_changed = on_size_changed
         self.SetBackgroundColour(BLOCKS_TO_STORAGE_THEME["window"])
         _style_title_bar(self, BLOCKS_TO_STORAGE_THEME["window"], BLOCKS_TO_STORAGE_THEME["text"])
-        minimum_size = (
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[0]),
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[1]),
-        )
-        self.SetMinSize(minimum_size)
-
-        requested_size = initial_size
-        if (
-            not isinstance(requested_size, (list, tuple))
-            or len(requested_size) != 2
-            or any(
-                isinstance(value, bool) or not isinstance(value, int)
-                for value in requested_size
-            )
-        ):
-            requested_size = MANAGE_DIALOG_DEFAULT_SIZE
-
-        width = max(minimum_size[0], int(requested_size[0]))
-        height = max(minimum_size[1], int(requested_size[1]))
-        try:
-            display_index = wx.Display.GetFromWindow(parent)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-            width = min(width, max(minimum_size[0], work_area.width))
-            height = min(height, max(minimum_size[1], work_area.height))
-        except Exception:
-            pass
-        self.SetSize((width, height))
-
         root = wx.Panel(self, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
         _mark_custom_ui_owned(root)
         root.SetBackgroundColour(BLOCKS_TO_STORAGE_THEME["window"])
         outer = wx.BoxSizer(wx.VERTICAL)
 
         title = _make_text(root, "MANAGE PLUGIN FILES", point_size=14, bold=True)
-        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 18))
-
-        self._description = _make_text(
-            root,
-            "Choose what to do with Blocks to Storage managed files.",
-            muted=True,
-        )
-        self._description.SetMinSize((-1, _dip(root, 72)))
-        self._description.Wrap(_dip(root, 490))
-        outer.Add(
-            self._description,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
+        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 12))
+        guide = _make_text(root, "Hover over an action for details.", muted=True)
+        outer.AddSpacer(_dip(root, 4))
+        outer.Add(guide, 0, wx.LEFT | wx.RIGHT, _dip(root, 12))
 
         list_card = RoundedPanel(
             root,
@@ -4458,140 +4713,172 @@ class DarkActionPickerDialog(wx.Dialog):
             border=BLOCKS_TO_STORAGE_THEME["border_soft"],
             radius=10,
         )
-        card_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        self._scroll = ModernScrollViewport(
-            list_card,
-            background=BLOCKS_TO_STORAGE_THEME["surface"],
-        )
-        self._list_content = self._scroll.GetContentWindow()
-        self._list_sizer = wx.BoxSizer(wx.VERTICAL)
+        self._scroll = ModernScrollViewport(list_card, background=BLOCKS_TO_STORAGE_THEME["surface"])
+        content = self._scroll.GetContentWindow()
+        layout = wx.BoxSizer(wx.VERTICAL)
         self._rows = []
-        for index, (label, _description) in enumerate(self._actions):
-            row = ModernChoiceOption(
-                self._list_content,
-                label,
-                selected=False,
-            )
-            row.Bind(
-                wx.EVT_BUTTON,
-                lambda _event, item_index=index: self._select(item_index),
-            )
-            row.Bind(
-                wx.EVT_LEFT_DCLICK,
-                lambda _event, item_index=index: self._open(item_index),
-            )
-            self._list_sizer.Add(
-                row,
-                0,
-                wx.EXPAND | wx.BOTTOM,
-                _dip(self._list_content, 4),
-            )
-            self._rows.append(row)
-        self._scroll.SetContentSizer(self._list_sizer)
+        self._choices = {}
+        self._init_control_help()
+        gap = _dip(content, 6)
+        for group in actions:
+            buttons = []
+            for key, label, help_text in group:
+                button = ModernChoiceOption(content, label)
+                button.SetName(label)
+                width, height = button.GetTextExtent(label)
+                button.SetMinSize((width + _dip(button, 26), max(_dip(button, 34), height + _dip(button, 10))))
+                button.Bind(wx.EVT_BUTTON, self._select)
+                button.Bind(wx.EVT_LEFT_DCLICK, self._accept)
+                self._set_control_tooltip(button, help_text)
+                button.Bind(wx.EVT_SET_FOCUS, self._focus)
+                button.Bind(wx.EVT_KILL_FOCUS, self._dismiss)
+                self._choices[button] = key
+                buttons.append(button)
 
-        list_row = wx.BoxSizer(wx.HORIZONTAL)
-        list_row.Add(self._scroll, 1, wx.EXPAND)
-        self._scrollbar = ModernScrollBar(list_card, self._scroll)
-        list_row.Add(
-            self._scrollbar,
-            0,
-            wx.EXPAND | wx.LEFT,
-            _dip(list_card, 4),
-        )
-        card_sizer.Add(list_row, 1, wx.EXPAND | wx.ALL, _dip(list_card, 6))
-        list_card.SetSizer(card_sizer)
-        outer.Add(
-            list_card,
-            1,
-            wx.EXPAND | wx.LEFT | wx.RIGHT,
-            _dip(root, 18),
-        )
+            row = wx.BoxSizer(wx.HORIZONTAL)
+            for index, button in enumerate(buttons):
+                if index:
+                    row.AddSpacer(gap)
+                row.Add(button, 1, wx.EXPAND)
+            if self._rows:
+                layout.AddSpacer(gap)
+            layout.Add(row, 0, wx.EXPAND)
+            self._rows.append(buttons)
 
-        button_row = wx.BoxSizer(wx.HORIZONTAL)
-        button_row.AddStretchSpacer(1)
-        self._open_button = ModernButton(root, "Open", primary=True, compact=True)
+        self._scroll.SetContentSizer(layout)
+        self._scrollbar = ModernScrollBar(list_card, self._scroll, self._dismiss)
+        body = wx.BoxSizer(wx.HORIZONTAL)
+        body.Add(self._scroll, 1, wx.EXPAND | wx.ALL, gap)
+        body.Add(self._scrollbar, 0, wx.EXPAND | wx.TOP | wx.BOTTOM | wx.RIGHT, gap)
+        list_card.SetSizer(body)
+        outer.Add(list_card, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 10))
+
+        footer = wx.BoxSizer(wx.HORIZONTAL)
+        footer.AddStretchSpacer(1)
+        self._open_button = ModernButton(root, "Continue", primary=True, compact=True)
         self._open_button.Enable(False)
-        self._open_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        self._open_button.Bind(wx.EVT_BUTTON, lambda _event: self._open(self._selection))
+        self._open_button.Bind(wx.EVT_BUTTON, self._accept)
         close_button = ModernButton(root, "Close", compact=True)
-        close_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        close_button.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_CANCEL))
-        button_row.Add(self._open_button, 0, wx.LEFT, _dip(root, 8))
-        button_row.Add(close_button, 0, wx.LEFT, _dip(root, 8))
-        outer.Add(
-            button_row,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
-
+        close_button.Bind(wx.EVT_BUTTON, lambda event: self.EndModal(wx.ID_CANCEL))
+        self._set_control_tooltip(self._open_button, "Runs the selected action.")
+        self._set_control_tooltip(close_button, "Closes this window without running an action.")
+        for button in (self._open_button, close_button):
+            width, height = button.GetTextExtent(button.GetLabel())
+            button.SetMinSize((
+                max(_dip(root, 96), width + _dip(root, 26)),
+                max(_dip(root, 34), height + _dip(root, 10)),
+            ))
+            footer.Add(button, 0, wx.LEFT, _dip(root, 8))
+        outer.Add(footer, 0, wx.EXPAND | wx.ALL, _dip(root, 10))
         root.SetSizer(outer)
         dialog_sizer = wx.BoxSizer(wx.VERTICAL)
         dialog_sizer.Add(root, 1, wx.EXPAND)
         self.SetSizer(dialog_sizer)
+
+        tallest = max(button.GetMinSize().height for button in self._choices)
+        list_card.SetMinSize((
+            layout.CalcMin().width + 3 * gap + _dip(root, UI_SCROLLBAR_WIDTH),
+            3 * tallest + 4 * gap,
+        ))
+        minimum = self.ClientToWindowSize(outer.CalcMin())
+        self.SetMinSize(minimum)
+        if not (
+            isinstance(initial_size, (list, tuple))
+            and len(initial_size) == 2
+            and all(type(value) is int and value > 0 for value in initial_size)
+        ):
+            initial_size = MANAGE_DIALOG_DEFAULT_SIZE
+        width, height = initial_size
+        index = wx.Display.GetFromWindow(parent)
+        if index != wx.NOT_FOUND:
+            area = wx.Display(index).GetClientArea()
+            width, height = min(width, area.width), min(height, area.height)
+        self.SetSize((max(minimum.width, width), max(minimum.height, height)))
         self.CenterOnParent()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.Bind(wx.EVT_SIZE, self._on_size)
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self.Bind(wx.EVT_SHOW, self._on_show)
+        self.Bind(wx.EVT_MOVE, self._dismiss)
+        list_card.Bind(wx.EVT_SIZE, self._fit_list)
 
-    def _sync_scroll_area(self):
-        try:
-            self._scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self._scrollbar.sync()
-        except Exception:
-            pass
+    def _on_show(self, event):
+        if event.IsShown():
+            self.Layout()
+            self._fit_list()
+            self._rows[0][0].SetFocus()
+        else:
+            self._dismiss()
+        event.Skip()
+
+    def _fit_list(self, event=None):
+        if event is not None:
+            event.Skip()
+        card = self._scroll.GetParent()
+        height = card.GetClientSize().height - 2 * _dip(card, 6)
+        layout = self._scroll.GetContentWindow().GetSizer()
+        self._scrollbar.Show(layout.CalcMin().height > height)
+        card.Layout()
+        self._scrollbar.sync()
+        focused = wx.Window.FindFocus()
+        if focused in self._choices:
+            self._scroll.ScrollChildIntoView(focused)
 
     def _on_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self._dismiss()
+        if self._on_size_changed is not None:
+            self._on_size_changed(self)
+        event.Skip()
 
-        callback = self._on_size_changed
-        if callback is not None:
-            try:
-                callback(self)
-            except Exception:
-                pass
+    def _dismiss(self, event=None):
+        self._hide_control_help()
+        if event is not None:
+            event.Skip()
+
+    def _focus(self, event):
+        self._scroll.ScrollChildIntoView(event.GetEventObject())
+        self._scrollbar.Refresh(False)
+        event.Skip()
 
     def GetSelection(self):
         return self._selection
 
-    def _select(self, index):
-        if not (0 <= index < len(self._actions)):
-            return
-        self._selection = index
-        for row_index, row in enumerate(self._rows):
-            row.SetSelected(row_index == index)
-        self._description.SetLabel(self._actions[index][1])
-        self._description.Wrap(max(_dip(self, 320), self.GetClientSize().width - _dip(self, 70)))
+    def _select(self, event):
+        button = event.GetEventObject()
+        self._selection = self._choices[button]
+        for other in self._choices:
+            other.SetSelected(other is button)
         self._open_button.Enable(True)
-        self.Layout()
 
-    def _open(self, index):
-        if 0 <= index < len(self._actions):
-            self._selection = index
+    def _accept(self, event):
+        button = event.GetEventObject()
+        if button in self._choices:
+            self._selection = self._choices[button]
+        if self._selection is not None:
             self.EndModal(wx.ID_OK)
 
     def _on_char_hook(self, event):
         key = event.GetKeyCode()
+        self._dismiss()
         if key == wx.WXK_ESCAPE:
             self.EndModal(wx.ID_CANCEL)
             return
-        if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and self._selection != wx.NOT_FOUND:
-            self.EndModal(wx.ID_OK)
-            return
+        button = wx.Window.FindFocus()
+        if button in self._choices:
+            if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+                self._selection = self._choices[button]
+                self.EndModal(wx.ID_OK)
+                return
+            if key in (wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_UP, wx.WXK_DOWN):
+                row = next(i for i, line in enumerate(self._rows) if button in line)
+                column = self._rows[row].index(button)
+                if key in (wx.WXK_LEFT, wx.WXK_RIGHT):
+                    column += 1 if key == wx.WXK_RIGHT else -1
+                else:
+                    row += 1 if key == wx.WXK_DOWN else -1
+                if 0 <= row < len(self._rows):
+                    line = self._rows[row]
+                    line[max(0, min(column, len(line) - 1))].SetFocus()
+                return
         event.Skip()
 
 class ModernTextField(RoundedPanel):
@@ -4688,19 +4975,12 @@ def _apply_rounded_window_shape(window, radius=10):
             region = wx.Region(0, 0, width, height)
         else:
             region = None
-            for y in range(height):
-                inset = _rounded_scanline_inset(
-                    width,
-                    height,
-                    radius_px,
-                    y,
-                )
-                row_width = max(1, width - inset * 2)
-                row = wx.Region(inset, y, row_width, 1)
+            for left, top, span, depth in _rounded_bands(width, height, radius_px):
+                band = wx.Region(left, top, max(1, span), depth)
                 if region is None:
-                    region = row
+                    region = band
                 else:
-                    region.Union(row)
+                    region.Union(band)
 
         result = window.SetShape(region)
         return result is not False
@@ -4794,133 +5074,40 @@ def _apply_rounded_child_shape(window, radius=10):
 
     return _apply_rounded_window_shape(window, radius)
 
-class _PortableAnchoredConsoleHint(wx.Frame):
+def _hint_position(anchor, size, *, at_pointer):
+    width, height = size
+    if at_pointer:
+        origin = wx.GetMousePosition()
+        gap = _dip(anchor, 16)
+        below = _dip(anchor, 20)
+        x = origin.x + gap
+        y = origin.y + below
+    else:
+        origin = anchor.ClientToScreen((0, 0))
+        box = anchor.GetClientSize()
+        gap = _dip(anchor, 10)
+        x = origin.x + box.width + gap
+        y = origin.y + max(0, (box.height - height) // 2)
 
-    def __init__(self, owner, text):
+    area = _work_area(anchor, origin)
+    if x + width > area.GetRight():
+        x = origin.x - width - gap
+    if at_pointer and y + height > area.GetBottom():
+        y = origin.y - height - below
+    return (max(area.x, min(x, area.GetRight() - width)),
+            max(area.y, min(y, area.GetBottom() - height)))
+
+class _PortableTooltipFrame(wx.Frame):
+
+    def __init__(self, owner, name, text=None):
         style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
         style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
         style |= getattr(wx, "FRAME_SHAPED", 0)
         super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableConsoleHint",
-        )
+        _mark_custom_ui_owned(self, f"{CUSTOM_UI_NAME_PREFIX}:{name}")
         self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
         try:
-            self.SetBackgroundColour(self._shape_edge_colour)
-            self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        except Exception:
-            pass
-
-        panel = RoundedPanel(
-            self,
-            background=BLOCKS_TO_STORAGE_THEME["surface"],
-            border=TOOLTIP_BORDER_COLOUR,
-            radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
-        )
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        panel.SetSizer(sizer)
-        label = _make_text(panel, text, point_size=8, muted=False)
-        label.Wrap(_dip(panel, 260))
-        sizer.Add(label, 0, wx.ALL | wx.EXPAND, _dip(panel, 10))
-
-        frame_sizer = wx.BoxSizer(wx.VERTICAL)
-        frame_sizer.Add(panel, 1, wx.EXPAND)
-        self.SetSizerAndFit(frame_sizer)
-        self.Bind(wx.EVT_SIZE, self._on_shape_size)
-        _apply_rounded_window_shape(self, self._shape_radius)
-
-    def _on_shape_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
-        except Exception:
-            _apply_rounded_window_shape(self, self._shape_radius)
-
-    def show_for(self, anchor):
-        try:
-            _apply_rounded_window_shape(self, self._shape_radius)
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            hint_size = self.GetSize()
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = (
-                anchor_origin.y
-                + max(0, (anchor_size.height - hint_size.height) // 2)
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = anchor_origin.x - hint_size.width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
-            if callable(show_without_activating):
-                show_without_activating()
-            else:
-                self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def dismiss(self):
-        try:
-            self.Hide()
-        except Exception:
-            pass
-
-class _PortableCursorControlHint(wx.Frame):
-
-    def __init__(self, owner):
-        style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
-        style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
-        style |= getattr(wx, "FRAME_SHAPED", 0)
-        super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableControlHint",
-        )
-        self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
-        try:
-            self.SetBackgroundColour(self._shape_edge_colour)
+            self.SetBackgroundColour(TOOLTIP_BORDER_COLOUR)
             self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         except Exception:
             pass
@@ -4930,27 +5117,24 @@ class _PortableCursorControlHint(wx.Frame):
             background=BLOCKS_TO_STORAGE_THEME["surface"],
             border=TOOLTIP_BORDER_COLOUR,
             radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
+            clear_background=TOOLTIP_BORDER_COLOUR,
         )
-        self._label = _make_text(
-            self._panel,
-            "",
-            point_size=8,
-            muted=False,
-        )
+        self._label = _make_text(self._panel, "" if text is None else text, point_size=8)
+        if text is not None:
+            self._label.Wrap(_dip(self._panel, CONSOLE_HINT_WIDTH))
         panel_sizer = wx.BoxSizer(wx.VERTICAL)
-        panel_sizer.Add(
-            self._label,
-            0,
-            wx.ALL | wx.EXPAND,
-            _dip(self._panel, 10),
-        )
+        panel_sizer.Add(self._label, 0, wx.ALL | wx.EXPAND, _dip(self._panel, 10))
         self._panel.SetSizer(panel_sizer)
 
         frame_sizer = wx.BoxSizer(wx.VERTICAL)
         frame_sizer.Add(self._panel, 1, wx.EXPAND)
-        self.SetSizer(frame_sizer)
+        if text is None:
+            self.SetSizer(frame_sizer)
+        else:
+            self.SetSizerAndFit(frame_sizer)
         self.Bind(wx.EVT_SIZE, self._on_shape_size)
+        if text is not None:
+            _apply_rounded_window_shape(self, self._shape_radius)
 
     def _on_shape_size(self, event):
         try:
@@ -4958,73 +5142,22 @@ class _PortableCursorControlHint(wx.Frame):
         except Exception:
             pass
         try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             _apply_rounded_window_shape(self, self._shape_radius)
 
-    def set_text(self, text):
-        try:
-            self._label.SetLabel(str(text))
-            self._label.Wrap(_dip(self._panel, 300))
-            self._panel.Layout()
-            self.GetSizer().Fit(self)
-            _apply_rounded_window_shape(self, self._shape_radius)
-        except Exception:
-            pass
-
-    def show_at_pointer(self, anchor):
+    def _show_hint(self, anchor, *, at_pointer):
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
-            pointer = wx.GetMousePosition()
-            hint_size = self.GetSize()
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = pointer.x - hint_size.width - offset_x
-            if y + hint_size.height > work_area.GetBottom():
-                y = pointer.y - hint_size.height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
+            self.Move(_hint_position(anchor, self.GetSize(), at_pointer=at_pointer))
+            show_without_activating = getattr(self, "ShowWithoutActivating", None)
             if callable(show_without_activating):
                 show_without_activating()
             else:
                 self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
+            if not at_pointer or not isinstance(self.GetParent(), wx.Dialog):
+                self.Raise()
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             pass
 
@@ -5033,6 +5166,32 @@ class _PortableCursorControlHint(wx.Frame):
             self.Hide()
         except Exception:
             pass
+
+class _PortableAnchoredConsoleHint(_PortableTooltipFrame):
+
+    def __init__(self, owner, text):
+        super().__init__(owner, "PortableConsoleHint", text)
+
+    def show_for(self, anchor):
+        self._show_hint(anchor, at_pointer=False)
+
+class _PortableCursorControlHint(_PortableTooltipFrame):
+
+    def __init__(self, owner):
+        super().__init__(owner, "PortableControlHint")
+
+    def set_text(self, text):
+        try:
+            self._label.SetLabel(str(text))
+            self._label.Wrap(_dip(self._panel, CONTROL_HINT_WIDTH))
+            self._panel.Layout()
+            self.GetSizer().Fit(self)
+            _apply_rounded_window_shape(self, self._shape_radius)
+        except Exception:
+            pass
+
+    def show_at_pointer(self, anchor):
+        self._show_hint(anchor, at_pointer=True)
 
 if os.name == "nt":
     class _WinPoint(ctypes.Structure):
@@ -5205,30 +5364,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_STYLE = -16
             GWL_EXSTYLE = -20
@@ -5245,61 +5381,16 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             WS_EX_LAYERED = 0x00080000
             WS_EX_NOACTIVATE = 0x08000000
 
-            style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_STYLE,
-                )
-            )
-            style &= ~(
-                WS_BORDER
-                | WS_DLGFRAME
-                | WS_THICKFRAME
-                | WS_CAPTION
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_STYLE,
-                ctypes.c_ssize_t(style),
-            )
+            hwnd = ctypes.c_void_p(handle)
+            style = int(get_window_long(hwnd, GWL_STYLE))
+            style &= ~(WS_BORDER | WS_DLGFRAME | WS_THICKFRAME | WS_CAPTION)
+            set_window_long(hwnd, GWL_STYLE, ctypes.c_ssize_t(style))
 
-            ex_style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_EXSTYLE,
-                )
-            )
+            ex_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             ex_style &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE)
-            ex_style |= (
-                WS_EX_LAYERED
-                | WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE
-                | WS_EX_TRANSPARENT
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_EXSTYLE,
-                ctypes.c_ssize_t(ex_style),
-            )
-
-            SWP_NOSIZE = 0x0001
-            SWP_NOMOVE = 0x0002
-            SWP_NOZORDER = 0x0004
-            SWP_NOACTIVATE = 0x0010
-            SWP_FRAMECHANGED = 0x0020
-            user32.SetWindowPos(
-                ctypes.c_void_p(handle),
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOSIZE
-                | SWP_NOMOVE
-                | SWP_NOZORDER
-                | SWP_NOACTIVATE
-                | SWP_FRAMECHANGED,
-            )
+            ex_style |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+            set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(ex_style))
+            _refresh_window_frame(user32, hwnd)
             return True
         except Exception:
             return False
@@ -5656,66 +5747,35 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             except Exception:
                 pass
 
-class _WindowsLayeredAnchoredConsoleHint(
-    _WindowsLayeredTooltipFrame
-):
+    def _show_layered_hint(self, anchor, *, at_pointer):
+        try:
+            position = _hint_position(anchor, self._rendered_size, at_pointer=at_pointer)
+            if self._update_layered_window(*position):
+                if self._fallback is not None:
+                    self._fallback.dismiss()
+                return True
+        except Exception:
+            pass
+        return False
+
+class _WindowsLayeredAnchoredConsoleHint(_WindowsLayeredTooltipFrame):
 
     def __init__(self, owner, text):
-        super().__init__(owner, max_text_width=260)
+        super().__init__(owner, max_text_width=CONSOLE_HINT_WIDTH)
         self._text = str(text)
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        try:
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            width, height = self._rendered_size
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = anchor_origin.y + max(
-                0,
-                (anchor_size.height - height) // 2,
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = anchor_origin.x - width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=False):
+            return
         if self._fallback is None:
-            self._fallback = _PortableAnchoredConsoleHint(
-                self._owner,
-                self._text,
-            )
+            self._fallback = _PortableAnchoredConsoleHint(self._owner, self._text)
         self._fallback.show_for(anchor)
 
-class _WindowsLayeredCursorControlHint(
-    _WindowsLayeredTooltipFrame
-):
+class _WindowsLayeredCursorControlHint(_WindowsLayeredTooltipFrame):
 
     def __init__(self, owner):
-        super().__init__(owner, max_text_width=300)
+        super().__init__(owner, max_text_width=CONTROL_HINT_WIDTH)
 
     def set_text(self, text):
         self._text = str(text)
@@ -5724,45 +5784,10 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        try:
-            pointer = wx.GetMousePosition()
-            width, height = self._rendered_size
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = pointer.x - width - offset_x
-            if y + height > work_area.GetBottom():
-                y = pointer.y - height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=True):
+            return
         if self._fallback is None:
-            self._fallback = _PortableCursorControlHint(
-                self._owner
-            )
+            self._fallback = _PortableCursorControlHint(self._owner)
             self._fallback.set_text(self._text)
         self._fallback.show_at_pointer(anchor)
 
@@ -6008,7 +6033,7 @@ class BlocksToStorageWindow(wx.Frame):
             host._update_launcher_status(bool(event.IsShown()))
         event.Skip()
 
-class PluginClassName(wx.Panel, DefaultOperationUI):
+class PluginClassName(wx.Panel, _ControlHelp, DefaultOperationUI):
     SETTINGS_VIEWPORT_HEIGHT = 310
     SETTINGS_GROW_PROPORTION = 4
     CONSOLE_GROW_PROPORTION = 1
@@ -6016,7 +6041,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     CONSOLE_MIN_CARD_HEIGHT = 194
     FLOATING_CONSOLE_VISIBLE_MIN_HEIGHT = 720
     CONSOLE_TOOLTIP_DELAY_MS = 650
-    CONTROL_TOOLTIP_DELAY_MS = 550
 
     SINGLE_CONTAINER_SLOT_COUNT = 27
     DOUBLE_CHEST_SLOT_COUNT = 54
@@ -9598,6 +9622,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._world_platform = getattr(world.level_wrapper, "platform", "universal")
         self._world_version = getattr(world.level_wrapper, "version", None)
         self._scan_order: List[str] = []
+        self._report_aliases = {}
         self._report_lines: List[str] = []
         self._last_report_text = ""
 
@@ -9613,25 +9638,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._operation_ui_generation = 0
         self._active_operation_ui_generation = 0
         self._operation_button_restore_call = None
-        self._control_help_window = None
-        self._control_help_call = None
-        self._control_help_anchor_ref = None
-        self._control_help_text = ""
+        self._init_control_help()
 
         self._tooltips_suspended = False
         self._console_help_window = None
         self._console_help_call = None
         self._console_help_hovered = False
         self._console_help_text = (
-            "Shows the current Blocks to Storage report. Click or focus the "
-            "console to read, select, and copy text without the help bubble remaining open."
+            "Shows the latest export report. Select text in the console to copy it."
         )
         self._storage_icon_cache = AmuletStorageIconCache()
 
         self._fast_scan_failed = False
-        self._fast_scan_fail_reason = ""
-        self._fast_clear_failed = False
-        self._fast_clear_fail_reason = ""
         self._ambiguous_fast_scan_fallbacks = 0
         self._missing_scan_chunks: Set[Tuple[int, int]] = set()
         self._unresolved_write_attempt_counts = collections.defaultdict(int)
@@ -9639,7 +9657,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._external_language_aliases: Dict[str, Tuple[str, str]] = {}
         self._found_entries_aliases: Dict[str, Tuple[str, str]] = {}
         self._found_entries_raw_entries: Dict[str, str] = {}
-        self._external_language_loaded_path = ""
         self._external_language_load_error = ""
         self._external_language_loaded_count = 0
         self._external_language_used: Dict[str, Tuple[str, str, str]] = {}
@@ -9697,7 +9714,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             Tuple[str, Tuple[Tuple[str, str], ...]], Optional[str]
         ] = {}
 
-        self._configure_tooltips()
         self._build_launcher_ui()
         self._build_floating_ui()
         self._initialize_settings_persistence()
@@ -9730,6 +9746,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             primary=True,
             compact=True,
         )
+        self._set_control_tooltip(self.open_window_button, "Opens the Blocks to Storage window or brings it to the front.")
         self.open_window_button.Bind(wx.EVT_BUTTON, self._show_plugin_window)
         outer.Add(
             self.open_window_button,
@@ -9858,12 +9875,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if parent_sizer is not None
             else self.settings_sizer
         )
-        target_sizer.Add(
-            card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(target_sizer, card)
         self._update_collapsible_settings_section(label)
         return card, content_sizer
 
@@ -10067,24 +10079,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             icon_provider=self._storage_icon_cache,
             show_icons=True,
         )
-        self.show_storage_icons_cb = ModernCheckBox(
-            storage_card,
-            "Show visual storage selectors",
-            True,
-        )
-        self._set_control_tooltip(
-            self.show_storage_icons_cb,
+        self._add_checkbox(
+            storage_card, storage_sizer, "show_storage_icons_cb",
+            "Show visual storage selectors", True,
             "Shows locally available storage artwork and shulker color swatches. "
             "Text-only selection remains available when disabled or when artwork is unavailable.",
         )
-        _tighten_gap_before_checkbox(storage_sizer)
-        storage_sizer.Add(
-            self.show_storage_icons_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        storage_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(storage_sizer)
         self.shulker_color_row = wx.BoxSizer(wx.VERTICAL)
         self.shulker_color_label = _make_text(
@@ -10160,12 +10160,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        self.settings_sizer.Add(
-            storage_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, storage_card)
 
         export_card, export_sizer = self._create_card(
             self.settings_content_panel,
@@ -10181,12 +10176,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Sorts block types by their Minecraft Bedrock Edition display names before packing them into storage. Turning this off keeps first-seen scan order.",
         )
         _add_checkbox_group_bottom_spacing(export_sizer)
-        self.settings_sizer.Add(
-            export_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, export_card)
 
         groups_card, groups_sizer = self._create_card(
             self.settings_content_panel,
@@ -10238,12 +10228,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        self.settings_sizer.Add(
-            groups_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, groups_card)
 
         nested_card, nested_sizer = self._create_card(
             self.settings_content_panel,
@@ -10327,12 +10312,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             0,
             wx.EXPAND,
         )
-        self.settings_sizer.Add(
-            nested_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, nested_card)
 
         _performance_card, performance_sizer = self._create_collapsible_card(
             self.settings_content_panel,
@@ -10479,12 +10459,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             f"Scans the configured language file before each operation and atomically adds safe missing display-name entries to {self.FOUND_ENTRIES_FILENAME}.",
         )
         _add_checkbox_group_bottom_spacing(display_sizer)
-        self.settings_sizer.Add(
-            display_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, display_card)
 
         conversion_card, conversion_sizer = self._create_card(
             self.settings_content_panel,
@@ -10500,12 +10475,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             f"Reads reviewed local block-to-item rules from {self.CONVERSION_ENTRIES_FILENAME}. Built-in verified conversions keep priority.",
         )
         _add_checkbox_group_bottom_spacing(conversion_sizer)
-        self.settings_sizer.Add(
-            conversion_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, conversion_card)
 
         _diagnostics_card, diagnostics_sizer = self._create_collapsible_card(
             self.settings_content_panel,
@@ -10520,7 +10490,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "include_item_frame_audit",
             "Include item frame label audit in report",
             False,
-            "Adds detailed item-frame label diagnostics to the export report. Leave disabled during normal use.",
+            "Shows each placed frame and its storage relative to the selection, the planned slot count, item, damage value, facing direction and block tag status.",
         )
         self._add_checkbox(
             diagnostics_parent,
@@ -10528,7 +10498,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "include_display_name_audit",
             "Include display-name ABC audit in report",
             False,
-            "Adds display-name and ABC sorting diagnostics without changing conversion or placement.",
+            "Lists items with missing names or different sort keys. Custom display text stays out of the report.",
         )
         self._add_checkbox(
             diagnostics_parent,
@@ -10601,7 +10571,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         files_card, files_sizer = self._create_card(
             self.settings_content_panel,
             "Plugin Files",
-            "Manage settings and optional Blocks to Storage data files without affecting worlds or unrelated files.",
+            "Manage saved settings, backups and optional data files without changing your worlds.",
         )
         self.manage_plugin_files_button = ModernButton(
             files_card,
@@ -10609,7 +10579,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         self._set_control_tooltip(
             self.manage_plugin_files_button,
-            "Create, delete, open, reset, repair, import, export, or update the files owned by Blocks to Storage.",
+            "Opens tools to save, back up, import, repair, reset or delete settings. "
+            "You can also open the settings or plugin folder and manage local block names "
+            "and conversions.",
         )
         files_sizer.Add(
             self.manage_plugin_files_button,
@@ -10617,12 +10589,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        self.settings_sizer.Add(
-            files_card,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CARD_MARGIN,
-        )
+        _place_settings_card(self.settings_sizer, files_card)
         self.settings_sizer.AddSpacer(_dip(self.scroll, 4))
 
         settings_row.Add(self.scroll, 1, wx.EXPAND)
@@ -10665,7 +10632,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.status = _make_text(status_card, "Ready", point_size=9)
         self._set_control_tooltip(
             self.status,
-            "Shows the current operation state and most recent result.",
+            "Shows the current status and the most recent result.",
         )
         status_sizer.Add(
             status_caption,
@@ -10704,7 +10671,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.save_report_button.SetAvailable(False)
         self._set_control_tooltip(
             self.save_report_button,
-            "Saves the latest export report as a UTF-8 text file.",
+            "Saves the latest report as a text file.",
         )
         action_row.Add(
             self.save_report_button,
@@ -10715,7 +10682,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self.console_toggle_button = ModernButton(footer, "Hide Console", compact=True)
         self._set_control_tooltip(
             self.console_toggle_button,
-            "Hide or show the report console without clearing its content.",
+            "Shows or hides the report without clearing it.",
         )
         self.console_toggle_button.Bind(wx.EVT_BUTTON, self._toggle_console)
         action_row.Add(self.console_toggle_button, 1, wx.EXPAND)
@@ -10748,35 +10715,35 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND,
             _dip(self.console_card, 12),
         )
-        self.text = wx.TextCtrl(
-            self.console_card,
-            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE,
-            size=(-1, self.CONSOLE_MIN_TEXT_HEIGHT),
-        )
-        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
-        self.text.SetForegroundColour(BLOCKS_TO_STORAGE_THEME["console_text"])
-        self.text.SetBackgroundColour(BLOCKS_TO_STORAGE_THEME["console_bg"])
-        try:
-            wx.CallAfter(_try_apply_dark_native_theme, self.text)
-        except Exception:
-            pass
-        try:
-            self.text.SetFont(
-                wx.Font(
-                    9,
-                    wx.FONTFAMILY_TELETYPE,
-                    wx.FONTSTYLE_NORMAL,
-                    wx.FONTWEIGHT_NORMAL,
-                )
+        font = wx.Font(9, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+        if stc is not None:
+            console = _ReportView(self.console_card, font)
+            self.text = console.text
+            self._write_console = console.write
+        else:
+
+            console = self.text = wx.TextCtrl(
+                self.console_card, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE
             )
-        except Exception:
-            pass
-        self.text.SetMinSize(
+            self.text.SetFont(font)
+            self.text.SetForegroundColour(BLOCKS_TO_STORAGE_THEME["console_text"])
+            self.text.SetBackgroundColour(BLOCKS_TO_STORAGE_THEME["console_bg"])
+            wx.CallAfter(_try_apply_dark_native_theme, self.text)
+
+            def write_line(line):
+                if line:
+                    console.AppendText(line)
+                else:
+                    console.SetValue("")
+
+            self._write_console = write_line
+        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
+        console.SetMinSize(
             (_dip(self.console_card, 340), _dip(self.console_card, self.CONSOLE_MIN_TEXT_HEIGHT))
         )
         self.console_card.SetMinSize((-1, _dip(root, self.CONSOLE_MIN_CARD_HEIGHT)))
         console_sizer.Add(
-            self.text,
+            console,
             1,
             wx.ALL | wx.EXPAND,
             _dip(self.console_card, 12),
@@ -10800,28 +10767,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             0,
             self.MAX_GROUP_SPACING,
         )
-        self.storage_choice.Bind(wx.EVT_CHOICE, self._on_storage_choice_changed)
-        self.separate_types.Bind(wx.EVT_CHECKBOX, self._on_separate_types_changed)
-        self.use_nested_shulker_storage.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_nested_shulker_storage_changed,
-        )
-        self.use_found_entries_cache.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_display_name_dependency_changed,
-        )
-        self.use_installed_language_data.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_installed_language_data_changed,
-        )
-        self.auto_detect_language_file.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_auto_detect_language_file_changed,
-        )
-        self.save_found_language_entries.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_display_name_dependency_changed,
-        )
+        self.storage_choice.Bind(wx.EVT_CHOICE, self._on_option_visibility_changed)
+        for control in (
+            self.separate_types,
+            self.use_nested_shulker_storage,
+            self.use_found_entries_cache,
+            self.use_installed_language_data,
+            self.auto_detect_language_file,
+            self.save_found_language_entries,
+        ):
+            control.Bind(wx.EVT_CHECKBOX, self._on_option_visibility_changed)
         self.show_storage_icons_cb.Bind(
             wx.EVT_CHECKBOX,
             self._on_storage_icon_visibility_changed,
@@ -10915,10 +10870,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 window.CentreOnScreen()
             return
         try:
-            display_index = wx.Display.GetFromWindow(owner)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
+            work_area = _work_area(owner)
             max_x = work_area.x + max(0, work_area.width - window_size.width)
             max_y = work_area.y + max(0, work_area.height - window_size.height)
             desired_x = max(work_area.x, min(desired_x, max_x))
@@ -11014,10 +10966,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         width = max(minimum_width, int(saved_size[0]))
         height = max(minimum_height, int(saved_size[1]))
         try:
-            display_index = wx.Display.GetFromWindow(self.open_window_button)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
+            work_area = _work_area(self.open_window_button)
             width = min(width, max(minimum_width, work_area.width))
             height = min(height, max(minimum_height, work_area.height))
         except Exception:
@@ -11038,10 +10987,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._last_manage_dialog_size = list(MANAGE_DIALOG_DEFAULT_SIZE)
         return list(self._last_manage_dialog_size)
 
-    def _remember_manage_dialog_size(self, dialog):
+    def _remember_manage_dialog_size(self, dialog, save_size=True):
         if dialog is None or self._settings_config_applying:
             return
         try:
+            if dialog.IsIconized() or dialog.IsMaximized():
+                return
             size = dialog.GetSize()
             self._last_manage_dialog_size = [
                 max(MANAGE_DIALOG_MIN_SIZE[0], int(size.width)),
@@ -11049,7 +11000,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             ]
         except Exception:
             return
-        self._schedule_settings_config_save()
+        if save_size:
+            self._schedule_settings_config_save()
 
     def _apply_saved_manage_dialog_size(self, data):
         if not isinstance(data, dict):
@@ -11204,11 +11156,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if scroll is None:
             return
         try:
-            scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self.settings_scrollbar.sync()
+            bar = getattr(self, "settings_scrollbar", None)
+            if bar is None:
+                scroll._modern_sync_layout()
+            else:
+                bar.sync()
         except Exception:
             pass
 
@@ -11358,235 +11310,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 pass
         event.Skip()
 
-    def _tooltip_targets(self, window):
-        result = []
-        stack = [window]
-        seen = set()
-        while stack:
-            current = stack.pop()
-            if current is None or id(current) in seen:
-                continue
-            seen.add(id(current))
-            result.append(current)
-            try:
-                stack.extend(list(current.GetChildren()))
-            except Exception:
-                pass
-        return result
-
-    def _set_control_tooltip(self, window, text):
-        if window is None or not str(text).strip():
-            return
-        tooltip_text = str(text)
-        root_ref = weakref.ref(window)
-        for target in self._tooltip_targets(window):
-            try:
-                target.SetToolTip(None)
-            except Exception:
-                pass
-
-            def on_enter(event, anchor_ref=root_ref, value=tooltip_text):
-                self._on_control_help_enter(event, anchor_ref, value)
-
-            def on_leave(event, anchor_ref=root_ref):
-                self._on_control_help_leave(event, anchor_ref)
-
-            def on_interaction(event):
-                self._hide_control_help()
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
-
-            try:
-                target.Bind(wx.EVT_ENTER_WINDOW, on_enter)
-                target.Bind(wx.EVT_LEAVE_WINDOW, on_leave)
-                target.Bind(wx.EVT_LEFT_DOWN, on_interaction)
-                target.Bind(wx.EVT_RIGHT_DOWN, on_interaction)
-                target.Bind(wx.EVT_MIDDLE_DOWN, on_interaction)
-                target.Bind(wx.EVT_SET_FOCUS, on_interaction)
-            except Exception:
-                pass
-
     def _set_tooltips_suspended(self, suspended):
         self._tooltips_suspended = bool(suspended)
         if self._tooltips_suspended:
             self._console_help_hovered = False
             self._hide_control_help()
             self._hide_console_help()
-
-    def _cancel_control_help(self):
-        pending = self._control_help_call
-        self._control_help_call = None
-        if pending is not None:
-            try:
-                pending.Stop()
-            except Exception:
-                pass
-
-    def _hide_control_help(self, clear_anchor=True):
-        self._cancel_control_help()
-        window = self._control_help_window
-        if window is not None:
-            try:
-                window.dismiss()
-            except Exception:
-                pass
-        if clear_anchor:
-            self._control_help_anchor_ref = None
-            self._control_help_text = ""
-
-    def _on_control_help_enter(self, event, anchor_ref, text):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = anchor_ref()
-        except Exception:
-            anchor = None
-        if anchor is None:
-            return
-
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-
-        same_tip = (
-            current_anchor is anchor
-            and self._control_help_text == str(text)
-        )
-        if same_tip:
-            try:
-                if self._control_help_call is not None or (
-                    self._control_help_window is not None
-                    and self._control_help_window.IsShown()
-                ):
-                    return
-            except Exception:
-                pass
-
-        self._hide_control_help()
-        self._control_help_anchor_ref = anchor_ref
-        self._control_help_text = str(text)
-        try:
-            self._control_help_call = wx.CallLater(
-                self.CONTROL_TOOLTIP_DELAY_MS,
-                self._show_control_help,
-            )
-        except Exception:
-            self._control_help_call = None
-
-    def _on_control_help_leave(self, event, anchor_ref):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        try:
-            wx.CallAfter(
-                self._hide_control_help_if_pointer_left,
-                anchor_ref,
-            )
-        except Exception:
-            self._hide_control_help_if_pointer_left(anchor_ref)
-
-    def _hide_control_help_if_pointer_left(self, anchor_ref):
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-        try:
-            leaving_anchor = anchor_ref()
-        except Exception:
-            leaving_anchor = None
-
-        if current_anchor is not leaving_anchor:
-            return
-
-        try:
-            if (
-                leaving_anchor is not None
-                and leaving_anchor.IsShownOnScreen()
-                and leaving_anchor.GetScreenRect().Contains(
-                    wx.GetMousePosition()
-                )
-            ):
-                return
-        except Exception:
-            pass
-
-        self._hide_control_help()
-
-    def _show_control_help(self):
-        self._control_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            anchor = None
-        if anchor is None or not self._control_help_text:
-            return
-
-        try:
-            if not anchor.IsShownOnScreen():
-                return
-            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
-                return
-            if wx.GetMouseState().LeftIsDown():
-
-                self._control_help_call = wx.CallLater(
-                    120,
-                    self._show_control_help,
-                )
-                return
-        except Exception:
-            return
-
-        if self._control_help_window is None:
-            try:
-                owner = getattr(self, "_plugin_window", None)
-                if owner is None:
-                    owner = self.GetTopLevelParent()
-                self._control_help_window = CursorControlHint(owner)
-            except Exception:
-                self._control_help_window = None
-                return
-
-        try:
-            self._control_help_window.set_text(self._control_help_text)
-            self._control_help_window.show_at_pointer(anchor)
-        except Exception:
-            pass
 
     def _cancel_console_help(self):
         pending = self._console_help_call
@@ -11599,9 +11328,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _hide_console_help(self):
         self._cancel_console_help()
-        if self._console_help_window is not None:
+        window = self._console_help_window
+        if window is not None:
             try:
-                self._console_help_window.Hide()
+                window.dismiss()
             except Exception:
                 pass
 
@@ -11610,11 +11340,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             event.Skip()
         except Exception:
             pass
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
+        if self._help_blocked():
             self._console_help_hovered = False
             self._hide_console_help()
             return
@@ -11633,6 +11359,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             event.Skip()
         except Exception:
             pass
+        try:
+            screen_point = wx.GetMousePosition()
+            console_rect = self.console_card.GetScreenRect()
+            if console_rect.Contains(screen_point):
+                return
+        except Exception:
+            pass
         self._console_help_hovered = False
         self._hide_console_help()
 
@@ -11646,13 +11379,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _show_console_help(self):
         self._console_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-            or not self._console_help_hovered
-            or not self._console_visible
-        ):
+        if self._help_blocked() or not self._console_help_hovered or not self._console_visible:
             self._hide_console_help()
             return
         try:
@@ -11682,14 +11409,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     def enable(self):
         self._selection = BlockSelectionBehaviour(self.canvas)
         self._selection.enable()
-
-    def _configure_tooltips(self) -> None:
-        try:
-            wx.ToolTip.SetDelay(450)
-            wx.ToolTip.SetAutoPop(28000)
-            wx.ToolTip.SetReshow(250)
-        except Exception:
-            pass
 
     def _on_collapsible_settings_section_toggled(self, event, label: str) -> None:
         self._update_collapsible_settings_section(label)
@@ -12101,19 +11820,36 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 return item_key, source
         return None, ""
 
+    def _report_item(self, value):
+        if not value:
+            return "(none)"
+        text = str(value)
+        if text in {"(none)", "(translation failed)", "(not run)", "(not exported)", "(unavailable)", "(unknown)", "<unknown>", "<none>"}:
+            return text
+        namespace, separator, key = text.partition(":")
+        if not separator:
+            key = text
+        elif namespace not in ("minecraft", "universal_minecraft"):
+            key = ""
+        if key and (key in self.BEDROCK_EN_US_DISPLAY_NAMES or key in self.LEGACY_DISPLAY_NAME_ALIASES):
+            return text
+        aliases = self._report_aliases
+        number = aliases.setdefault(text, len(aliases) + 1)
+        return f"Other ID {number}"
+
+    def _report_world_format(self):
+        edition = {"bedrock": "Bedrock Edition", "java": "Java Edition"}.get(self._world_platform, "Other edition")
+        version = self._world_version
+        parts = version if isinstance(version, (tuple, list)) else (version,)
+        if 1 <= len(parts) <= 5 and all(type(part) is int and 0 <= part <= 99999 for part in parts):
+            return edition + " / " + ".".join(map(str, parts))
+        return edition
+
     def _format_scan_identity_properties(self, block) -> str:
         try:
-            properties = getattr(block, "properties", None) or {}
-            parts = []
-            for property_name in sorted(properties, key=lambda value: str(value)):
-                property_value = self._tag_to_python_value(
-                    properties[property_name]
-                )
-                parts.append(f"{property_name}={property_value}")
-            text = "; ".join(parts) or "(none)"
+            return f"{len(getattr(block, 'properties', None) or {})} properties"
         except Exception:
-            text = "(unavailable)"
-        return self._safe_conversion_diagnostic_text(text, 300)
+            return "unavailable"
 
     def _record_scan_identity_result(
         self,
@@ -12210,8 +11946,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     recoveries.items()
                 ):
                     self._log(
-                        f"  [{source_label}] {raw_name} -> {recovered_name} "
-                        f"(Amulet translated: {safe_name}; {count:,} block"
+                        f"  [{source_label}] {self._report_item(raw_name)} -> {self._report_item(recovered_name)} "
+                        f"(Amulet translated: {self._report_item(safe_name)}; {count:,} block"
                         f"{'s' if count != 1 else ''})"
                     )
 
@@ -12226,13 +11962,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 recovered_name,
             ), count in sorted(self._scan_identity_diagnostics.items()):
                 recovery_text = (
-                    f"{recovery_source} {recovered_name}"
+                    f"{recovery_source} {self._report_item(recovered_name)}"
                     if recovered_name != "<none>"
                     else "no identity recovery"
                 )
                 self._log(
-                    f"  Direct {raw_name} [{raw_properties}] -> Amulet "
-                    f"{safe_name} [{safe_properties}] -> {recovery_text} "
+                    f"  Direct {self._report_item(raw_name)} [{raw_properties}] -> Amulet "
+                    f"{self._report_item(safe_name)} [{safe_properties}] -> {recovery_text} "
                     f"({count:,} block{'s' if count != 1 else ''})"
                 )
 
@@ -12248,27 +11984,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return self.CONTAINER_CHEST
         return value
 
-    def _on_storage_choice_changed(self, _):
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
-    def _on_separate_types_changed(self, _):
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
-    def _on_nested_shulker_storage_changed(self, _):
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
-    def _on_display_name_dependency_changed(self, _) -> None:
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
-    def _on_installed_language_data_changed(self, _) -> None:
-        self._update_option_visibility()
-        self._schedule_settings_config_save()
-
-    def _on_auto_detect_language_file_changed(self, _) -> None:
+    def _on_option_visibility_changed(self, _event):
         self._update_option_visibility()
         self._schedule_settings_config_save()
 
@@ -12529,25 +12245,28 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             reason_total = sum(reason_counts.values())
             self._log(f"{reason}: {reason_total:,}")
             for item_name in sorted(reason_counts.keys()):
-                self._log(f"  {item_name} -> {reason_counts[item_name]:,}")
+                self._log(f"  {self._report_item(item_name)} -> {reason_counts[item_name]:,}")
 
     def _clear_log(self) -> None:
         try:
-            wx.CallAfter(self.text.SetValue, "")
+            wx.CallAfter(self._write_console, "")
         except Exception:
             try:
-                self.text.SetValue("")
+                self._write_console("")
             except Exception:
                 pass
 
     def _append_log_text(self, message: str) -> None:
         try:
-            self.text.AppendText(message + "\n")
+            self._write_console(message + "\n")
         except Exception:
             pass
 
     def _log(self, message: str) -> None:
-        print(message)
+        try:
+            print("[Blocks to Storage] " + message.replace("\n", "\n[Blocks to Storage] "))
+        except (OSError, ValueError):
+            pass
 
         try:
             self._report_lines.append(message)
@@ -12570,14 +12289,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     def _finalize_report(self) -> None:
         self._last_report_text = "\n".join(self._report_lines).strip()
 
-        if self._last_report_text:
-            try:
-                wx.CallAfter(self.save_report_button.SetAvailable, True)
-            except Exception:
-                try:
-                    self.save_report_button.SetAvailable(True)
-                except Exception:
-                    pass
+        def update_button():
+            if self.save_report_button:
+                self.save_report_button.SetAvailable(bool(self._last_report_text))
+
+        if wx.IsMainThread():
+            update_button()
+        else:
+            wx.CallAfter(update_button)
 
     def _write_text_atomically(
         self,
@@ -12599,13 +12318,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 dir=str(destination.parent),
                 delete=False,
             ) as handle:
+                temporary_path = Path(handle.name)
                 handle.write(content)
                 handle.flush()
                 try:
                     os.fsync(handle.fileno())
                 except Exception:
                     pass
-                temporary_path = Path(handle.name)
 
             if replace_existing:
                 os.replace(str(temporary_path), str(destination))
@@ -12625,17 +12344,18 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     def _save_last_report(self, _):
         if not self._last_report_text:
             _show_dark_message(
-                "No report is available yet. Run the exporter first.",
+                "No report is available yet. Run Blocks to Storage first.",
                 "No Report",
                 wx.OK | wx.ICON_INFORMATION,
+                self._plugin_window or self,
             )
             return
 
         default_name = "Blocks to Storage export report; " + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") + ".txt"
 
         with wx.FileDialog(
-            self,
-            message="Save export report",
+            self._plugin_window or self,
+            message="Save Blocks to Storage report",
             defaultFile=default_name,
             wildcard="Text files (*.txt)|*.txt|All files (*.*)|*.*",
             style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
@@ -12655,12 +12375,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Report saved:\n{path}",
                 "Report Saved",
                 wx.OK | wx.ICON_INFORMATION,
+                self._plugin_window or self,
             )
         except Exception as exc:
             _show_dark_message(
                 f"Could not save report:\n{exc}",
                 "Save Failed",
                 wx.OK | wx.ICON_ERROR,
+                self._plugin_window or self,
             )
 
     def _iter_selected_box_parts(self):
@@ -12687,7 +12409,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         minimum, maximum = self.world.bounds(self.canvas.dimension).bounds
         for box in self.canvas.selection.selection_group.selection_boxes:
             if box.volume and not all(lo <= start < stop <= hi for lo, start, stop, hi in zip(minimum, box.min, box.max, maximum)):
-                raise RuntimeError(
+                raise _ReportError(
                     "The selection extends outside this dimension's build limits. "
                     f"Valid Y levels: {minimum[1]} to {maximum[1] - 1}. "
                     "Adjust the selection and try again. No world changes were made."
@@ -12746,60 +12468,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if pair_center_x <= center_x:
             return "east"
         return "west"
-
-    def _get_primary_offset_for_visual_index(
-        self,
-        primary_axis: str,
-        visual_index: int,
-        line_index: int,
-        primary_len: int,
-        bounds: Tuple[int, int, int, int, int, int],
-    ) -> int:
-        min_x, _min_y, min_z, _max_x, _max_y, _max_z = bounds
-
-        if primary_axis == "x":
-            x = min_x
-            z = min_z + line_index
-            facing = self._get_single_storage_row_facing(x, z, bounds)
-            if facing == "north":
-                return (primary_len - 1) - visual_index
-            return visual_index
-
-        x = min_x + line_index
-        z = min_z
-        facing = self._get_single_storage_row_facing(x, z, bounds)
-        if facing == "east":
-            return (primary_len - 1) - visual_index
-        return visual_index
-
-    def _get_double_chest_primary_offset_for_visual_index(
-        self,
-        pair_axis: str,
-        visual_index: int,
-        line_index: int,
-        primary_block_len: int,
-        bounds: Tuple[int, int, int, int, int, int],
-    ) -> int:
-        min_x, _min_y, min_z, _max_x, _max_y, _max_z = bounds
-
-        if pair_axis == "x":
-            x1 = min_x
-            x2 = min_x + 1
-            z1 = min_z + line_index
-            z2 = z1
-            facing = self._get_double_chest_facing(pair_axis, x1, z1, x2, z2, bounds)
-            if facing == "north":
-                return (primary_block_len - 2) - visual_index
-            return visual_index
-
-        x1 = min_x + line_index
-        x2 = x1
-        z1 = min_z
-        z2 = min_z + 1
-        facing = self._get_double_chest_facing(pair_axis, x1, z1, x2, z2, bounds)
-        if facing == "east":
-            return (primary_block_len - 2) - visual_index
-        return visual_index
 
     def _get_double_chest_connections(
         self,
@@ -13803,24 +13471,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return item_name, 0
 
-    def _get_cached_item_nbt_name_damage(
-        self,
-        item_name: str,
-        item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
-    ) -> Tuple[str, int]:
-        cache_key = str(item_name)
-
-        if item_info_cache is None:
-            return self._get_item_nbt_name_damage(cache_key)
-
-        cached = item_info_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        value = self._get_item_nbt_name_damage(cache_key)
-        item_info_cache[cache_key] = value
-        return value
-
     def _should_write_item_block_tag(self, item_name: str) -> bool:
         actual_name, _damage = self._get_item_nbt_name_damage(item_name)
         return (
@@ -14288,15 +13938,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _make_inventory_nbt(
         self,
-        stacks: Sequence[Tuple[str, int]],
+        stacks: Sequence[Tuple],
         pair_position: Optional[Tuple[int, int]] = None,
         pair_lead: Optional[bool] = None,
         item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
     ):
         if NBTFile is None:
-            raise RuntimeError("amulet_nbt is unavailable in this environment.")
+            raise _ReportError("amulet_nbt is unavailable in this environment.")
         if TAG_Compound is None or TAG_List is None or TAG_Byte is None or TAG_String is None or TAG_Short is None:
-            raise RuntimeError("amulet_nbt tag helpers are unavailable in this environment.")
+            raise _ReportError("amulet_nbt tag helpers are unavailable in this environment.")
 
         the_nbt = TAG_Compound()
         the_nbt["isMovable"] = TAG_Byte(1)
@@ -14311,35 +13961,45 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if pair_lead is not None:
             the_nbt["pairlead"] = TAG_Byte(1 if pair_lead else 0)
 
-        for slot, stack in enumerate(stacks):
-            item_name = stack[0]
-            count = stack[1]
-            nested_items = stack[2] if len(stack) > 2 else None
+        self._append_inventory_items(items, stacks, item_info_cache, allow_nested=True)
+        return NBTFile(the_nbt)
 
-            if not str(item_name).strip():
+    def _append_inventory_items(self, items, stacks, item_info_cache, *, allow_nested: bool) -> None:
+        for slot, stack in enumerate(stacks):
+            item_name = str(stack[0])
+            count = stack[1]
+            nested_items = stack[2] if allow_nested and len(stack) > 2 else None
+
+            if not item_name.strip():
                 continue
 
-            actual_name, damage_value = self._get_cached_item_nbt_name_damage(item_name, item_info_cache)
+            info = item_info_cache.get(item_name) if item_info_cache is not None else None
+            if info is None:
+                info = self._get_item_nbt_name_damage(item_name)
+                if item_info_cache is not None:
+                    item_info_cache[item_name] = info
 
+            actual_name, damage_value = info
             if not actual_name.strip():
                 continue
 
             item = TAG_Compound()
-            item["Slot"] = TAG_Byte(int(slot))
+            item["Slot"] = TAG_Byte(slot)
             item["Name"] = TAG_String(actual_name)
             item["Count"] = TAG_Byte(int(count))
             item["Damage"] = TAG_Short(int(damage_value))
 
             if nested_items:
-                item["tag"] = self._make_shulker_item_tag(nested_items, item_info_cache)
+                tag = TAG_Compound()
+                tag["Items"] = contents = TAG_List()
+                self._append_inventory_items(contents, nested_items, item_info_cache, allow_nested=False)
+                item["tag"] = tag
             else:
                 extra_tag = self._make_item_extra_tag(item_name)
                 if extra_tag is not None:
                     item["tag"] = extra_tag
 
             items.append(item)
-
-        return NBTFile(the_nbt)
 
     def _normalize_display_name_for_audit(self, value: str) -> str:
         value = str(value).strip().lower()
@@ -14467,7 +14127,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._external_language_aliases = {}
         self._found_entries_aliases = {}
         self._found_entries_raw_entries = {}
-        self._external_language_loaded_path = ""
         self._external_language_load_error = ""
         self._external_language_loaded_count = 0
         self._external_language_used = {}
@@ -14705,6 +14364,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         merged["ui"] = existing_ui
         return merged
 
+    @staticmethod
+    def _format_settings_config(data):
+        return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
     def _write_settings_config(
         self,
         create_if_missing: bool = True,
@@ -14721,18 +14384,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             existing = self._load_settings_config_data(path)
             if existing is None and self._settings_config_load_error:
                 self._settings_config_write_error = (
-                    "The existing settings file is malformed or unreadable. "
-                    "It was preserved and was not overwritten."
+                    "The settings file could not be read. Try Repair settings file first."
                 )
                 return False
 
         merged = self._merge_settings_config_data(existing)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -14822,7 +14479,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._update_option_visibility()
             if path.is_file() and self._settings_config_load_error:
                 try:
-                    self.status.SetLabel("Settings file needs repair. Use Manage Files.")
+                    self.status.SetLabel("Open Manage Plugin Files to repair settings.")
                 except Exception:
                     pass
         self._bind_settings_persistence_events()
@@ -14841,12 +14498,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not isinstance(defaults, dict):
             return False
 
-        normalized = json.dumps(
-            defaults,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        normalized = self._format_settings_config(defaults)
 
         self._stop_pending_settings_save()
         try:
@@ -14896,6 +14548,34 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         return "\n".join(repaired)
 
+    @staticmethod
+    def _remove_trailing_settings_commas(content):
+        parts = []
+        start = 0
+        quote = None
+        escaped = False
+        for index, char in enumerate(content):
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+            elif char in ('"', "'"):
+                quote = char
+            elif char == ",":
+                following = index + 1
+                while following < len(content) and content[following].isspace():
+                    following += 1
+                if following < len(content) and content[following] in "]}":
+                    parts.append(content[start:index])
+                    start = index + 1
+        if not parts:
+            return content
+        parts.append(content[start:])
+        return "".join(parts)
+
     def _attempt_parse_repaired_settings_config(
         self,
         content: str,
@@ -14919,14 +14599,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if data is not None:
             return data, attempts
 
-        without_trailing_commas = re.sub(
-            r",(\s*[}\]])",
-            r"\1",
-            normalized,
-        )
+        without_trailing_commas = self._remove_trailing_settings_commas(normalized)
         data, without_trailing_commas = try_json(
             without_trailing_commas,
-            "removed trailing commas",
+            "Removed trailing commas",
         )
         if data is not None:
             return data, attempts
@@ -14936,7 +14612,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         )
         data, with_line_commas = try_json(
             with_line_commas,
-            "restored missing entry commas",
+            "Restored missing commas between entries",
         )
         if data is not None:
             return data, attempts
@@ -14944,7 +14620,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         try:
             literal_data = ast.literal_eval(with_line_commas)
             if isinstance(literal_data, dict):
-                attempts.append("normalized Python-style JSON values")
+                attempts.append("Converted Python-style values to JSON")
                 return literal_data, attempts
         except Exception:
             pass
@@ -15028,7 +14704,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 "No active Blocks to Storage settings file was found.",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_INFORMATION,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15044,7 +14720,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"The settings file could not be read.\n\nReason: {exc}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15054,11 +14730,10 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if repaired_data is None:
             _show_dark_message(
                 "The settings file could not be repaired safely.\n\n"
-                "No changes were made. Correct the JSON manually or import a "
-                "known-good settings file.",
+                "No changes were made. Check the file for typing errors or import a saved backup.",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15069,17 +14744,17 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Reason: {reason}\n\nNo changes were made.",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
         confirmation_lines = [
-            "Repair and normalize the active settings file?",
+            "Repair the Blocks to Storage settings file?",
             "",
-            "Recognized settings will be validated.",
-            "Unknown entries will be preserved.",
-            "Missing current settings will be added with their defaults.",
-            "The repaired file will atomically replace the existing file.",
+            "The plugin checks the settings it recognizes before applying them.",
+            "Other entries stay in the file.",
+            "Missing settings return to their defaults.",
+            "The original file changes only after the repaired file is complete.",
         ]
         if repairs:
             confirmation_lines.extend(
@@ -15093,15 +14768,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             confirmation_lines.extend(
                 [
                     "",
-                    "The JSON is readable. The file will be normalized and "
-                    "merged with the current setting structure.",
+                    "The file is readable. The plugin can check the values and fill in missing settings.",
                 ]
             )
 
         confirmation = DarkMessageDialog(
-            self,
+            self._plugin_window or self,
             "\n".join(confirmation_lines),
-            "Repair settings config?",
+            "Repair settings file?",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
         )
         try:
@@ -15111,12 +14785,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             confirmation.Destroy()
 
         merged = self._merge_recovered_settings_config_data(repaired_data)
-        normalized_content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        normalized_content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
@@ -15130,7 +14799,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"The repaired settings file could not be written.\n\nReason: {exc}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15142,22 +14811,30 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "The settings file was repaired and reloaded successfully.",
             "Blocks to Storage",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
-    def _import_settings_config(self) -> None:
+    def _choose_config_path(self, *, export: bool):
+        action = "Export" if export else "Import"
+        style = wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT if export else wx.FD_OPEN | wx.FD_FILE_MUST_EXIST
         dialog = wx.FileDialog(
-            self,
-            "Import Blocks to Storage settings",
+            self._plugin_window or self,
+            f"{action} Blocks to Storage settings",
+            defaultFile=self.SETTINGS_CONFIG_FILENAME if export else "",
             wildcard="Blocks to Storage config (*.config)|*.config|All files (*.*)|*.*",
-            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+            style=style,
         )
         try:
             if dialog.ShowModal() != wx.ID_OK:
-                return
-            source_path = Path(dialog.GetPath())
+                return None
+            return Path(dialog.GetPath())
         finally:
             dialog.Destroy()
+
+    def _import_settings_config(self) -> None:
+        source_path = self._choose_config_path(export=False)
+        if source_path is None:
+            return
 
         data = self._load_settings_config_data(source_path)
         if data is None:
@@ -15166,17 +14843,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Reason: {self._settings_config_load_error or 'Invalid file'}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
         merged = self._merge_recovered_settings_config_data(data)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
@@ -15197,7 +14869,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Reason: {self._settings_config_write_error}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15206,34 +14878,48 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Settings imported successfully.",
             "Blocks to Storage",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
+
+    def _settings_for_export(self, path: Path, *, allow_missing: bool) -> Optional[dict]:
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            if allow_missing:
+                return {}
+        except OSError as exc:
+            self._settings_config_load_error = str(exc)
+        else:
+            existing = self._load_settings_config_data(path)
+            if existing is not None:
+                return existing
+
+        _show_dark_message(
+            "The active settings file could not be read. Exporting now could leave "
+            "saved settings out of your backup.\n\n"
+            "Check that the file is accessible or try Repair settings file before exporting again.",
+            "Blocks to Storage",
+            wx.OK | wx.ICON_WARNING,
+            self._plugin_window or self,
+        )
+        return None
 
     def _export_settings_config(self) -> None:
-        dialog = wx.FileDialog(
-            self,
-            "Export Blocks to Storage settings",
-            defaultFile=self.SETTINGS_CONFIG_FILENAME,
-            wildcard="Blocks to Storage config (*.config)|*.config|All files (*.*)|*.*",
-            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
-        )
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            destination = Path(dialog.GetPath())
-        finally:
-            dialog.Destroy()
+        active_path = self._get_settings_config_path()
+        existing = self._settings_for_export(active_path, allow_missing=True)
+        if existing is None:
+            return
 
-        existing = self._load_settings_config_data(
-            self._get_settings_config_path()
-        )
+        destination = self._choose_config_path(export=True)
+        if destination is None:
+            return
+
+        existing = self._settings_for_export(active_path, allow_missing=not existing)
+        if existing is None:
+            return
+
         merged = self._merge_settings_config_data(existing)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         try:
             self._write_text_atomically(
@@ -15246,7 +14932,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Could not export the settings file.\n\nReason: {exc}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -15254,7 +14940,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "Settings exported successfully.",
             "Blocks to Storage",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
     def _plugin_managed_file_definitions(self):
@@ -15286,6 +14972,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             Path.home() / ".blocks_to_storage" / filename,
         ]
 
+    def _existing_managed_file_path(self, filename: str) -> Optional[Path]:
+        for path in self._get_managed_file_candidates(filename):
+            try:
+                if path.is_file():
+                    return path
+            except OSError:
+                continue
+        return None
+
     def _choose_writable_managed_file_path(
         self,
         filename: str,
@@ -15298,17 +14993,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             except Exception:
                 return None
 
-        for directory in (
-            self._get_plugin_directory(),
-            Path.home() / ".blocks_to_storage",
-        ):
+        for path in self._get_managed_file_candidates(filename):
             try:
-                directory.mkdir(parents=True, exist_ok=True)
-                probe = directory / ".btsp_write_probe.tmp"
-                probe.write_text("probe", encoding="utf-8")
-                probe.unlink()
-                return directory / filename
-            except Exception:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    dir=str(path.parent), prefix=".btsp-", suffix=".tmp"
+                ) as probe:
+                    probe.write(b"probe")
+                return path
+            except OSError:
                 continue
         return None
 
@@ -15454,127 +15147,84 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             f"Status: {structure_status} | Authority: {authority}"
         )
 
-    def _show_plugin_file_action_dialog(
-        self,
-        actions: Sequence[Tuple[str, str]],
-    ) -> Optional[int]:
-        parent = wx.GetTopLevelParent(self) or self
+    def _show_plugin_file_action_dialog(self, save_size):
+        parent = self._plugin_window or wx.GetTopLevelParent(self) or self
         dialog = DarkActionPickerDialog(
             parent,
-            actions,
+            _file_actions(),
             initial_size=self._current_manage_dialog_size_config(),
-            on_size_changed=self._remember_manage_dialog_size,
+            on_size_changed=self._remember_manage_dialog_size if save_size else None,
         )
         try:
             result = dialog.ShowModal()
-            self._remember_manage_dialog_size(dialog)
+            self._remember_manage_dialog_size(dialog, save_size)
             if result != wx.ID_OK:
                 return None
-            selection = dialog.GetSelection()
-            return int(selection) if selection != wx.NOT_FOUND else None
+            return dialog.GetSelection()
         finally:
             dialog.Destroy()
 
     def _manage_plugin_files(self, _) -> None:
+        first_visit = True
         while True:
-            definitions = self._plugin_managed_file_definitions()
-            labels = [
-                self._managed_file_status_label(filename, description)
-                for filename, description in definitions
-            ]
-
-            actions = [
-                (
-                    "Create selected files",
-                    "Create missing plugin-managed files without replacing existing ones. "
-                    "These local files can support display-name sorting, approved "
-                    "conversion rules, diagnostic candidates and saved settings.",
-                ),
-                (
-                    "Delete selected files",
-                    "Remove selected plugin-managed files from local plugin or settings "
-                    "storage. This can clear cached names, conversion data, candidates "
-                    "or saved settings, but it never deletes worlds or the plugin file.",
-                ),
-                (
-                    "Open plugin folder",
-                    "Open the local plugin folder used for optional BTSP data files, "
-                    "including found display-name entries, approved conversions and "
-                    "recorded conversion candidates.",
-                ),
-                (
-                    "Open settings folder",
-                    "Open the folder that stores the active Blocks to Storage settings "
-                    "config. This is separate from the optional BTSP data files.",
-                ),
-                (
-                    "Reset saved settings to defaults",
-                    "Replace the active settings config with current default settings "
-                    "and default collapsible UI states. Local BTSP data files are not "
-                    "deleted.",
-                ),
-                (
-                    "Attempt to repair existing settings config",
-                    "Try a conservative manual repair of the active settings config when "
-                    "simple editable JSON mistakes prevent it from loading.",
-                ),
-                (
-                    "Import settings...",
-                    "Copy a selected settings backup into the active config location. "
-                    "This updates saved settings only and does not change the active "
-                    "config path.",
-                ),
-                (
-                    "Export settings...",
-                    "Save a copy of the active settings config to a location you choose. "
-                    "This creates a backup for later import and does not move the "
-                    "active config.",
-                ),
-                (
-                    f"Update {self.FOUND_ENTRIES_FILENAME} from en_US.lang",
-                    "Scan the configured Minecraft en_US.lang file now and merge every "
-                    "safe tile, item and block display-name entry that is missing from "
-                    "the embedded table and the existing Found Entries cache.",
-                ),
-            ]
-            action = self._show_plugin_file_action_dialog(actions)
+            try:
+                save_size = first_visit or self._get_settings_config_path().is_file()
+            except OSError:
+                save_size = False
+            first_visit = False
+            action = self._show_plugin_file_action_dialog(save_size)
             if action is None:
                 return
 
-            if action == 2:
-                try:
-                    wx.LaunchDefaultApplication(
-                        str(self._get_plugin_directory())
+            if action == "save":
+                self._stop_pending_settings_save()
+                saved = self._write_settings_config(create_if_missing=True)
+                message = "Current settings were saved successfully."
+                if not saved:
+                    message = "The settings file could not be saved.\n\n" + (
+                        self._settings_config_write_error or "Please try again."
                     )
+                _show_dark_message(
+                    message,
+                    "Blocks to Storage",
+                    wx.OK | (wx.ICON_INFORMATION if saved else wx.ICON_WARNING),
+                    self._plugin_window or self,
+                )
+                continue
+
+            if action == "plugin":
+                try:
+                    if not wx.LaunchDefaultApplication(str(self._get_plugin_directory())):
+                        raise OSError("No application opened the folder.")
                 except Exception as exc:
                     _show_dark_message(
                         f"Could not open the plugin folder.\n\nReason: {exc}",
                         "Blocks to Storage",
                         wx.OK | wx.ICON_WARNING,
-                        self,
+                        self._plugin_window or self,
                     )
                 continue
 
-            if action == 3:
+            if action == "settings":
                 try:
                     settings_directory = self._get_settings_config_path().parent
                     settings_directory.mkdir(parents=True, exist_ok=True)
-                    wx.LaunchDefaultApplication(str(settings_directory))
+                    if not wx.LaunchDefaultApplication(str(settings_directory)):
+                        raise OSError("No application opened the folder.")
                 except Exception as exc:
                     _show_dark_message(
                         f"Could not open the settings folder.\n\nReason: {exc}",
                         "Blocks to Storage",
                         wx.OK | wx.ICON_WARNING,
-                        self,
+                        self._plugin_window or self,
                     )
                 continue
 
-            if action == 4:
+            if action == "reset":
                 confirmation = DarkMessageDialog(
-                    self,
-                    "Reset all Blocks to Storage settings to their current "
-                    "defaults?\n\nThe settings file will remain and will be "
-                    "rewritten with default values.",
+                    self._plugin_window or self,
+                    "Reset all Blocks to Storage settings to their defaults?\n\n"
+                    "This replaces the settings in your saved file. Your BTSP files stay in place.",
                     "Reset saved settings?",
                     wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
                 )
@@ -15588,7 +15238,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             "Blocks to Storage settings were reset successfully.",
                             "Blocks to Storage",
                             wx.OK | wx.ICON_INFORMATION,
-                            self,
+                            self._plugin_window or self,
                         )
                     else:
                         _show_dark_message(
@@ -15596,31 +15246,38 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                             f"Reason: {self._settings_config_write_error or 'Unknown error'}",
                             "Blocks to Storage",
                             wx.OK | wx.ICON_WARNING,
-                            self,
+                            self._plugin_window or self,
                         )
                 continue
 
-            if action == 5:
+            if action == "repair":
                 self._repair_existing_settings_config()
                 continue
 
-            if action == 6:
+            if action == "import":
                 self._import_settings_config()
                 continue
 
-            if action == 7:
+            if action == "export":
                 self._export_settings_config()
                 continue
 
-            if action == 8:
+            if action == "update":
                 self._synchronize_found_entries_from_language_file()
                 continue
 
+            if action not in ("create", "delete"):
+                return
+            definitions = self._plugin_managed_file_definitions()
+            labels = [
+                self._managed_file_status_label(filename, description)
+                for filename, description in definitions
+            ]
+
             selection_dialog = DarkMultiChoiceDialog(
-                wx.GetTopLevelParent(self) or self,
-                "Select plugin files",
-                "Select the plugin-managed files to create or delete. Back returns "
-                "to the main file-management menu.",
+                self._plugin_window or self,
+                "Create selected files" if action == "create" else "Delete selected files",
+                f"Select the files to {action}. Choose Back to return to Manage Plugin Files.",
                 labels,
             )
             try:
@@ -15635,13 +15292,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     "No files were selected.",
                     "Blocks to Storage",
                     wx.OK | wx.ICON_INFORMATION,
-                    self,
+                    self._plugin_window or self,
                 )
                 continue
 
             selected_names = [definitions[index][0] for index in selections]
 
-            if action == 0:
+            if action == "create":
                 created = []
                 unchanged = []
                 failed = []
@@ -15703,13 +15360,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         if failed
                         else wx.ICON_INFORMATION
                     ),
-                    self,
+                    self._plugin_window or self,
                 )
                 continue
 
             confirmation = DarkMessageDialog(
-                self,
-                "Delete the selected plugin-managed files?\n\n"
+                self._plugin_window or self,
+                "Delete the selected files?\n\n"
                 + "\n".join(f"• {name}" for name in selected_names)
                 + "\n\nWorlds, reports, Minecraft files and the plugin itself "
                 "will not be deleted.",
@@ -15782,42 +15439,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     if failed
                     else wx.ICON_INFORMATION
                 ),
-                self,
+                self._plugin_window or self,
             )
-
-    def _get_existing_found_entries_path(self) -> Optional[Path]:
-        candidates = [
-            self._get_plugin_directory() / self.FOUND_ENTRIES_FILENAME,
-            Path.home() / ".blocks_to_storage" / self.FOUND_ENTRIES_FILENAME,
-        ]
-
-        for candidate in candidates:
-            try:
-                if candidate.is_file():
-                    return candidate
-            except Exception:
-                continue
-
-        return None
-
-    def _get_found_entries_path(self) -> Optional[Path]:
-        candidate_directories = [
-            self._get_plugin_directory(),
-            Path.home() / ".blocks_to_storage",
-        ]
-
-        for directory in candidate_directories:
-            try:
-                directory.mkdir(parents=True, exist_ok=True)
-                probe_path = directory / ".btsp_write_probe.tmp"
-                with probe_path.open("w", encoding="utf-8") as handle:
-                    handle.write("probe")
-                probe_path.unlink()
-                return directory / self.FOUND_ENTRIES_FILENAME
-            except Exception:
-                continue
-
-        return None
 
     def _normalize_conversion_identifier(self, value: str) -> Optional[str]:
         value = str(value).strip().lower()
@@ -15848,28 +15471,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return False
         return self._is_safe_item_key(item_key)
 
-    def _get_existing_conversion_entries_path(self) -> Optional[Path]:
-        candidates = [
-            self._get_plugin_directory() / self.CONVERSION_ENTRIES_FILENAME,
-            Path.home() / ".blocks_to_storage" / self.CONVERSION_ENTRIES_FILENAME,
-        ]
-
-        for candidate in candidates:
-            try:
-                if candidate.is_file():
-                    return candidate
-            except Exception:
-                continue
-
-        return None
-
     def _clear_loaded_conversion_data(self) -> None:
         self._reset_conversion_operation_state()
-
-    def _get_conversion_candidates_path(self) -> Optional[Path]:
-        return self._choose_writable_managed_file_path(
-            self.CONVERSION_CANDIDATES_FILENAME
-        )
 
     def _conversion_candidate_state_text(self, block) -> str:
         try:
@@ -15948,7 +15551,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         ):
             return
 
-        destination = self._get_conversion_candidates_path()
+        destination = self._choose_writable_managed_file_path(
+            self.CONVERSION_CANDIDATES_FILENAME
+        )
         if destination is None:
             self._conversion_candidates_write_error = (
                 "No writable data directory was available."
@@ -16030,7 +15635,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
                     return
             except Exception as exc:
-                self._conversion_candidates_write_error = str(exc)
+                self._conversion_candidates_write_error = _diagnostic_error(exc)
                 return
 
         self._conversion_candidates_existing_record_count = len(existing)
@@ -16070,42 +15675,19 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"{source_key}\t{target_key}\t{state_text}\t{count}"
             )
 
-        temporary_path = None
         try:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                prefix=destination.name + ".",
-                suffix=".tmp",
-                dir=str(destination.parent),
-                delete=False,
-            ) as handle:
-                handle.write("\n".join(lines).rstrip() + "\n")
-                handle.flush()
-                try:
-                    os.fsync(handle.fileno())
-                except Exception:
-                    pass
-                temporary_path = Path(handle.name)
-
-            os.replace(str(temporary_path), str(destination))
+            self._write_text_atomically(
+                destination, "\n".join(lines).rstrip() + "\n"
+            )
             self._conversion_candidates_total_record_count = len(existing)
             self._conversion_candidates_write_error = ""
         except Exception as exc:
-            self._conversion_candidates_write_error = str(exc)
-            if temporary_path is not None:
-                try:
-                    temporary_path.unlink()
-                except Exception:
-                    pass
+            self._conversion_candidates_write_error = _diagnostic_error(exc)
 
     def _record_conversion_entry_skip(
         self,
         reason: str,
         line_number: int,
-        line_text: str,
         source_key: Optional[str] = None,
     ) -> None:
         self._conversion_entries_skip_reason_counts[reason] = (
@@ -16115,17 +15697,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if source_key is not None:
             self._conversion_entries_skipped[source_key] = reason
 
-        clean_text = " ".join(str(line_text).strip().split())
-        if len(clean_text) > self.MAX_CONVERSION_DIAGNOSTIC_TEXT_LENGTH:
-            clean_text = (
-                clean_text[: self.MAX_CONVERSION_DIAGNOSTIC_TEXT_LENGTH - 3]
-                + "..."
-            )
-
-        detail = f"Line {line_number}: {reason}"
-        if clean_text:
-            detail += f" [{clean_text}]"
-
+        location = f"Line {line_number}" if line_number else "During conversion"
+        detail = f"{location}: {reason}"
         if len(self._conversion_entries_skip_details) < self.MAX_CONVERSION_DIAGNOSTIC_DETAILS:
             self._conversion_entries_skip_details.append(detail)
         else:
@@ -16138,7 +15711,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             file_size = 0
 
         if file_size > self.MAX_CONVERSION_ENTRIES_FILE_BYTES:
-            raise ValueError(
+            raise _ReportError(
                 f"{self.CONVERSION_ENTRIES_FILENAME} is larger than the allowed 1 MiB limit."
             )
 
@@ -16155,7 +15728,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._record_conversion_entry_skip(
                     "Missing '=' separator.",
                     line_number,
-                    line,
                 )
                 continue
 
@@ -16167,14 +15739,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._record_conversion_entry_skip(
                     "Invalid source identifier.",
                     line_number,
-                    line,
                 )
                 continue
             if item_key is None:
                 self._record_conversion_entry_skip(
                     "Invalid target identifier.",
                     line_number,
-                    line,
                     source_key,
                 )
                 continue
@@ -16182,7 +15752,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._record_conversion_entry_skip(
                     "State-sensitive or generic source requires built-in logic.",
                     line_number,
-                    line,
                     source_key,
                 )
                 continue
@@ -16190,7 +15759,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._record_conversion_entry_skip(
                     "Unsafe or excluded target item.",
                     line_number,
-                    line,
                     source_key,
                 )
                 continue
@@ -16201,14 +15769,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     self._record_conversion_entry_skip(
                         "Conflicting duplicate source rule.",
                         line_number,
-                        line,
                         source_key,
                     )
                 continue
 
             entries[source_key] = item_key
             if len(entries) >= self.MAX_CONVERSION_ENTRIES:
-                raise ValueError(
+                raise _ReportError(
                     f"{self.CONVERSION_ENTRIES_FILENAME} has more than {self.MAX_CONVERSION_ENTRIES:,} usable entries."
                 )
 
@@ -16231,7 +15798,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not self.use_conversion_entries.GetValue():
             return False
 
-        conversion_path = self._get_existing_conversion_entries_path()
+        conversion_path = self._existing_managed_file_path(self.CONVERSION_ENTRIES_FILENAME)
         if conversion_path is None:
             return False
 
@@ -16240,7 +15807,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._conversion_entries_loaded_count = len(self._conversion_entries)
         except Exception as exc:
             self._conversion_entries = {}
-            self._conversion_entries_load_error = str(exc)
+            self._conversion_entries_load_error = _diagnostic_error(exc)
             self._conversion_entries_loaded_count = 0
 
         return bool(self._conversion_entries)
@@ -16278,7 +15845,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._record_conversion_entry_skip(
                 "Unsafe or excluded target item during resolution.",
                 0,
-                f"{source_key}={item_key}",
                 source_key,
             )
             return None
@@ -16303,25 +15869,24 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
     def _diagnostic_type_name(self, obj) -> str:
         if obj is None:
             return "None"
-        obj_type = type(obj)
-        module_name = getattr(obj_type, "__module__", "")
-        class_name = getattr(obj_type, "__name__", obj_type.__class__.__name__)
-        if module_name and module_name not in ("builtins", "__builtin__"):
-            return self._safe_conversion_diagnostic_text(f"{module_name}.{class_name}")
-        return self._safe_conversion_diagnostic_text(class_name)
+        for kind in (str, int, bool, float, tuple, list, dict, set, Block):
+            if type(obj) is kind:
+                return kind.__name__
+        return "object"
 
     def _diagnostic_signature_text(self, obj) -> str:
         try:
-            signature = inspect.signature(obj)
+            parameters = inspect.signature(obj).parameters.values()
         except Exception:
             return "signature unavailable"
-        return self._safe_conversion_diagnostic_text(signature, 120)
+        required = sum(p.default is p.empty and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in parameters)
+        return f"parameters: {len(parameters)}, required: {required}"
 
     def _diagnostic_get_attribute(self, obj, attribute_name: str):
         try:
             return True, getattr(obj, attribute_name), ""
         except Exception as exc:
-            return False, None, type(exc).__name__
+            return False, None, "missing" if isinstance(exc, AttributeError) else _diagnostic_error(exc)
 
     def _diagnostic_attribute_status(self, obj, attribute_name: str) -> str:
         ok, value, error_name = self._diagnostic_get_attribute(obj, attribute_name)
@@ -16405,20 +15970,15 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     "",
                 )
             except Exception as exc:
-                last_error = type(exc).__name__
+                last_error = _diagnostic_error(exc)
 
         return False, None, manager_label, last_error
 
     def _log_amulet_conversion_capability_diagnostic(self) -> None:
         self._log("Amulet conversion capability diagnostic:")
-        self._log("  Purpose: reports local API capabilities only; no paths or world block data are included.")
-        self._log(f"  World platform: {self._safe_conversion_diagnostic_text(self._world_platform)}")
-        self._log(f"  World version: {self._safe_conversion_diagnostic_text(self._world_version)}")
-        self._log(f"  Canvas dimension: {self._safe_conversion_diagnostic_text(getattr(self.canvas, 'dimension', '(unknown)'))}")
-
+        self._log("  Checks which translation methods are available.")
         world_obj = getattr(self, "world", None)
         wrapper_obj = getattr(world_obj, "level_wrapper", None)
-
         self._diagnostic_log_attributes(
             "world",
             world_obj,
@@ -16551,8 +16111,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         try:
             result = callable_obj(*args)
         except Exception as exc:
-            return False, type(exc).__name__
-        return True, self._diagnostic_result_identity(result)
+            return False, _diagnostic_error(exc)
+        return True, self._diagnostic_type_name(result)
 
     def _reset_amulet_translator_capability_state(self) -> None:
         self._amulet_translator_capabilities = {}
@@ -16645,7 +16205,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         except Exception as exc:
             self._amulet_translator_capabilities["item"] = (
                 False,
-                type(exc).__name__,
+                _diagnostic_error(exc),
             )
             return
 
@@ -16773,14 +16333,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             )
         except Exception as exc:
             self._reviewed_amulet_normalization_failures[
-                type(exc).__name__
+                _diagnostic_error(exc)
             ] += 1
             self._reviewed_amulet_normalization_cache[cache_key] = None
             return None
 
         if round_trip_identity != expected_item:
             self._reviewed_amulet_normalization_failures[
-                f"unexpected candidate {round_trip_identity}"
+                "unexpected round-trip identity"
             ] += 1
             self._reviewed_amulet_normalization_cache[cache_key] = None
             return None
@@ -16961,7 +16521,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             "version",
             (False, "not available"),
         )
-        block_supported, block_detail = self._amulet_translator_capabilities.get(
+        block_supported, _ = self._amulet_translator_capabilities.get(
             "block.to_universal",
             (False, "not checked"),
         )
@@ -17013,11 +16573,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         }
                     ):
                         normalization_candidate = round_trip_identity
-            except Exception as exc:
-                universal_identity = f"(failed: {type(exc).__name__})"
+            except Exception:
+                universal_identity = "(translation failed)"
                 round_trip_identity = "(not run)"
-        elif not block_supported:
-            universal_identity = f"(unusable: {block_detail})"
 
         if (
             candidate_recording
@@ -17106,13 +16664,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._store_amulet_conversion_audit_entry(audit_key, audit_entry)
 
     def _log_reviewed_amulet_normalization_summary(self) -> None:
-        enabled = self.use_reviewed_amulet_normalization.GetValue()
         self._log("Conversion authority: plugin-controlled")
         self._log(
             "Conversion priority: built-in state / integrated identity / override "
             "-> unresolved external entry -> plugin-reviewed Amulet fallback -> safe skip"
         )
-        self._log(f"Plugin-reviewed conversion fallback enabled: {enabled}")
         self._log(
             f"Reviewed Amulet normalizations selected during classification: "
             f"{sum(self._reviewed_amulet_normalizations_used.values()):,}"
@@ -17122,7 +16678,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._reviewed_amulet_normalizations_used.items()
         ):
             self._log(
-                f"  {source_key} -> {item_key}: {count:,}"
+                f"  {self._report_item(source_key)} -> {self._report_item(item_key)}: {count:,}"
             )
 
         failure_count = sum(
@@ -17453,7 +17009,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self._log(f"  Skipped unresolved positions: {totals['Skipped unresolved positions']:,}")
         self._log(f"  Rejected item counts: {totals['Rejected item counts']:,}")
         for (outcome, raw_key, selected_key, item_name), amount in sorted(self._final_scan_audit_details.items()):
-            self._log(f"  {raw_key} -> {selected_key} -> {item_name} [{outcome}: {amount:,}]")
+            self._log(f"  {self._report_item(raw_key)} -> {self._report_item(selected_key)} -> {self._report_item(item_name)} [{outcome}: {amount:,}]")
         for outcome, amount in sorted(self._final_scan_audit_omitted.items()):
             self._log(f"  Additional {outcome.lower()} omitted from details by limit: {amount:,}")
 
@@ -17496,13 +17052,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             audit_outcome,
         ) in prioritized_entries:
             self._log(
-                f"  {source_key} -> {item_text} [{resolver_source}]"
+                f"  {self._report_item(source_key)} -> {self._report_item(item_text)} [{resolver_source}]"
             )
             self._log(
-                f"    Amulet universal block: {universal_identity}"
+                f"    Amulet universal block: {self._report_item(universal_identity)}"
             )
             self._log(
-                f"    Amulet round-trip block: {round_trip_identity}"
+                f"    Amulet round-trip block: {self._report_item(round_trip_identity)}"
             )
             self._log(
                 f"    Audit outcome: {audit_outcome}"
@@ -17515,7 +17071,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     "unresolved generic identity",
                 }:
                     self._log(
-                        f"    Normalization candidate: {normalization_candidate}"
+                        f"    Normalization candidate: {self._report_item(normalization_candidate)}"
                     )
                     if resolver_source == "reviewed Amulet normalization":
                         self._log(
@@ -17628,12 +17184,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
                     self._log(
                         "    block.to_universal: success "
-                        f"({self._diagnostic_result_identity(universal_block)})"
+                        f"({self._report_item(self._diagnostic_result_identity(universal_block))})"
                     )
                 except Exception as exc:
                     self._log(
                         f"    block.to_universal: failed "
-                        f"({type(exc).__name__})"
+                        f"({_diagnostic_error(exc)})"
                     )
             else:
                 self._log("    block.to_universal: unavailable")
@@ -17648,12 +17204,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
                     self._log(
                         "    block.from_universal: success "
-                        f"({self._diagnostic_result_identity(round_trip_block)})"
+                        f"({self._report_item(self._diagnostic_result_identity(round_trip_block))})"
                     )
                 except Exception as exc:
                     self._log(
                         f"    block.from_universal: failed "
-                        f"({type(exc).__name__})"
+                        f"({_diagnostic_error(exc)})"
                     )
             elif not callable(block_from_universal):
                 self._log("    block.from_universal: unavailable")
@@ -17672,13 +17228,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _log_conversion_entries_summary(self) -> None:
         enabled = self.use_conversion_entries.GetValue()
-        self._log(f"Conversion Entries rules enabled: {enabled}")
         if not enabled:
             return
+        self._log("")
+        self._log("Conversion Entries results")
 
         self._log(
             f"Conversion Entries file found: "
-            f"{self._get_existing_conversion_entries_path() is not None}"
+            f"{self._existing_managed_file_path(self.CONVERSION_ENTRIES_FILENAME) is not None}"
         )
         self._log("Conversion Entries file modified by plugin: False")
         self._log(
@@ -17700,7 +17257,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     unresolved_name
                 ]
                 self._log(
-                    f"  {unresolved_name} -> {unresolved_count:,} "
+                    f"  {self._report_item(unresolved_name)} -> {unresolved_count:,} "
                     "(in-game verification required)"
                 )
 
@@ -17797,7 +17354,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if not self.use_found_entries_cache.GetValue():
             return
 
-        found_path = self._get_existing_found_entries_path()
+        found_path = self._existing_managed_file_path(self.FOUND_ENTRIES_FILENAME)
         if found_path is None:
             return
 
@@ -17823,7 +17380,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         self._external_language_prepared = True
         self._external_language_aliases = {}
-        self._external_language_loaded_path = ""
         self._external_language_load_error = ""
         self._external_language_loaded_count = 0
 
@@ -17844,19 +17400,16 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             return bool(self._found_entries_aliases)
 
         try:
-
             (
                 self._external_language_aliases,
                 _,
             ) = self._parse_display_name_file(language_path)
-            self._external_language_loaded_path = str(language_path)
             self._external_language_loaded_count = len(
                 self._external_language_aliases
             )
         except Exception as exc:
             self._external_language_aliases = {}
-            self._external_language_loaded_path = ""
-            self._external_language_load_error = str(exc)
+            self._external_language_load_error = _diagnostic_error(exc)
             self._external_language_loaded_count = 0
 
         return bool(
@@ -17898,7 +17451,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         existing_aliases = dict(self._found_entries_aliases)
         existing_raw_entries = dict(self._found_entries_raw_entries)
 
-        existing_path = self._get_existing_found_entries_path()
+        existing_path = self._existing_managed_file_path(self.FOUND_ENTRIES_FILENAME)
         if existing_path is not None:
             try:
                 file_aliases, file_raw_entries = self._parse_display_name_file(
@@ -17947,29 +17500,27 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 "detection, then try again.",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
         try:
-
             (
                 self._external_language_aliases,
                 _,
             ) = self._parse_display_name_file(language_path)
-            self._external_language_loaded_path = str(language_path)
             self._external_language_loaded_count = len(
                 self._external_language_aliases
             )
             self._external_language_prepared = True
         except Exception as exc:
-            self._external_language_load_error = str(exc)
+            self._external_language_load_error = _diagnostic_error(exc)
             _show_dark_message(
                 f"Could not read the selected Minecraft language file.\n\n"
                 f"Reason: {exc}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -17985,7 +17536,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"Reason: {self._found_entries_write_error}",
                 "Blocks to Storage",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -18006,20 +17557,21 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             f"language aliases from:\n{language_path}\n\n{result_text}",
             "Blocks to Storage",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
     def _write_pending_found_entries(self) -> None:
         if not self._pending_found_entries:
             return
 
-        destination = self._get_found_entries_path()
+        destination = self._choose_writable_managed_file_path(
+            self.FOUND_ENTRIES_FILENAME
+        )
         if destination is None:
             self._found_entries_write_error = "No writable data directory was available."
             return
 
         existing_entries: Dict[str, str] = {}
-        existing_comments: List[str] = []
 
         if destination.is_file():
             try:
@@ -18028,17 +17580,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     errors="replace",
                 )
                 for raw_line in content.splitlines():
-                    stripped = raw_line.strip()
-                    if stripped.startswith("#"):
-                        existing_comments.append(raw_line)
-                    elif "=" in raw_line:
+                    if not raw_line.lstrip().startswith("#") and "=" in raw_line:
                         key, value = raw_line.split("=", 1)
                         key = key.strip()
                         value = value.strip()
                         if key and key not in existing_entries:
                             existing_entries[key] = value
             except Exception as exc:
-                self._found_entries_write_error = str(exc)
+                self._found_entries_write_error = _diagnostic_error(exc)
                 return
 
         added_count = 0
@@ -18064,42 +17613,21 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         ]
         output_text = "\n".join(output_lines).rstrip() + "\n"
 
-        temporary_path = None
         try:
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                newline="\n",
-                prefix=destination.name + ".",
-                suffix=".tmp",
-                dir=str(destination.parent),
-                delete=False,
-            ) as handle:
-                handle.write(output_text)
-                handle.flush()
-                try:
-                    os.fsync(handle.fileno())
-                except Exception:
-                    pass
-                temporary_path = Path(handle.name)
-
-            os.replace(str(temporary_path), str(destination))
+            self._write_text_atomically(destination, output_text)
             self._found_entries_written_count = added_count
             self._found_entries_write_error = ""
             self._load_found_entries_file()
         except Exception as exc:
-            self._found_entries_write_error = str(exc)
-            if temporary_path is not None:
-                try:
-                    temporary_path.unlink()
-                except Exception:
-                    pass
+            self._found_entries_write_error = _diagnostic_error(exc)
 
     def _log_external_language_summary(self) -> None:
         cache_enabled = self.use_found_entries_cache.GetValue()
         installed_enabled = self.use_installed_language_data.GetValue()
 
-        self._log(f"Found Entries cache enabled: {cache_enabled}")
+        if cache_enabled or installed_enabled:
+            self._log("")
+            self._log("Language and cache results")
         if cache_enabled:
             self._log(
                 f"Found Entries aliases loaded: "
@@ -18110,7 +17638,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 f"{len(self._found_entries_used):,}"
             )
 
-        self._log(f"Installed language fallback enabled: {installed_enabled}")
         if installed_enabled:
             loaded = bool(self._external_language_aliases)
             self._log(f"Installed language file loaded: {loaded}")
@@ -18137,16 +17664,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     f"{self._external_language_load_error}"
                 )
 
-            if (
-                self.include_display_name_audit.GetValue()
-                and loaded
-                and self._external_language_loaded_path
-            ):
-                self._log(
-                    f"Installed language file: "
-                    f"{Path(self._external_language_loaded_path).name}"
-                )
-
         if self._found_entries_write_error:
             self._log(
                 f"{self.FOUND_ENTRIES_FILENAME} write issue: "
@@ -18156,27 +17673,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if self.include_display_name_audit.GetValue():
             if self._external_language_used:
                 self._log("Installed language fallback matches:")
-                for item_name, (
-                    display_name,
-                    language_key,
-                    alias,
-                ) in sorted(self._external_language_used.items()):
-                    self._log(
-                        f'  {item_name} -> "{display_name}" '
-                        f"[{language_key}], alias {alias}"
-                    )
+                for item_name in sorted(self._external_language_used):
+                    self._log(f"  {self._report_item(item_name)}")
 
             if self._found_entries_used:
                 self._log(f"{self.FOUND_ENTRIES_FILENAME} matches:")
-                for item_name, (
-                    display_name,
-                    language_key,
-                    alias,
-                ) in sorted(self._found_entries_used.items()):
-                    self._log(
-                        f'  {item_name} -> "{display_name}" '
-                        f"[{language_key}], alias {alias}"
-                    )
+                for item_name in sorted(self._found_entries_used):
+                    self._log(f"  {self._report_item(item_name)}")
 
     def _get_language_display_candidates(self, item_name: str) -> List[str]:
         item_name = str(item_name)
@@ -18371,64 +17874,19 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             )
             actual_name, damage_value = self._get_item_nbt_name_damage(item_name)
 
-            if item_name in self.DISPLAY_NAME_AUDIT_MANUAL_REVIEW:
-                resolved = self._resolve_language_display_name(item_name)
-                if resolved is None:
-                    manual_review.append(
-                        (
-                            str(item_name),
-                            str(actual_name),
-                            int(damage_value),
-                            current_sort_key,
-                            "",
-                            "",
-                        )
-                    )
-                else:
-                    display_name, language_key, _matched_alias = resolved
-                    manual_review.append(
-                        (
-                            str(item_name),
-                            str(actual_name),
-                            int(damage_value),
-                            current_sort_key,
-                            display_name,
-                            language_key,
-                        )
-                    )
-                continue
-
             resolved = self._resolve_language_display_name(item_name)
-
-            if resolved is None:
-                unresolved.append(
-                    (
-                        str(item_name),
-                        str(actual_name),
-                        int(damage_value),
-                        current_sort_key,
-                    )
-                )
-                continue
-
-            display_name, language_key, matched_alias = resolved
-            proposed_sort_key = self._normalize_display_name_for_audit(display_name)
-            resolved_count += 1
-
-            if proposed_sort_key == current_sort_key:
-                matching_count += 1
-                continue
-
-            differences.append(
-                (
-                    str(item_name),
-                    display_name,
-                    language_key,
-                    matched_alias,
-                    current_sort_key,
-                    proposed_sort_key,
-                )
-            )
+            if item_name in self.DISPLAY_NAME_AUDIT_MANUAL_REVIEW:
+                manual_review.append((item_name, actual_name, damage_value, resolved is not None))
+            elif resolved is None:
+                unresolved.append((item_name, actual_name, damage_value))
+            else:
+                proposed_sort_key = self._normalize_display_name_for_audit(resolved[0])
+                resolved_count += 1
+                if proposed_sort_key == current_sort_key:
+                    matching_count += 1
+                else:
+                    order = "earlier" if proposed_sort_key < current_sort_key else "later"
+                    differences.append((item_name, order))
 
         self._log("Display-name ABC audit:")
         self._log(f"Resolved item groups: {resolved_count:,}")
@@ -18439,49 +17897,19 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
         if differences:
             self._log("Language-based sort differences:")
-            for (
-                item_name,
-                display_name,
-                language_key,
-                matched_alias,
-                current_sort_key,
-                proposed_sort_key,
-            ) in differences:
-                self._log(
-                    f'  {item_name} -> "{display_name}" [{language_key}], '
-                    f"alias {matched_alias}, current {current_sort_key}, "
-                    f"proposed {proposed_sort_key}"
-                )
+            for item_name, order in differences:
+                self._log(f"  {self._report_item(item_name)}: language sort key compares {order}")
 
         if unresolved:
             self._log("Unresolved display names:")
-            for item_name, actual_name, damage_value, current_sort_key in unresolved:
-                self._log(
-                    f"  {item_name} -> {actual_name}, damage {damage_value}, "
-                    f"current {current_sort_key}"
-                )
+            for item_name, actual_name, damage_value in unresolved:
+                self._log(f"  {self._report_item(item_name)} -> {self._report_item(actual_name)}, damage {damage_value}")
 
         if manual_review:
             self._log("Display names requiring manual review:")
-            for (
-                item_name,
-                actual_name,
-                damage_value,
-                current_sort_key,
-                display_name,
-                language_key,
-            ) in manual_review:
-                if display_name:
-                    self._log(
-                        f'  {item_name} -> "{display_name}" [{language_key}], '
-                        f"actual {actual_name}, damage {damage_value}, "
-                        f"current {current_sort_key}"
-                    )
-                else:
-                    self._log(
-                        f"  {item_name} -> unresolved, actual {actual_name}, "
-                        f"damage {damage_value}, current {current_sort_key}"
-                    )
+            for item_name, actual_name, damage_value, found in manual_review:
+                state = "resolved" if found else "unresolved"
+                self._log(f"  {self._report_item(item_name)}: {state}, actual {self._report_item(actual_name)}, damage {damage_value}")
 
     def _normalize_abc_sort_text(self, display_name: str) -> str:
         display_name = str(display_name).strip().lower()
@@ -18619,43 +18047,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         item_name = self.ITEM_NAME_OVERRIDES.get(str(item_name), str(item_name))
         return item_name == "minecraft:shulker_box" or item_name.endswith("_shulker_box")
 
-    def _make_shulker_item_tag(
-        self,
-        nested_items: Sequence[Tuple[str, int]],
-        item_info_cache: Optional[Dict[str, Tuple[str, int]]] = None,
-    ):
-        if TAG_Compound is None or TAG_List is None or TAG_Byte is None or TAG_String is None or TAG_Short is None:
-            raise RuntimeError("amulet_nbt tag helpers are unavailable in this environment.")
-
-        tag = TAG_Compound()
-        tag["Items"] = items = TAG_List()
-
-        for slot, nested_stack in enumerate(nested_items):
-            item_name = nested_stack[0]
-            count = nested_stack[1]
-
-            if not str(item_name).strip():
-                continue
-
-            actual_name, damage_value = self._get_cached_item_nbt_name_damage(item_name, item_info_cache)
-
-            if not actual_name.strip():
-                continue
-
-            item = TAG_Compound()
-            item["Slot"] = TAG_Byte(int(slot))
-            item["Name"] = TAG_String(actual_name)
-            item["Count"] = TAG_Byte(int(count))
-            item["Damage"] = TAG_Short(int(damage_value))
-
-            extra_tag = self._make_item_extra_tag(item_name)
-            if extra_tag is not None:
-                item["tag"] = extra_tag
-
-            items.append(item)
-
-        return tag
-
     def _pack_stacks_into_nested_shulker_items(
         self,
         stacks: Sequence[Tuple[str, int]],
@@ -18721,9 +18112,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _pack_stacks_into_containers(
         self,
-        stacks: Sequence[Tuple[str, int]],
+        stacks: Sequence[Tuple],
         slot_count: int,
-    ) -> List[List[Tuple[str, int]]]:
+    ) -> List[List[Tuple]]:
         slot_count = max(1, int(slot_count))
         stack_list = stacks if isinstance(stacks, list) else list(stacks)
 
@@ -18740,80 +18131,41 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             count > 0 and self._is_shulker_item_name(item_name)
             for item_name, count in counts.items()
         ):
-            raise RuntimeError(
+            raise _ReportError(
                 "The selection contains shulker boxes. Choose Chest or Barrel "
                 "storage because shulker boxes cannot contain other shulker boxes."
             )
 
-        if self._use_nested_shulker_storage():
-            return self._build_nested_shulker_payloads_and_group_starts(counts)
-
-        payloads: List[List[Tuple]] = []
-        group_starts: List[Tuple[str, int]] = []
+        nested = self._use_nested_shulker_storage()
         slot_count = self._get_container_slot_count()
         item_names = self._get_ordered_item_names(counts)
+        if nested:
+            nested_mode = self._get_nested_shulker_mode()
+            shulker_name = self._get_nested_shulker_item_name()
 
-        if self.separate_types.GetValue():
-            for item_name in item_names:
-                stacks = self._split_into_stacks(item_name, counts[item_name])
-                if not stacks:
-                    continue
-                group_starts.append((item_name, len(payloads)))
-                payloads.extend(
-                    self._pack_stacks_into_containers(
-                        stacks,
-                        slot_count,
-                    )
-                )
-        else:
-            all_stacks: List[Tuple[str, int]] = []
-            for item_name in item_names:
-                all_stacks.extend(self._split_into_stacks(item_name, counts[item_name]))
-            payloads = self._pack_stacks_into_containers(all_stacks, slot_count)
-
-        return payloads, group_starts
-
-    def _build_nested_shulker_payloads_and_group_starts(
-        self,
-        counts: Dict[str, int],
-    ) -> Tuple[List[List[Tuple]], List[Tuple[str, int]]]:
+        separate = self.separate_types.GetValue()
         payloads: List[List[Tuple]] = []
         group_starts: List[Tuple[str, int]] = []
-        slot_count = self._get_container_slot_count()
-        item_names = self._get_ordered_item_names(counts)
-        nested_mode = self._get_nested_shulker_mode()
-        nested_shulker_item_name = self._get_nested_shulker_item_name()
+        mixed_stacks: List[Tuple] = []
 
-        if self.separate_types.GetValue():
-            for item_name in item_names:
-                stacks = self._split_into_stacks(item_name, counts[item_name])
-                if not stacks:
-                    continue
+        for item_name in item_names:
+            stacks = self._split_into_stacks(item_name, counts[item_name])
+            if not stacks:
+                continue
 
-                if self._should_pack_stacks_into_nested_shulkers(item_name, stacks, nested_mode):
-                    main_entries = self._pack_stacks_into_nested_shulker_items(stacks, nested_shulker_item_name)
-                else:
-                    main_entries = stacks
+            if nested and self._should_pack_stacks_into_nested_shulkers(item_name, stacks, nested_mode):
+                entries: Sequence[Tuple] = self._pack_stacks_into_nested_shulker_items(stacks, shulker_name)
+            else:
+                entries = stacks
 
-                if not main_entries:
-                    continue
-
+            if separate:
                 group_starts.append((item_name, len(payloads)))
-                payloads.extend(self._pack_stacks_into_containers(main_entries, slot_count))
-        else:
-            all_main_entries: List[Tuple] = []
+                payloads.extend(self._pack_stacks_into_containers(entries, slot_count))
+            else:
+                mixed_stacks.extend(entries)
 
-            for item_name in item_names:
-                stacks = self._split_into_stacks(item_name, counts[item_name])
-                if not stacks:
-                    continue
-
-                if self._should_pack_stacks_into_nested_shulkers(item_name, stacks, nested_mode):
-                    all_main_entries.extend(self._pack_stacks_into_nested_shulker_items(stacks, nested_shulker_item_name))
-                else:
-                    all_main_entries.extend(stacks)
-
-            payloads = self._pack_stacks_into_containers(all_main_entries, slot_count)
+        if not separate:
+            payloads = self._pack_stacks_into_containers(mixed_stacks, slot_count)
 
         return payloads, group_starts
 
@@ -18835,7 +18187,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             except Exception as exc:
                 last_error = exc
 
-        raise RuntimeError(f"Could not load chunk ({cx}, {cz}): {last_error}")
+        raise _ReportError("Could not load a chunk." if last_error is None else f"Could not load a chunk: {_diagnostic_error(last_error)}")
 
     def _chunk_coords(self, x: int, z: int) -> Tuple[int, int]:
         return x // 16, z // 16
@@ -18861,7 +18213,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             except Exception as exc:
                 last_error = exc
 
-        raise RuntimeError(f"Could not read block from palette id {block_id}: {last_error}")
+        raise _ReportError("Could not read the block palette." if last_error is None else f"Could not read the block palette: {_diagnostic_error(last_error)}")
 
     def _get_block_direct_from_chunk(self, chunk, x: int, y: int, z: int):
         dx, dz = self._local_coords(x, z)
@@ -18897,11 +18249,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 return scan_air
             except Exception as exc:
                 self._fast_scan_failed = True
-                self._fast_scan_fail_reason = str(exc)
-                self._log(
-                    "Fast direct chunk scan failed. Falling back to safe scan. "
-                    f"Reason: {exc}"
-                )
+                self._log(f"Switched to safe scanning: {_diagnostic_error(exc)}")
 
         try:
             return self._get_block_safe_for_scan(x, y, z)
@@ -19037,7 +18385,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         final_scan_audit_enabled = getattr(self, "_operation_conversion_audit_enabled", False)
         self._scan_order = []
         self._fast_scan_failed = False
-        self._fast_scan_fail_reason = ""
         self._ambiguous_fast_scan_fallbacks = 0
         self._missing_scan_chunks = set()
         self._unresolved_write_attempt_counts = collections.defaultdict(int)
@@ -19250,8 +18597,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                         export_key = safe_export_key
                         skipped_key = safe_skipped_key
                 except ChunkLoadError as exc:
-                    raise RuntimeError(
-                        f"Could not read block at ({x}, {y}, {z}) during conversion: {exc}"
+                    raise _ReportError(
+                        f"Could not read a block during conversion: {_diagnostic_error(exc)}"
                     ) from exc
                 except Exception:
                     pass
@@ -19416,167 +18763,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 yield from range(start, stop, stride)
                 next_line = ((stop + stride - 1) // stride) * stride
 
-    def _plan_single_storage_positions(
-        self,
-        container_count: int,
-        bounds: Tuple[int, int, int, int, int, int],
-        protected_positions: Set[Tuple[int, int, int]],
-    ) -> List[Tuple[int, int, int]]:
-        available = self._storage_position_filter(protected_positions)
-        min_x, min_y, min_z, max_x, max_y, max_z = bounds
-
-        x_len = (max_x - min_x) + 1
-        y_len = (max_y - min_y) + 1
-        z_len = (max_z - min_z) + 1
-
-        stack_height = int(self.stack_height.GetValue())
-        stack_height = max(1, min(self.MAX_STACK_HEIGHT, stack_height))
-        stack_height = min(stack_height, y_len)
-
-        if x_len <= z_len:
-            primary_axis = "x"
-            primary_len = x_len
-            secondary_len = z_len
-        else:
-            primary_axis = "z"
-            primary_len = z_len
-            secondary_len = x_len
-
-        positions: List[Tuple[int, int, int]] = []
-
-        if container_count <= 0:
-            return positions
-
-        for line_index in self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len):
-            for visual_primary_index in range(primary_len):
-                primary_offset = self._get_primary_offset_for_visual_index(
-                    primary_axis,
-                    visual_primary_index,
-                    line_index,
-                    primary_len,
-                    bounds,
-                )
-
-                for vertical_offset in range(stack_height):
-                    y = min_y + vertical_offset
-
-                    if primary_axis == "x":
-                        x = min_x + primary_offset
-                        z = min_z + line_index
-                    else:
-                        x = min_x + line_index
-                        z = min_z + primary_offset
-
-                    if not available(x, y, z):
-                        continue
-
-                    positions.append((x, y, z))
-
-                    if len(positions) >= container_count:
-                        return positions
-
-        raise RuntimeError(
-            f"Not enough non-protected room in the selected area for {container_count} storage containers. "
-            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
-        )
-
-    def _plan_single_storage_positions_by_group(
-        self,
-        group_starts: Sequence[Tuple[str, int]],
-        container_count: int,
-        bounds: Tuple[int, int, int, int, int, int],
-        protected_positions: Set[Tuple[int, int, int]],
-    ) -> List[Tuple[int, int, int]]:
-        available = self._storage_position_filter(protected_positions)
-        min_x, min_y, min_z, max_x, max_y, max_z = bounds
-
-        x_len = (max_x - min_x) + 1
-        y_len = (max_y - min_y) + 1
-        z_len = (max_z - min_z) + 1
-
-        stack_height = int(self.stack_height.GetValue())
-        stack_height = max(1, min(self.MAX_STACK_HEIGHT, stack_height))
-        stack_height = min(stack_height, y_len)
-
-        if x_len <= z_len:
-            primary_axis = "x"
-            primary_len = x_len
-            secondary_len = z_len
-        else:
-            primary_axis = "z"
-            primary_len = z_len
-            secondary_len = x_len
-
-        group_spacing = self._get_group_spacing_value()
-        front_line_stride = self._get_front_line_stride()
-
-        if group_spacing >= primary_len and len(group_starts) > 1:
-            raise RuntimeError(
-                "Not enough side room for the selected separated-group spacing. "
-                f"Primary row length is {primary_len} block(s), but spacing is set to {group_spacing}. "
-                "Increase the selected area size or reduce the spacing between separated groups."
-            )
-
-        positions: List[Tuple[int, int, int]] = [None] * container_count
-        group_ranges = self._get_group_ranges(group_starts, container_count)
-
-        lines = self._iter_storage_lines(bounds, primary_axis, stack_height, secondary_len, front_line_stride)
-        current_line = next(lines, secondary_len)
-        current_primary = 0
-
-        def make_pos(visual_primary_index: int, line_index: int, vertical_offset: int) -> Tuple[int, int, int]:
-            primary_offset = self._get_primary_offset_for_visual_index(
-                primary_axis,
-                visual_primary_index,
-                line_index,
-                primary_len,
-                bounds,
-            )
-            y = min_y + vertical_offset
-            if primary_axis == "x":
-                return min_x + primary_offset, y, min_z + line_index
-            return min_x + line_index, y, min_z + primary_offset
-
-        for _item_name, start_index, end_index in group_ranges:
-            group_needed = end_index - start_index
-            group_placed = 0
-
-            while group_placed < group_needed:
-                if current_line >= secondary_len:
-                    raise RuntimeError(
-                        "Not enough room in the selected area for separated storage groups with the current spacing. "
-                        "Increase the selected area size, reduce the spacing between separated groups, reduce vertical stack height, or disable item frames."
-                    )
-
-                if current_primary >= primary_len:
-                    current_line = next(lines, secondary_len)
-                    current_primary = 0
-                    continue
-
-                for vertical_offset in range(stack_height):
-                    if group_placed >= group_needed:
-                        break
-
-                    x, y, z = make_pos(current_primary, current_line, vertical_offset)
-
-                    if not available(x, y, z):
-                        continue
-
-                    positions[start_index + group_placed] = (x, y, z)
-                    group_placed += 1
-
-                current_primary += 1
-
-            current_primary += group_spacing
-            if current_primary >= primary_len:
-                current_line = next(lines, secondary_len)
-                current_primary = 0
-
-        if any(pos is None for pos in positions):
-            raise RuntimeError("Storage placement failed because one or more separated group positions could not be planned.")
-
-        return positions
-
     def _choose_double_chest_axis(self, x_len: int, z_len: int) -> str:
         if x_len >= 2 and z_len >= 2:
             if x_len <= z_len:
@@ -19589,187 +18775,120 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         if z_len >= 2:
             return "z"
 
-        raise RuntimeError("Not enough horizontal room for double chests.")
+        raise _ReportError("Not enough horizontal room for double chests.")
 
-    def _plan_double_chest_positions(
-        self,
-        container_count: int,
-        bounds: Tuple[int, int, int, int, int, int],
-        protected_positions: Set[Tuple[int, int, int]],
-    ) -> List[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]:
-        available = self._storage_position_filter(protected_positions)
-        min_x, min_y, min_z, max_x, max_y, max_z = bounds
-
-        x_len = (max_x - min_x) + 1
-        y_len = (max_y - min_y) + 1
-        z_len = (max_z - min_z) + 1
-
-        stack_height = int(self.stack_height.GetValue())
-        stack_height = max(1, min(self.MAX_STACK_HEIGHT, stack_height))
-        stack_height = min(stack_height, y_len)
-
-        pairs: List[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]] = []
-
-        if container_count <= 0:
-            return pairs
-
-        pair_axis = self._choose_double_chest_axis(x_len, z_len)
-
-        if pair_axis == "x":
-            primary_block_len = x_len
-            primary_len = x_len // 2
-            secondary_len = z_len
-        else:
-            primary_block_len = z_len
-            primary_len = z_len // 2
-            secondary_len = x_len
-
-        for line_index in self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len):
-            for visual_pair_index in range(primary_len):
-                visual_primary_block = visual_pair_index * 2
-                primary_block_offset = self._get_double_chest_primary_offset_for_visual_index(
-                    pair_axis,
-                    visual_primary_block,
-                    line_index,
-                    primary_block_len,
-                    bounds,
+    def _iter_storage_rows(self, bounds, axis, height, row_count, stride, double):
+        min_x, _, min_z = bounds[:3]
+        along_x = axis == "x"
+        for line in self._iter_storage_lines(bounds, axis, height, row_count, stride):
+            x = min_x if along_x else min_x + line
+            z = min_z + line if along_x else min_z
+            if double:
+                facing = self._get_double_chest_facing(
+                    axis, x, z, x + 1 if along_x else x, z if along_x else z + 1, bounds
                 )
+            else:
+                facing = self._get_single_storage_row_facing(x, z, bounds)
+            yield x, z, facing in ("north", "east")
 
-                for vertical_offset in range(stack_height):
-                    y = min_y + vertical_offset
-
-                    if pair_axis == "x":
-                        x1 = min_x + primary_block_offset
-                        z1 = min_z + line_index
-                        x2 = x1 + 1
-                        z2 = z1
-                    else:
-                        x1 = min_x + line_index
-                        z1 = min_z + primary_block_offset
-                        x2 = x1
-                        z2 = z1 + 1
-
-                    if not available(x1, y, z1):
-                        continue
-
-                    if not available(x2, y, z2):
-                        continue
-
-                    pairs.append(((x1, y, z1), (x2, y, z2), pair_axis))
-
-                    if len(pairs) >= container_count:
-                        return pairs
-
-        raise RuntimeError(
-            f"Not enough non-protected room in the selected area for {container_count} double chests. "
-            f"Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
-        )
-
-    def _plan_double_chest_positions_by_group(
+    def _plan_storage_positions(
         self,
-        group_starts: Sequence[Tuple[str, int]],
         container_count: int,
         bounds: Tuple[int, int, int, int, int, int],
         protected_positions: Set[Tuple[int, int, int]],
-    ) -> List[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]:
+        use_double_chests: bool,
+        group_starts: Optional[Sequence[Tuple[str, int]]] = None,
+    ):
         available = self._storage_position_filter(protected_positions)
         min_x, min_y, min_z, max_x, max_y, max_z = bounds
+        x_len = max_x - min_x + 1
+        z_len = max_z - min_z + 1
+        height = max(1, min(self.MAX_STACK_HEIGHT, int(self.stack_height.GetValue())))
+        height = min(height, max_y - min_y + 1)
+        grouped = group_starts is not None
+        if not grouped and container_count <= 0:
+            return []
 
-        x_len = (max_x - min_x) + 1
-        y_len = (max_y - min_y) + 1
-        z_len = (max_z - min_z) + 1
-
-        stack_height = int(self.stack_height.GetValue())
-        stack_height = max(1, min(self.MAX_STACK_HEIGHT, stack_height))
-        stack_height = min(stack_height, y_len)
-
-        pair_axis = self._choose_double_chest_axis(x_len, z_len)
-
-        if pair_axis == "x":
-            primary_block_len = x_len
-            secondary_len = z_len
+        if use_double_chests:
+            axis = self._choose_double_chest_axis(x_len, z_len)
         else:
-            primary_block_len = z_len
-            secondary_len = x_len
+            axis = "x" if x_len <= z_len else "z"
+        along_x = axis == "x"
+        row_length, row_count = (x_len, z_len) if along_x else (z_len, x_len)
+        width = 2 if use_double_chests else 1
+        last_start = row_length - width
 
-        group_spacing = self._get_group_spacing_value()
-        front_line_stride = self._get_front_line_stride()
+        if grouped:
+            spacing = self._get_group_spacing_value()
+            stride = self._get_front_line_stride()
+            if spacing >= row_length and len(group_starts) > 1:
+                raise _ReportError(
+                    "Not enough side room for the selected separated-group spacing. "
+                    f"Primary row length is {row_length} block(s), but spacing is set to {spacing}. "
+                    "Increase the selected area size or reduce the spacing between separated groups."
+                )
+            ranges = self._get_group_ranges(group_starts, container_count)
+            positions = [None] * container_count
+        else:
+            spacing = 0
+            stride = 1
+            ranges = [("", 0, container_count)]
+            positions = []
 
-        if group_spacing >= primary_block_len and len(group_starts) > 1:
-            raise RuntimeError(
-                "Not enough side room for the selected separated-group spacing. "
-                f"Primary row length is {primary_block_len} block(s), but spacing is set to {group_spacing}. "
-                "Increase the selected area size or reduce the spacing between separated groups."
-            )
+        rows = self._iter_storage_rows(bounds, axis, height, row_count, stride, use_double_chests)
+        column = last_start + 1
+        for _item_name, index, end in ranges:
+            while index < end:
+                if column > last_start:
+                    row = next(rows, None)
+                    if row is None:
+                        self._raise_storage_space_error(container_count, use_double_chests, grouped)
+                    start_x, start_z, reverse = row
+                    column = 0
 
-        pairs: List[Optional[Tuple[Tuple[int, int, int], Tuple[int, int, int], str]]] = [None] * container_count
-        group_ranges = self._get_group_ranges(group_starts, container_count)
-
-        lines = self._iter_storage_lines(bounds, pair_axis, stack_height, secondary_len, front_line_stride)
-        current_line = next(lines, secondary_len)
-        current_primary_block = 0
-
-        def make_pair(visual_primary_block: int, line_index: int, vertical_offset: int):
-            primary_block_offset = self._get_double_chest_primary_offset_for_visual_index(
-                pair_axis,
-                visual_primary_block,
-                line_index,
-                primary_block_len,
-                bounds,
-            )
-            y = min_y + vertical_offset
-            if pair_axis == "x":
-                x1 = min_x + primary_block_offset
-                z1 = min_z + line_index
-                return (x1, y, z1), (x1 + 1, y, z1), pair_axis
-            x1 = min_x + line_index
-            z1 = min_z + primary_block_offset
-            return (x1, y, z1), (x1, y, z1 + 1), pair_axis
-
-        for _item_name, start_index, end_index in group_ranges:
-            group_needed = end_index - start_index
-            group_placed = 0
-
-            while group_placed < group_needed:
-                if current_line >= secondary_len:
-                    raise RuntimeError(
-                        "Not enough room in the selected area for separated double-chest groups with the current spacing. "
-                        "Increase the selected area size, reduce the spacing between separated groups, reduce vertical stack height, or disable item frames."
-                    )
-
-                if current_primary_block + 1 >= primary_block_len:
-                    current_line = next(lines, secondary_len)
-                    current_primary_block = 0
-                    continue
-
-                for vertical_offset in range(stack_height):
-                    if group_placed >= group_needed:
+                offset = last_start - column if reverse else column
+                x = start_x + offset if along_x else start_x
+                z = start_z if along_x else start_z + offset
+                if use_double_chests:
+                    x2, z2 = (x + 1, z) if along_x else (x, z + 1)
+                for y in range(min_y, min_y + height):
+                    if not available(x, y, z):
+                        continue
+                    if use_double_chests:
+                        if not available(x2, y, z2):
+                            continue
+                        position = ((x, y, z), (x2, y, z2), axis)
+                    else:
+                        position = (x, y, z)
+                    if grouped:
+                        positions[index] = position
+                    else:
+                        positions.append(position)
+                    index += 1
+                    if index == end:
                         break
+                column += width
 
-                    first_pos, second_pos, planned_pair_axis = make_pair(current_primary_block, current_line, vertical_offset)
-                    x1, y1, z1 = first_pos
-                    x2, y2, z2 = second_pos
+            column += spacing
 
-                    if not available(x1, y1, z1):
-                        continue
+        if grouped and any(position is None for position in positions):
+            if use_double_chests:
+                raise _ReportError("Double-chest placement failed because one or more separated group positions could not be planned.")
+            raise _ReportError("Storage placement failed because one or more separated group positions could not be planned.")
+        return positions
 
-                    if not available(x2, y2, z2):
-                        continue
-
-                    pairs[start_index + group_placed] = (first_pos, second_pos, planned_pair_axis)
-                    group_placed += 1
-
-                current_primary_block += 2
-
-            current_primary_block += group_spacing
-            if current_primary_block + 1 >= primary_block_len:
-                current_line = next(lines, secondary_len)
-                current_primary_block = 0
-
-        if any(pair is None for pair in pairs):
-            raise RuntimeError("Double-chest placement failed because one or more separated group positions could not be planned.")
-
-        return pairs
+    def _raise_storage_space_error(self, count, double, grouped):
+        if grouped:
+            kind = "double-chest" if double else "storage"
+            raise _ReportError(
+                f"Not enough room in the selected area for separated {kind} groups with the current spacing. "
+                "Increase the selected area size, reduce the spacing between separated groups, reduce vertical stack height, or disable item frames."
+            )
+        kind = "double chests" if double else "storage containers"
+        raise _ReportError(
+            f"Not enough non-protected room in the selected area for {count} {kind}. "
+            "Protected bedrock, selection gaps or missing chunks may be blocking storage placement."
+        )
 
     def _clear_selection_safe(
         self,
@@ -19890,17 +19009,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         self,
         protected_positions: Set[Tuple[int, int, int]],
     ) -> Tuple[int, int, str]:
-        self._fast_clear_failed = False
-        self._fast_clear_fail_reason = ""
 
         if self.fast_direct_clear.GetValue():
             try:
                 preserved_bedrock, cleared_blocks = self._clear_selection_fast(protected_positions)
                 return preserved_bedrock, cleared_blocks, "used successfully"
             except Exception as exc:
-                self._fast_clear_failed = True
-                self._fast_clear_fail_reason = str(exc)
-                self._log(f"Fast direct chunk clear failed. Falling back to safe clear. Reason: {exc}")
+                self._log(f"Switched to safe clearing: {_diagnostic_error(exc)}")
 
         preserved_bedrock, cleared_blocks = self._clear_selection_safe(protected_positions)
 
@@ -20068,17 +19183,17 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
 
     def _make_item_frame_nbt(self, item_name: str):
         if NBTFile is None:
-            raise RuntimeError("amulet_nbt is unavailable in this environment.")
+            raise _ReportError("amulet_nbt is unavailable in this environment.")
         if TAG_Compound is None or TAG_Byte is None or TAG_String is None or TAG_Short is None:
-            raise RuntimeError("amulet_nbt tag helpers are unavailable in this environment.")
+            raise _ReportError("amulet_nbt tag helpers are unavailable in this environment.")
 
         if not str(item_name).strip():
-            raise RuntimeError("Cannot create an item frame for an empty item name.")
+            raise _ReportError("Cannot create an item frame for an empty item name.")
 
         actual_name, damage_value = self._get_item_nbt_name_damage(item_name)
 
         if not actual_name.strip():
-            raise RuntimeError("Cannot create an item frame for an empty item name.")
+            raise _ReportError("Cannot create an item frame for an empty item name.")
 
         the_nbt = TAG_Compound()
         the_nbt["isMovable"] = TAG_Byte(1)
@@ -20156,7 +19271,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
         int,
         int,
         Dict[str, Dict[str, int]],
-        List[Tuple[str, str, int, Tuple[int, int, int], Tuple[int, int, int], bool]],
+        List[Tuple[str, str, int, str, bool, int, Tuple[int, int, int], Tuple[int, int, int]]],
     ]:
         if not self.separate_types.GetValue():
             return 0, 0, {}, []
@@ -20174,7 +19289,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             lambda: collections.defaultdict(int)
         )
         label_audit: List[
-            Tuple[str, str, int, Tuple[int, int, int], Tuple[int, int, int], bool]
+            Tuple[str, str, int, str, bool, int, Tuple[int, int, int], Tuple[int, int, int]]
         ] = []
 
         def record_skip(item_name: str, reason: str) -> None:
@@ -20183,6 +19298,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             safe_name = str(item_name).strip() or "<empty item name>"
             skipped_details[reason][safe_name] += 1
 
+        min_x, min_y, min_z = bounds[:3]
         for item_name, storage_index in group_starts:
             if not str(item_name).strip():
                 record_skip(item_name, "Missing or empty item name")
@@ -20268,9 +19384,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     str(item_name),
                     str(actual_name),
                     int(damage_value),
-                    (int(x), int(y), int(z)),
-                    (int(frame_x), int(frame_y), int(frame_z)),
+                    facing,
                     bool(writes_block_tag),
+                    storage_index,
+                    (x - min_x, y - min_y, z - min_z),
+                    (frame_x - min_x, frame_y - min_y, frame_z - min_z),
                 )
             )
 
@@ -20317,12 +19435,12 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     False,
                 )
             except Exception as exc:
-                self._log(f"Operation failed to start: {exc}")
+                self._log(f"Operation failed to start: {_diagnostic_error(exc)}")
                 self._finalize_report()
                 self._operation_running = False
                 self._finish_operation_ui("Failed to start. Review the report.", generation)
         except Exception as exc:
-            self._log(f"Operation failed to start: {exc}")
+            self._log(f"Operation failed to start: {_diagnostic_error(exc)}")
             self._finalize_report()
             self._operation_running = False
             self._finish_operation_ui("Failed to start. Review the report.", generation)
@@ -20335,7 +19453,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             if self._operation_edit_started:
                 raise
             self._log("")
-            self._log(f"Operation failed during preparation: {exc}")
+            self._log(f"Operation failed during preparation: {_diagnostic_error(exc)}")
             try:
                 self._finalize_report()
             finally:
@@ -20355,10 +19473,13 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
 
     def _run_export_operation(self):
+        self._report_aliases.clear()
         self._operation_edit_started = False
         self._validate_selection_bounds()
         total_start = time.perf_counter()
         operation_failed = False
+        stage = "Preparing the export"
+        outcome = "Done. Check the placed storage before saving."
         self._reset_external_language_operation_state()
         self._reset_conversion_operation_state()
         self._reset_amulet_translator_capability_state()
@@ -20436,8 +19557,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     )
                 self._log("")
 
-            self._log("Starting block scan...")
-            self._log(f"World wrapper: {self._world_platform} / {self._world_version}")
+            self._log("Export settings")
+            self._log("Unrecognized names use numbered labels such as Other ID 1 for this report only.")
+            self._log(f"World format: {self._report_world_format()}")
             self._log(f"Fast direct chunk scan: {self.fast_direct_scan.GetValue()}")
             self._log(f"Fast direct chunk clear: {self.fast_direct_clear.GetValue()}")
             self._log(f"Large selection warning enabled: {self.show_large_selection_warning.GetValue()}")
@@ -20482,6 +19604,9 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Shulker color: {self.shulker_color_choice.GetStringSelection()}")
                 self._log("Shulker facing: sideways / inward")
 
+            self._log("")
+            self._log("Block scan")
+            stage = "Scanning blocks"
             scan_start = time.perf_counter()
             (
                 counts,
@@ -20495,20 +19620,20 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             scan_time = time.perf_counter() - scan_start
 
             if not bounds:
-                self._log("No selection found.")
+                outcome = "No selection found. No blocks were moved."
+                self._log(outcome)
                 self._log("")
                 self._log(f"Total operation time: {self._format_seconds(time.perf_counter() - total_start)}")
                 return
 
             min_x, min_y, min_z, max_x, max_y, max_z = bounds
-            self._log(f"Selection bounds: x {min_x} to {max_x}, y {min_y} to {max_y}, z {min_z} to {max_z}")
+            self._log(f"Selection span (X, Y, Z): {max_x - min_x + 1:,} x {max_y - min_y + 1:,} x {max_z - min_z + 1:,}")
             self._log(f"Selected positions scanned: {scanned_positions:,}")
             self._log(f"Scan time: {self._format_seconds(scan_time)}")
             self._log(f"Scan speed: {self._format_rate(scanned_positions, scan_time, 'blocks')}")
 
             if self._fast_scan_failed:
                 self._log("Fast direct chunk scan result: failed, used safe scan fallback")
-                self._log(f"Fast scan fail reason: {self._fast_scan_fail_reason}")
             elif self.fast_direct_scan.GetValue():
                 self._log("Fast direct chunk scan result: used successfully")
             else:
@@ -20533,7 +19658,8 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log_scan_identity_summary()
 
             if not counts:
-                self._log("No exportable items found.")
+                outcome = "No exportable items found. No blocks were moved."
+                self._log(outcome)
 
                 self._log("")
                 self._log_skipped_block_report(skipped_counts, skipped_by_reason)
@@ -20542,6 +19668,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Total operation time: {self._format_seconds(time.perf_counter() - total_start)}")
                 return
 
+            stage = "Planning storage"
             planning_start = time.perf_counter()
 
             total_items = sum(counts.values())
@@ -20551,36 +19678,23 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             container_count = len(inventories)
             nested_shulker_count = self._count_nested_shulker_items(inventories)
 
-            if use_double_chests:
-                if self.separate_types.GetValue():
-                    storage_positions = self._plan_double_chest_positions_by_group(
-                        group_starts,
-                        container_count,
-                        bounds,
-                        protected_positions,
-                    )
-                else:
-                    storage_positions = self._plan_double_chest_positions(container_count, bounds, protected_positions)
-                planned_physical_blocks = len(storage_positions) * 2
-            else:
-                if self.separate_types.GetValue():
-                    storage_positions = self._plan_single_storage_positions_by_group(
-                        group_starts,
-                        container_count,
-                        bounds,
-                        protected_positions,
-                    )
-                else:
-                    storage_positions = self._plan_single_storage_positions(container_count, bounds, protected_positions)
-                planned_physical_blocks = len(storage_positions)
+            storage_positions = self._plan_storage_positions(
+                container_count,
+                bounds,
+                protected_positions,
+                use_double_chests,
+                group_starts if self.separate_types.GetValue() else None,
+            )
+            planned_physical_blocks = len(storage_positions) * (2 if use_double_chests else 1)
 
             planning_time = time.perf_counter() - planning_start
 
             self._log("")
+            self._log("Storage plan")
             self._log(
                 f"Exportable source blocks found: {exportable_source_blocks:,}"
             )
-            self._log(f"Exportable items produced: {total_items:,}")
+            self._log(f"Items planned: {total_items:,}")
             self._log(f"Skipped non-air blocks: {total_skipped:,}")
 
             if use_double_chests:
@@ -20591,7 +19705,7 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._log(f"Physical storage blocks planned: {planned_physical_blocks:,}")
 
             if self._use_nested_shulker_storage():
-                self._log(f"Nested shulker boxes created: {nested_shulker_count:,}")
+                self._log(f"Nested shulker boxes planned: {nested_shulker_count:,}")
 
             self._log(f"Vertical stack height: {self.stack_height.GetValue()}")
             self._log(f"ABC item order: {self.alphabetical_order.GetValue()}")
@@ -20607,23 +19721,20 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log(f"Planning time: {self._format_seconds(planning_time)}")
 
             self._log("")
-            self._log("Exported items:")
+            self._log("Planned items:")
             for item_name in self._get_ordered_item_names(counts):
-                self._log(f"{item_name} -> {counts[item_name]:,}")
+                self._log(f"{self._report_item(item_name)} -> {counts[item_name]:,}")
 
             if self.include_display_name_audit.GetValue():
                 self._log("")
                 self._log_display_name_audit(counts)
 
+            stage = "Updating conversion files"
             self._write_pending_found_entries()
             self._write_pending_conversion_candidates()
-            self._log("")
+            stage = "Reporting conversions"
             self._log_external_language_summary()
             self._log_conversion_entries_summary()
-            self._log(
-                f"Conversion candidate recording enabled: "
-                f"{self.record_conversion_candidates.GetValue()}"
-            )
             if self.record_conversion_candidates.GetValue():
                 self._log(
                     f"Conversion candidate records collected this operation: "
@@ -20677,17 +19788,20 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log("")
             self._log_skipped_block_report(skipped_counts, skipped_by_reason)
 
+            stage = "Clearing the selection"
             self._operation_edit_started = True
             clear_start = time.perf_counter()
             preserved_bedrock, cleared_blocks, fast_clear_result = self._clear_selection_in_chunks(protected_positions)
             clear_time = time.perf_counter() - clear_start
 
+            stage = "Placing storage"
             place_start = time.perf_counter()
             if use_double_chests:
                 self._place_double_chests_in_chunks(storage_positions, inventories, bounds)
             else:
                 self._place_single_storage_in_chunks(storage_positions, inventories, bounds)
 
+            stage = "Placing item frames"
             (
                 placed_item_frames,
                 skipped_item_frames,
@@ -20700,12 +19814,14 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 bounds,
                 protected_positions,
             )
+            stage = "Preparing the final report"
             place_time = time.perf_counter() - place_start
 
             edit_time = clear_time + place_time
             total_time = time.perf_counter() - total_start
 
             self._log("")
+            self._log("Clear and placement results")
             if self.preserve_bedrock.GetValue():
                 self._log(f"Preserved bedrock blocks during clear: {preserved_bedrock:,}")
 
@@ -20716,9 +19832,6 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
             self._log(f"Clear time: {self._format_seconds(clear_time)}")
             self._log(f"Clear speed: {self._format_rate(cleared_blocks, clear_time, 'positions')}")
             self._log(f"Fast direct chunk clear result: {fast_clear_result}")
-
-            if self._fast_clear_failed:
-                self._log(f"Fast clear fail reason: {self._fast_clear_fail_reason}")
 
             self._log(f"Placed storage units: {container_count:,}")
             self._log(f"Placed physical storage blocks: {planned_physical_blocks:,}")
@@ -20734,39 +19847,55 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                     reason_total = sum(reason_items.values())
                     self._log(f"{reason}: {reason_total:,}")
                     for item_name in sorted(reason_items.keys()):
-                        self._log(f"  {item_name} -> {reason_items[item_name]:,}")
+                        self._log(f"  {self._report_item(item_name)} -> {reason_items[item_name]:,}")
 
             if self.include_item_frame_audit.GetValue() and item_frame_label_audit:
+                self._log("")
+                capacity = self.DOUBLE_CHEST_SLOT_COUNT if use_double_chests else self.SINGLE_CONTAINER_SLOT_COUNT
                 self._log("Item frame label audit:")
+                self._log("Offsets (X, Y, Z) start at the selection minimum. Slot counts show the plan for the labeled unit.")
+                if use_double_chests:
+                    self._log("Storage offsets mark the left half. Slot counts include both halves.")
                 for (
                     item_name,
                     actual_name,
                     damage_value,
-                    storage_pos,
-                    frame_pos,
+                    facing,
                     writes_block_tag,
+                    storage_index,
+                    storage_offset,
+                    frame_offset,
                 ) in item_frame_label_audit:
+                    planned_slots = len(inventories[storage_index])
                     self._log(
-                        f"  {item_name} -> {actual_name}, damage {damage_value}, "
-                        f"storage {storage_pos}, frame {frame_pos}, "
+                        f"Unit {storage_index + 1:,}  |  Storage {storage_offset}  |  Frame {frame_offset}  |  "
+                        f"Planned slots: {planned_slots} of {capacity}"
+                    )
+                    self._log(
+                        f"  {self._report_item(item_name)} -> {self._report_item(actual_name)}, damage {damage_value}, "
+                        f"facing {facing}, "
                         f"Block tag: {writes_block_tag}"
                     )
 
+            self._log("")
             self._log(f"Place time: {self._format_seconds(place_time)}")
             self._log(f"Placement speed: {self._format_rate(planned_physical_blocks, place_time, 'storage blocks')}")
 
             self._log(f"Clear / place time: {self._format_seconds(edit_time)}")
             self._log(f"Total operation time: {self._format_seconds(total_time)}")
             self._log("")
-            self._log("Finished. The selected blocks were moved into storage.")
+            self._log("Finished. Check the placed storage before saving the world.")
 
         except BaseException as exc:
             operation_failed = True
             self._log("")
-            self._log(f"Operation failed: {exc}")
+            failure = f"{stage} failed: {_diagnostic_error(exc)}"
+            self._log(failure)
             self._log(f"Total operation time before failure: {self._format_seconds(time.perf_counter() - total_start)}")
-            if self._operation_edit_started or not isinstance(exc, Exception):
+            if isinstance(exc, BaseSilentException) or not isinstance(exc, Exception):
                 raise
+            if self._operation_edit_started:
+                raise OperationError(f"Blocks to Storage: {failure}") from None
         finally:
             try:
                 self._finalize_report()
@@ -20774,10 +19903,11 @@ class PluginClassName(wx.Panel, DefaultOperationUI):
                 self._release_operation_display_name_caches()
                 self._release_operation_conversion_caches()
                 self._release_amulet_translator_capability_state()
+                self._report_aliases.clear()
                 status_label = (
                     "Operation failed. Review the report."
                     if operation_failed
-                    else "Done. Selected blocks were moved into storage."
+                    else outcome
                 )
                 try:
                     wx.CallAfter(

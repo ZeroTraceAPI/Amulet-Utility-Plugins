@@ -23,6 +23,7 @@ Examples:
 * Auto Farmland
 * Blocks to Storage
 * Dark Mode UI
+* Advanced Block Replacer
 * Other / Not sure
 
 ---
@@ -67,8 +68,9 @@ Skip anything you've already covered.
 * **Auto Farmland** - How big was your selection? Include the crop layout, row direction and any water or slab settings that matter.
 * **Blocks to Storage** - Which container or frame had the problem? For example, "The first chest in the second row, facing east." For frame problems, turn on `Include item frame label audit in report` before trying again.
 * **Dark Mode UI** - Which window, button or menu looked wrong? Which **Target scope** did you choose?
+* **Advanced Block Replacer** uses the first rule that matches. List the rules you had turned on in order, including what each one should find, skip or replace.
 
-For Auto Farmland or Blocks to Storage, try a small area on a copy of your world if you can. Leave other advanced checks off unless they help explain the problem or we ask you to turn them on.
+For Auto Farmland, Blocks to Storage or Advanced Block Replacer, try a small area on a copy of your world if you can. Leave other advanced checks off unless they help explain the problem or we ask you to turn them on.
 
 ---
 

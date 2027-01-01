@@ -34,6 +34,11 @@ import numpy  # Groups matching block IDs and locates their positions in chunk a
 import wx  # Provides the plugin windows, controls, drawing and event bindings.
 
 try:
+    from wx import stc  # Keeps console text selectable while the plugin draws both scrollbars.
+except ImportError:
+    stc = None
+
+try:
     from PIL import Image, ImageDraw, ImageFont  # Loads or creates artwork, draws interface graphics and renders text.
 except Exception:
     Image = None
@@ -46,6 +51,8 @@ from amulet.api.level import BaseLevel  # Identifies Amulet's standard block rea
 from amulet_map_editor.programs.edit.api.behaviour import BlockSelectionBehaviour
 # Provides Amulet's base operation panel.
 from amulet_map_editor.programs.edit.api.operations import DefaultOperationUI
+# Tells Amulet to roll back a failed edit without printing a traceback. Silent stops stay silent.
+from amulet_map_editor.programs.edit.api.operations.errors import BaseSilentException, OperationError
 from amulet.utils import block_coords_to_chunk_coords  # Finds the chunk containing a block position.
 from amulet_nbt import TAG_String, TAG_Byte, TAG_Int  # Stores light-source direction, hanging and lit-state properties.
 
@@ -53,12 +60,30 @@ from amulet_nbt import TAG_String, TAG_Byte, TAG_Int  # Stores light-source dire
 # =========================
 # LIGHT SOURCE REFERENCE
 # =========================
-# This list keeps Minecraft Bedrock Edition light values in one place.
-# These values estimate nearby light in Minecraft Bedrock Edition. Variable sources
-# are refined using their saved block states below. This list contains potential
-# light sources, not a measurement of the light in a running Minecraft world.
-# Conditional sources may be inactive in the saved world state and are handled
-# separately below.
+# Each candle color also has a cake with the same color.
+CANDLE_BLOCKS = (
+    "candle", "white_candle", "orange_candle", "magenta_candle", "light_blue_candle",
+    "yellow_candle", "lime_candle", "pink_candle", "gray_candle", "light_gray_candle",
+    "cyan_candle", "purple_candle", "blue_candle", "brown_candle", "green_candle",
+    "red_candle", "black_candle",
+)
+CANDLE_CAKES = tuple(f"{name}_cake" for name in CANDLE_BLOCKS)
+CANDLE_LIGHT_NAMES = set(CANDLE_BLOCKS).union(CANDLE_CAKES)
+
+# Waxing a bulb preserves the brightness of its current oxidation stage.
+COPPER_BULB_STRENGTH = {
+    "copper_bulb": 15,
+    "exposed_copper_bulb": 12,
+    "weathered_copper_bulb": 8,
+    "oxidized_copper_bulb": 4,
+}
+COPPER_BULB_STRENGTH.update({
+    f"waxed_{name}": level for name, level in COPPER_BULB_STRENGTH.items()
+})
+COPPER_BULB_NAMES = set(COPPER_BULB_STRENGTH)
+
+# These Minecraft Bedrock Edition estimates are refined using saved block states.
+# Older blocks such as lit_furnace already indicate that they are active in their names.
 LIGHT_STRENGTH = {
     "torch": 14,
     "soul_torch": 10,
@@ -104,41 +129,8 @@ LIGHT_STRENGTH = {
     "colored_torch_bp": 14,
     "colored_torch_rg": 14,
 
-    "candle": 12,
-    "white_candle": 12,
-    "orange_candle": 12,
-    "magenta_candle": 12,
-    "light_blue_candle": 12,
-    "yellow_candle": 12,
-    "lime_candle": 12,
-    "pink_candle": 12,
-    "gray_candle": 12,
-    "light_gray_candle": 12,
-    "cyan_candle": 12,
-    "purple_candle": 12,
-    "blue_candle": 12,
-    "brown_candle": 12,
-    "green_candle": 12,
-    "red_candle": 12,
-    "black_candle": 12,
-
-    "candle_cake": 3,
-    "white_candle_cake": 3,
-    "orange_candle_cake": 3,
-    "magenta_candle_cake": 3,
-    "light_blue_candle_cake": 3,
-    "yellow_candle_cake": 3,
-    "lime_candle_cake": 3,
-    "pink_candle_cake": 3,
-    "gray_candle_cake": 3,
-    "light_gray_candle_cake": 3,
-    "cyan_candle_cake": 3,
-    "purple_candle_cake": 3,
-    "blue_candle_cake": 3,
-    "brown_candle_cake": 3,
-    "green_candle_cake": 3,
-    "red_candle_cake": 3,
-    "black_candle_cake": 3,
+    **dict.fromkeys(CANDLE_BLOCKS, 12),
+    **dict.fromkeys(CANDLE_CAKES, 3),
 
     "froglight": 15,
     "pearlescent_froglight": 15,
@@ -186,14 +178,7 @@ LIGHT_STRENGTH = {
     "calibrated_sculk_sensor": 1,
     "sculk_catalyst": 6,
 
-    "copper_bulb": 15,
-    "exposed_copper_bulb": 12,
-    "weathered_copper_bulb": 8,
-    "oxidized_copper_bulb": 4,
-    "waxed_copper_bulb": 15,
-    "waxed_exposed_copper_bulb": 12,
-    "waxed_weathered_copper_bulb": 8,
-    "waxed_oxidized_copper_bulb": 4,
+    **COPPER_BULB_STRENGTH,
 
     "firefly_bush": 2,
     "light_block": 15,
@@ -214,117 +199,19 @@ NON_SUPPORT_LIGHT_BLOCKS = {
 SMART_LIGHT_MAX_DISTANCE = max(LIGHT_STRENGTH.values()) - 1
 SMART_LIGHT_BUCKET_SIZE = 16
 
-# Copper bulbs need special handling because their light output depends on state.
-COPPER_BULB_BASES = {
-    "copper_bulb",
-    "exposed_copper_bulb",
-    "weathered_copper_bulb",
-    "oxidized_copper_bulb",
-}
-COPPER_BULB_NAMES = COPPER_BULB_BASES | {f"waxed_{name}" for name in COPPER_BULB_BASES}
-
-# These blocks can exist in an inactive state. The default UI behavior treats
-# them as potentially lit so Auto Light does not add permanent lighting around
-# sources that may activate later. Users can disable that behavior to use the
-# current supported block state instead.
-CONDITIONAL_LIGHT_SOURCES = {
+# Auto Light checks the saved state of these blocks for the activity report.
+# Treating inactive sources as lit uses their potential brightness for placement.
+CONDITIONAL_LIGHT_SOURCES = CANDLE_LIGHT_NAMES | COPPER_BULB_NAMES | {
     "redstone_lamp",
     "blast_furnace",
     "furnace",
     "smoker",
     "campfire",
     "soul_campfire",
-    "candle",
-    "white_candle",
-    "orange_candle",
-    "magenta_candle",
-    "light_blue_candle",
-    "yellow_candle",
-    "lime_candle",
-    "pink_candle",
-    "gray_candle",
-    "light_gray_candle",
-    "cyan_candle",
-    "purple_candle",
-    "blue_candle",
-    "brown_candle",
-    "green_candle",
-    "red_candle",
-    "black_candle",
-    "candle_cake",
-    "white_candle_cake",
-    "orange_candle_cake",
-    "magenta_candle_cake",
-    "light_blue_candle_cake",
-    "yellow_candle_cake",
-    "lime_candle_cake",
-    "pink_candle_cake",
-    "gray_candle_cake",
-    "light_gray_candle_cake",
-    "cyan_candle_cake",
-    "purple_candle_cake",
-    "blue_candle_cake",
-    "brown_candle_cake",
-    "green_candle_cake",
-    "red_candle_cake",
-    "black_candle_cake",
     "sea_pickle",
     "respawn_anchor",
-    "copper_bulb",
-    "exposed_copper_bulb",
-    "weathered_copper_bulb",
-    "oxidized_copper_bulb",
-    "waxed_copper_bulb",
-    "waxed_exposed_copper_bulb",
-    "waxed_weathered_copper_bulb",
-    "waxed_oxidized_copper_bulb",
     "unlit_redstone_torch",
     "trial_spawner",
-}
-
-# Legacy Bedrock Edition identities encode the active state directly in the block name.
-LEGACY_ACTIVE_LIGHT_NAMES = {
-    "lit_redstone_lamp",
-    "lit_blast_furnace",
-    "lit_furnace",
-    "lit_smoker",
-}
-
-CANDLE_LIGHT_NAMES = {
-    "candle",
-    "white_candle",
-    "orange_candle",
-    "magenta_candle",
-    "light_blue_candle",
-    "yellow_candle",
-    "lime_candle",
-    "pink_candle",
-    "gray_candle",
-    "light_gray_candle",
-    "cyan_candle",
-    "purple_candle",
-    "blue_candle",
-    "brown_candle",
-    "green_candle",
-    "red_candle",
-    "black_candle",
-    "candle_cake",
-    "white_candle_cake",
-    "orange_candle_cake",
-    "magenta_candle_cake",
-    "light_blue_candle_cake",
-    "yellow_candle_cake",
-    "lime_candle_cake",
-    "pink_candle_cake",
-    "gray_candle_cake",
-    "light_gray_candle_cake",
-    "cyan_candle_cake",
-    "purple_candle_cake",
-    "blue_candle_cake",
-    "brown_candle_cake",
-    "green_candle_cake",
-    "red_candle_cake",
-    "black_candle_cake",
 }
 
 # These blocks prevent lights from being stacked on top of them, even when their saved light
@@ -543,17 +430,41 @@ REPLACEABLE_LIGHT_SOURCES = REPLACEABLE_TARGET_BLOCKS & LIGHT_SOURCES
 # These wxPython controls use Amulet's events and window handling while
 # drawing their own appearance. Dark Mode UI leaves their colors alone.
 CUSTOM_UI_NAME_PREFIX = "AmuletUtilityCustomUI"
+
+
+def _diagnostic_error(exc):
+    """Reports the error category and last plugin line without copying paths, file contents or exception text."""
+    category = "Unexpected error"
+    for kind in (PermissionError, FileNotFoundError, FileExistsError, TimeoutError, OSError,
+                 UnicodeError, ValueError, TypeError, KeyError, IndexError, AttributeError,
+                 ImportError, MemoryError, ArithmeticError, AssertionError, RuntimeError):
+        if isinstance(exc, kind):
+            category = kind.__name__
+            break
+    trace = exc.__traceback__
+    line = None
+    while trace is not None:
+        if trace.tb_frame.f_globals is globals():
+            line = trace.tb_lineno
+        trace = trace.tb_next
+    return f"{category} (plugin line {line})" if line else category
+
 CUSTOM_UI_THEME_OWNED_ATTR = "_amulet_utility_theme_owned"
 
 # Auto Light.config stores the last normal window size. It does not store the position, so the
 # plugin opens beside Amulet's left edge each session.
-FLOATING_DEFAULT_SIZE = (480, 720)
+FLOATING_DEFAULT_SIZE = (560, 780)
 FLOATING_MIN_SIZE = (440, 580)
-MANAGE_DIALOG_DEFAULT_SIZE = (560, 460)
-MANAGE_DIALOG_MIN_SIZE = (554, 410)
+MANAGE_DIALOG_DEFAULT_SIZE = (470, 370)
+# Saved sizes have a lower limit. The window also measures the buttons so both columns fit.
+MANAGE_DIALOG_MIN_SIZE = (340, 230)
 
 AUTO_LIGHT_THEME = {
-    "window": wx.Colour(18, 21, 27),
+    "window": wx.Colour(16, 21, 32),
+    # Panels and resting scrollbars have their own colors so controls and tooltips keep theirs.
+    "panel": wx.Colour(23, 32, 47),
+    "panel_alt": wx.Colour(19, 27, 40),
+    "scroll_thumb": wx.Colour(51, 70, 98),
     "surface": wx.Colour(27, 31, 39),
     "surface_alt": wx.Colour(22, 26, 33),
     "surface_hover": wx.Colour(35, 41, 51),
@@ -570,10 +481,12 @@ AUTO_LIGHT_THEME = {
     "console_text": wx.Colour(83, 224, 126),
 }
 
-# Tooltips share the outline color of active controls. Both the Windows renderer and the
-# wxPython fallback use the same two-pixel border.
+# Tooltips use the same outline color as active controls. Windows scales the border
+# width below. The backup window uses the thin outline of a rounded panel.
 TOOLTIP_BORDER_COLOUR = AUTO_LIGHT_THEME["accent_hover"]
 TOOLTIP_BORDER_WIDTH = 2
+CONSOLE_HINT_WIDTH = 260
+CONTROL_HINT_WIDTH = 300
 
 # The dropdown reserves a near-black color for the area outside its rounded corners. Windows
 # makes that color transparent; other platforms use a matching wx.Region shape to hide those
@@ -963,7 +876,6 @@ def _refresh_checkbox_spacing(sizer):
             pass
 
 
-
 def _schedule_checkbox_spacing_refresh(sizer=None):
     """Combines repeated requests to adjust the spacing of each checkbox group into one pending
     wxPython event-loop update.
@@ -1005,6 +917,11 @@ def _schedule_checkbox_spacing_refresh(sizer=None):
             wx.CallAfter(refresh)
         except Exception:
             refresh()
+
+
+def _place_settings_card(sizer, card):
+    """Gives each settings card the same side margins and space below it."""
+    sizer.Add(card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
 
 
 def _tighten_gap_before_checkbox(sizer):
@@ -1191,7 +1108,6 @@ def _set_sizer_group_visible(item, visible):
     _invalidate_layout_best_size_chain(containing_window)
 
 
-
 # The visual light picker uses four equal-size tiles per row. Labels sit over the icons, with
 # wrapped lines moved slightly upward and closer together.
 LIGHT_SELECTOR_ICON_COLUMNS = 4
@@ -1365,12 +1281,10 @@ def _style_title_bar(window, background, text):
 
 
 def _try_apply_dark_native_theme(window):
-    """Best-effort dark styling for native Windows child scrollbars.
+    """Asks Windows to darken a control's built-in scrollbars.
 
-    Custom scroll areas use ModernScrollBar. Native editors such as wx.TextCtrl
-    still own their platform scrollbars, so this asks Windows to use its dark
-    Explorer theme without changing the global application theme. Failure is
-    intentionally ignored for older Windows / wx builds.
+    This leaves the rest of Amulet unchanged. If the theme is unavailable, the control keeps
+    its usual colors.
     """
     if os.name != "nt":
         return False
@@ -1405,6 +1319,22 @@ def _dip(window, value):
         return int(value)
 
 
+def _work_area(window, point=None, *, screen_fallback=False):
+    """Checks the point, the window and then the main screen for the available space.
+
+    Dropdowns can use the full screen size if the desktop cannot report the usable area.
+    """
+    index = wx.Display.GetFromPoint(point) if point is not None else wx.NOT_FOUND
+    if index == wx.NOT_FOUND:
+        index = wx.Display.GetFromWindow(window)
+    try:
+        return wx.Display(0 if index == wx.NOT_FOUND else index).GetClientArea()
+    except Exception:
+        if screen_fallback:
+            return wx.Rect(0, 0, *wx.GetDisplaySize())
+        raise
+
+
 def _parent_background(window):
     """Returns a valid parent background for clearing a custom-painted control."""
     try:
@@ -1418,7 +1348,7 @@ def _parent_background(window):
 
 
 def _graphics_text_size(graphics_context, text):
-    """Reads text width and height from wx's two supported measurement formats."""
+    """Reads the text width and height whether wx returns two measurements or four."""
     try:
         extent = graphics_context.GetTextExtent(str(text))
         return float(extent[0]), float(extent[1])
@@ -1427,7 +1357,7 @@ def _graphics_text_size(graphics_context, text):
 
 
 def _emit_command_event(window, event_binder):
-    """Sends the normal wx command event when a custom control is used."""
+    """Sends the same notification as a standard wx control when the user makes a choice."""
     try:
         event = wx.CommandEvent(event_binder.typeId, window.GetId())
         event.SetEventObject(window)
@@ -1490,11 +1420,10 @@ def _wrap_static_text_lines(device_context, text, maximum_width):
 
 
 def _refresh_wrapped_text_layout(control_reference):
-    """Recalculates the layout and updates its scroll area.
+    """Updates the layout and scrollbar after a label wraps.
 
-    When controls or gaps are hidden, wxPython can still remember their previous minimum size.
-    Clearing those saved sizes up through the parent windows prevents cards from keeping empty
-    space.
+    A hidden control can still leave a gap if its old size is remembered. Recalculating the
+    sizes of the surrounding panels lets them fit the visible text.
     """
     try:
         control = control_reference()
@@ -1509,18 +1438,7 @@ def _refresh_wrapped_text_layout(control_reference):
     except Exception:
         parent = None
 
-    current = control
-    for _depth in range(12):
-        if current is None:
-            break
-        try:
-            current.InvalidateBestSize()
-        except Exception:
-            pass
-        try:
-            current = current.GetParent()
-        except Exception:
-            break
+    _invalidate_layout_best_size_chain(control)
 
     try:
         if parent is not None:
@@ -1554,10 +1472,8 @@ def _make_wrapped_text(
     bold=False,
     muted=False,
 ):
-    """Creates descriptive text that wraps to the available width.
-
-    The label wraps once wx assigns a usable width. Its height changes only when the layout
-    changes, and multiple parent layout requests are combined to avoid unnecessary updates.
+    """Creates a label that wraps to fit the available width. Its height follows the text, and
+    repeated requests to update the layout are combined.
     """
     container = wx.Panel(
         parent,
@@ -1619,8 +1535,8 @@ def _make_wrapped_text(
         )
 
     def queue_parent_layout():
-        """Schedules one parent layout update after text wrapping.
-        Repeated requests are combined so resizing text does not repeatedly rearrange its container.
+        """Schedules one layout update after the text wraps. Combining requests keeps the same
+        panel from being rearranged repeatedly.
         """
         if layout_state["parent_layout_pending"]:
             return
@@ -1691,8 +1607,8 @@ def _make_wrapped_text(
         if layout_state["signature"] == layout_signature:
             return
 
-        # The size and text are recorded first because SetMinSize and Layout may
-        # immediately trigger another size event.
+        # The current text and size are recorded before SetMinSize or Layout can trigger
+        # another size event.
         layout_state["signature"] = layout_signature
 
         try:
@@ -1828,7 +1744,9 @@ class AmuletLightIconCache:
 
     @staticmethod
     def _texture_suffix(texture_reference):
-        """Converts a Minecraft texture identifier to the matching end of its resource file path."""
+        """Removes the namespace and builds the lowercase end of the texture path.
+        An empty reference returns an empty string.
+        """
         reference = str(texture_reference or "").strip()
         if not reference:
             return ""
@@ -1879,7 +1797,7 @@ class AmuletLightIconCache:
 
     @staticmethod
     def _safe_mtime(path):
-        """Returns a file's modification time for sorting, without failing if the file cannot be read."""
+        """Returns the last modification time for sorting, or zero if it cannot be read."""
         try:
             return float(Path(path).stat().st_mtime)
         except Exception:
@@ -1901,7 +1819,9 @@ class AmuletLightIconCache:
 
     @staticmethod
     def _model_relative_path(model_reference):
-        """Converts a Minecraft model identifier, including its namespace, to a relative JSON file path."""
+        """Removes the namespace and builds the relative path to the model JSON file.
+        An empty reference returns None.
+        """
         reference = str(model_reference or "").strip()
         if not reference:
             return None
@@ -2117,7 +2037,9 @@ class AmuletLightIconCache:
 
     @staticmethod
     def _first_animation_frame(texture):
-        """Returns the first square frame from a vertically or horizontally packed texture."""
+        """Takes the first square frame from a horizontal or vertical strip of equal squares.
+        Other images keep their full size.
+        """
         texture = texture.convert("RGBA")
         width, height = texture.size
         if width > 0 and height > width and height % width == 0:
@@ -2128,7 +2050,7 @@ class AmuletLightIconCache:
 
     @classmethod
     def _render_flat_icon(cls, texture):
-        """Renders a flat item sprite onto the shared transparent icon canvas."""
+        """Scales a flat texture to fit and centers it on a transparent icon."""
         canvas_size = cls.BASE_ICON_SIZE
         canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
         texture = cls._first_animation_frame(texture)
@@ -2528,51 +2450,38 @@ class AmuletLightIconCache:
 # -------------------------
 # CORE PAINTED CONTROLS
 # -------------------------
-def _rounded_scanline_inset(width, height, radius, y):
-    """Returns how far one row of a rounded rectangle starts from the left edge.
-
-    The portable popup and tooltip use this same shape when drawing and clipping their
-    windows, so unwanted corner pixels remain hidden.
-    """
-    width = max(1, int(width))
-    height = max(1, int(height))
+def _rounded_bands(width, height, radius):
+    """Groups rows with matching corners so the painted border and the window outline line up."""
     radius = max(1, min(int(radius), width // 2, height // 2))
-    y = int(y)
-
-    if y < radius:
-        vertical = radius - (y + 0.5)
-    elif y >= height - radius:
-        vertical = (y + 0.5) - (height - radius)
-    else:
-        return 0
-
-    remaining = max(0.0, float(radius * radius) - vertical * vertical)
-    inset = int(max(0.0, radius - remaining ** 0.5) + 0.999)
-    return min(radius, inset)
+    start = 0
+    row = 0
+    inset = None
+    while row < height:
+        edge = min(row, height - 1 - row)
+        if edge < radius:
+            vertical = radius - (edge + 0.5)
+            remaining = max(0.0, radius * radius - vertical * vertical)
+            padding = min(radius, int(max(0.0, radius - remaining ** 0.5) + 0.999))
+            next_row = row + 1
+        else:
+            # The straight middle has no cutouts, so it can be drawn all at once.
+            padding = 0
+            next_row = height - radius
+        if padding != inset:
+            if inset is not None:
+                yield inset, start, width - 2 * inset, row - start
+            start = row
+            inset = padding
+        row = next_row
+    if inset is not None:
+        yield inset, start, width - 2 * inset, height - start
 
 
 def _draw_rounded_scanline_bands(dc, x, y, width, height, radius):
-    """Draws matching horizontal rows together while preserving the exact rounded outline."""
-    radius = max(1, min(int(radius), width // 2, height // 2))
-    start = 0
-    inset = _rounded_scanline_inset(width, height, radius, 0)
-    row = 1
-    while row < height:
-        next_inset = _rounded_scanline_inset(width, height, radius, row)
-        if next_inset != inset:
-            row_width = width - inset * 2
-            if row_width > 0:
-                dc.DrawRectangle(x + inset, y + start, row_width, row - start)
-            start = row
-            inset = next_inset
-        # The straight middle section has the same width throughout.
-        if radius <= row < height - radius:
-            row = height - radius
-        else:
-            row += 1
-    row_width = width - inset * 2
-    if row_width > 0:
-        dc.DrawRectangle(x + inset, y + start, row_width, height - start)
+    """Draws each visible strip of the rounded panel at its own position."""
+    for left, top, span, depth in _rounded_bands(width, height, radius):
+        if span > 0:
+            dc.DrawRectangle(x + left, y + top, span, depth)
 
 
 def _watch_enabled_appearance(window, apply_visual_state=None):
@@ -2673,11 +2582,11 @@ class RoundedPanel(wx.Panel):
             ),
         )
         _mark_custom_ui_owned(self)
-        self._fill = background or AUTO_LIGHT_THEME["surface"]
+        self._fill = background or AUTO_LIGHT_THEME["panel"]
         self._border = border or AUTO_LIGHT_THEME["border_soft"]
         self._radius = radius
-        # Dropdowns and tooltips supply a background color explicitly. Their edges use exact pixel
-        # boundaries so they do not blend with the wrong background.
+        # A popup supplies its own background color so its rounded edges do not blend
+        # with the window behind it.
         self._clear_background = clear_background
         self.SetBackgroundColour(self._fill)
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
@@ -2685,7 +2594,7 @@ class RoundedPanel(wx.Panel):
         self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
 
     def _on_paint(self, _event):
-        """Paints the card using the normal or portable-tooltip rendering path."""
+        """Draws the panel and its rounded border when the window needs repainting."""
         if self._clear_background is not None:
             dc = wx.AutoBufferedPaintDC(self)
             self._draw_control(dc, self.GetClientSize())
@@ -2706,9 +2615,8 @@ class RoundedPanel(wx.Panel):
 
         radius = max(1, _dip(self, self._radius))
         if self._clear_background is not None:
-            # The portable tooltip uses the same rounded shape for clipping and drawing. Each
-            # visible pixel receives the border or fill color without partly transparent
-            # edges.
+            # The drawn border follows the window shape. Each edge pixel uses the border
+            # or fill color without partial transparency.
             width = int(size.width)
             height = int(size.height)
 
@@ -2730,8 +2638,7 @@ class RoundedPanel(wx.Panel):
             )
             return True
 
-        # Cards inside the window use smoothed borders that blend with the background beneath
-        # them.
+        # Cards inside the window use smoothed borders that blend with the background beneath them.
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return False
@@ -2748,7 +2655,53 @@ class RoundedPanel(wx.Panel):
         return True
 
 
-class ModernButton(wx.Control):
+class _PaintedControl(wx.Control):
+    """Shares drawing and keyboard focus behavior across controls that draw their own appearance."""
+
+    def __init__(self, parent):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
+        _mark_custom_ui_owned(self)
+        self._hovered = False
+
+    def _bind_control_events(self):
+        # Each control handles clicks and dragging separately. All need to redraw when
+        # the keyboard focus moves or the control changes size.
+        self.Bind(wx.EVT_PAINT, self._on_paint)
+        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
+        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
+        for event in (wx.EVT_SET_FOCUS, wx.EVT_KILL_FOCUS, wx.EVT_SIZE):
+            self.Bind(event, self._refresh_on_event)
+
+    def _refresh_on_event(self, event):
+        self.Refresh(False)
+        event.Skip()
+
+    def _on_enter(self, event):
+        self._hovered = True
+        self._refresh_on_event(event)
+
+    def _on_paint(self, _event):
+        # Each control describes what affects its appearance so an unchanged drawing can be reused.
+        _paint_cached_control(self, self._draw_control, self._paint_key)
+
+
+class _LabeledControl(_PaintedControl):
+    """Keeps the displayed text and its next drawing in sync."""
+
+    def __init__(self, parent, label):
+        super().__init__(parent)
+        self._label = str(label)
+
+    def SetLabel(self, label):
+        self._label = str(label)
+        self.Refresh(False)
+
+    def GetLabel(self):
+        return self._label
+
+
+class ModernButton(_LabeledControl):
     """Rounded push button that emits the ordinary wx.EVT_BUTTON event."""
 
     def __init__(
@@ -2760,25 +2713,14 @@ class ModernButton(wx.Control):
         content_alignment="center",
         trailing_chevron=False,
     ):
-        super().__init__(
-            parent,
-            style=(
-                wx.BORDER_NONE
-                | wx.WANTS_CHARS
-                | wx.FULL_REPAINT_ON_RESIZE
-            ),
-        )
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._primary = bool(primary)
-        self._hovered = False
         self._pressed = False
-        # The busy state changes button colors and blocks input without disabling the native
-        # wx control. This lets Auto Light restore the button when Amulet finishes processing.
+        # A busy button ignores clicks until the operation finishes. Keeping its window enabled
+        # lets the plugin restore its appearance afterward.
         self._busy = False
-        # The custom button manages whether it can be used. Amulet may disable the event
-        # source while an operation runs; keeping the native wx window enabled allows the
-        # button to restore its own appearance and input state afterward.
+        # Availability is separate from temporary work. A button can stay unavailable even after
+        # an operation finishes.
         self._available = True
         self._protect_from_external_disable = False
         self._compact = bool(compact)
@@ -2787,23 +2729,9 @@ class ModernButton(wx.Control):
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, 34 if compact else 40)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
-
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        """Returns the label through the standard wx control API."""
-        return self._label
 
     def DoGetBestClientSize(self):
         """Provides wxPython with this control's preferred size."""
@@ -2813,7 +2741,7 @@ class ModernButton(wx.Control):
         return wx.Size(width + _dip(self, 34), max(height + _dip(self, 16), _dip(self, 34 if self._compact else 40)))
 
     def ProtectFromExternalDisable(self, protect=True):
-        """Ignores later native Disable calls for framework-owned action buttons."""
+        """Lets the plugin keep control of a button when Amulet tries to disable it."""
         self._protect_from_external_disable = bool(protect)
         try:
             wx.Control.Enable(self, True)
@@ -2823,7 +2751,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def SetAvailable(self, available=True):
-        """Sets whether the custom button accepts input while keeping its underlying wx window enabled."""
+        """Controls whether the button accepts input while keeping the window itself enabled."""
         self._available = bool(available)
         if not self._available:
             self._pressed = False
@@ -2843,10 +2771,9 @@ class ModernButton(wx.Control):
         return bool(self._available)
 
     def Enable(self, enable=True):
-        """Handles wx enable requests through the button's own availability setting."""
-        # Amulet may call Disable on the button that started an operation. The
-        # primary action buttons opt out of that framework-side state because
-        # Auto Light already manages their availability and busy state itself.
+        """Updates whether the button accepts input unless the plugin manages that choice itself."""
+        # Amulet can temporarily disable the button that started an operation. Protected buttons
+        # let the plugin decide when they can be used again.
         if self._protect_from_external_disable and not bool(enable):
             try:
                 wx.Control.Enable(self, True)
@@ -2858,7 +2785,7 @@ class ModernButton(wx.Control):
         return self.SetAvailable(enable)
 
     def SetBusy(self, busy=True):
-        """Sets the button's busy appearance and input state without disabling the wx control."""
+        """Changes the button's appearance and blocks input while work is in progress."""
         self._busy = bool(busy)
         if not self._busy:
             self._pressed = False
@@ -2870,7 +2797,7 @@ class ModernButton(wx.Control):
         self.Refresh(False)
 
     def IsBusy(self):
-        """Returns whether the control is displaying its busy state."""
+        """Returns whether the button is showing that work is in progress."""
         return bool(self._busy)
 
     def _update_cursor(self):
@@ -2901,9 +2828,6 @@ class ModernButton(wx.Control):
         else:
             fill = AUTO_LIGHT_THEME["surface_alt"]
         return fill, AUTO_LIGHT_THEME["text"], AUTO_LIGHT_THEME["border"]
-
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
 
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
@@ -2960,11 +2884,6 @@ class ModernButton(wx.Control):
             gc.DrawRoundedRectangle(2.5, 2.5, max(1, size.width - 5), max(1, size.height - 5), _dip(self, 7))
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         if not self.HasCapture():
@@ -3004,42 +2923,25 @@ class ModernButton(wx.Control):
         event.Skip()
 
 
-class ModernCheckBox(wx.Control):
+class ModernCheckBox(_LabeledControl):
     """Self-painted check box with the standard wx.CheckBox value API."""
 
     def __init__(self, parent, label, value=False):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
-        self._label = str(label)
+        super().__init__(parent, label)
         self._value = bool(value)
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((-1, _dip(self, UI_CHECKBOX_HEIGHT)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_UP, self._on_activate)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
 
-    def SetLabel(self, label):
-        self._label = str(label)
-        self.Refresh(False)
-
-    def GetLabel(self):
-        """Returns the label through the standard wx control API."""
-        return self._label
-
     def GetValue(self):
-        """Returns the current checked state."""
+        """Returns whether the box is checked."""
         return bool(self._value)
 
     def SetValue(self, value):
-        """Sets the checked state without emitting an event."""
+        """Checks or clears the box without sending a click notification."""
         self._value = bool(value)
         self.Refresh(False)
 
@@ -3063,7 +2965,7 @@ class ModernCheckBox(wx.Control):
         )
 
     def Enable(self, enable=True):
-        """Updates whether the control is enabled, along with its cursor and appearance."""
+        """Updates whether the checkbox can be used and changes its appearance and pointer."""
         result = super().Enable(enable)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND if enable else wx.CURSOR_ARROW))
         self.Refresh(False)
@@ -3074,9 +2976,6 @@ class ModernCheckBox(wx.Control):
         result = super().Show(show)
         _schedule_checkbox_spacing_refresh()
         return result
-
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
 
     def _paint_key(self):
         return (self.GetFont().GetNativeFontInfoDesc(), self._label,
@@ -3118,11 +3017,6 @@ class ModernCheckBox(wx.Control):
         )
         return True
 
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
-
     def _on_leave(self, event):
         self._hovered = False
         self.Refresh(False)
@@ -3146,30 +3040,22 @@ class ModernCheckBox(wx.Control):
         event.Skip()
 
 
-class ModernSlider(wx.Control):
+class ModernSlider(_PaintedControl):
     """Rounded horizontal slider that emits the standard wx.EVT_SLIDER event."""
 
     def __init__(self, parent, value, minValue, maxValue):
-        super().__init__(parent, style=wx.BORDER_NONE | wx.WANTS_CHARS | wx.FULL_REPAINT_ON_RESIZE)
-        _mark_custom_ui_owned(self)
+        super().__init__(parent)
         self._minimum = int(minValue)
         self._maximum = max(self._minimum, int(maxValue))
         self._value = max(self._minimum, min(self._maximum, int(value)))
         self._dragging = False
-        self._hovered = False
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
         self.SetMinSize((_dip(self, 180), _dip(self, 30)))
-        self.Bind(wx.EVT_PAINT, self._on_paint)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_leave)
+        self._bind_control_events()
         self.Bind(wx.EVT_LEFT_DOWN, self._on_left_down)
         self.Bind(wx.EVT_MOTION, self._on_motion)
         self.Bind(wx.EVT_LEFT_UP, self._on_left_up)
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_SET_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_KILL_FOCUS, lambda event: (self.Refresh(False), event.Skip()))
-        self.Bind(wx.EVT_SIZE, lambda event: (self.Refresh(False), event.Skip()))
         _watch_enabled_appearance(self)
 
     def GetValue(self):
@@ -3208,9 +3094,6 @@ class ModernSlider(wx.Control):
         if emit:
             _emit_command_event(self, wx.EVT_SLIDER)
 
-    def _on_paint(self, _event):
-        _paint_cached_control(self, self._draw_control, self._paint_key)
-
     def _paint_key(self):
         return (self._value, self._minimum, self._maximum, self._track_bounds(),
                 self._dragging, self._hovered, self.IsEnabled(), self.HasFocus(),
@@ -3241,11 +3124,6 @@ class ModernSlider(wx.Control):
         gc.SetBrush(wx.Brush(AUTO_LIGHT_THEME["accent_hover"] if self._hovered and self.IsEnabled() else AUTO_LIGHT_THEME["accent"]))
         gc.DrawEllipse(knob_x - knob_radius, center_y - knob_radius, knob_radius * 2, knob_radius * 2)
         return True
-
-    def _on_enter(self, event):
-        self._hovered = True
-        self.Refresh(False)
-        event.Skip()
 
     def _on_leave(self, event):
         self._hovered = False
@@ -3338,15 +3216,17 @@ class ModernScrollViewport(wx.Panel):
         self.Bind(wx.EVT_SIZE, self._on_size)
 
     def GetContentWindow(self):
+        """Returns the panel containing the scrollable controls."""
         return self._content
 
     def SetContentSizer(self, sizer):
+        """Sets the layout that arranges the controls inside the scrolling panel."""
         self._content_sizer = sizer
         self._content.SetSizer(sizer)
         self._modern_sync_layout()
 
     def _modern_sync_layout(self):
-        """Recalculates the content layout and keeps the scroll position within its limits."""
+        """Recalculates the layout and keeps the scroll position within the available content."""
         try:
             client = self.GetClientSize()
             width = max(1, int(client.width))
@@ -3417,7 +3297,7 @@ class ModernScrollViewport(wx.Panel):
         return True
 
     def ScrollChildIntoView(self, child, margin=4):
-        """Scrolls just enough to show a control inside the content panel."""
+        """Scrolls just enough to bring a control into view."""
         if child is None:
             return
         try:
@@ -3450,13 +3330,9 @@ class ModernScrollViewport(wx.Panel):
 
 
 class ModernScrollBar(wx.Control):
-    """Draws the vertical scrollbar for ModernScrollViewport.
+    """Draws a vertical or horizontal scrollbar and moves its content by wheel or drag."""
 
-    The viewport moves the content, while this control draws the track and draggable thumb,
-    handles wheel input and avoids unnecessary full-content repaints during dragging.
-    """
-
-    def __init__(self, parent, target, on_scrolled=None):
+    def __init__(self, parent, target, on_scrolled=None, horizontal=False):
         super().__init__(
             parent,
             style=wx.BORDER_NONE | wx.FULL_REPAINT_ON_RESIZE,
@@ -3467,13 +3343,16 @@ class ModernScrollBar(wx.Control):
         self._hovered = False
         self._dragging = False
         self._drag_offset = 0.0
-        self._drag_mouse_y = None
+        self._drag_position = None
         self._drag_timer = wx.Timer(self)
         self._wheel_remainder = 0.0
         self._wheel_pixels = float(_dip(target, 36))
         self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        self.SetMinSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
-        self.SetMaxSize((_dip(self, UI_SCROLLBAR_WIDTH), -1))
+        self._horizontal = horizontal
+        thickness = _dip(self, UI_SCROLLBAR_WIDTH)
+        size = (-1, thickness) if horizontal else (thickness, -1)
+        self.SetMinSize(size)
+        self.SetMaxSize(size)
         self.SetCursor(wx.Cursor(wx.CURSOR_HAND))
 
         self.Bind(wx.EVT_PAINT, self._on_paint)
@@ -3490,8 +3369,10 @@ class ModernScrollBar(wx.Control):
         )
 
         self._wheel_bound_windows = weakref.WeakSet()
-        self._bind_wheel_tree(target)
-        target.Bind(wx.EVT_SIZE, self._on_target_size)
+        # One scrollbar handles wheel and resize events for both directions.
+        if not horizontal:
+            self._bind_wheel_tree(target)
+            target.Bind(wx.EVT_SIZE, self._on_target_size)
 
     def _target(self):
         try:
@@ -3500,7 +3381,7 @@ class ModernScrollBar(wx.Control):
             return None
 
     def _bind_wheel_tree(self, root):
-        """Handles mouse wheel input from the viewport and its child controls."""
+        """Lets the mouse wheel scroll the panel even when the pointer is over a control inside it."""
         pending = [root]
         seen = set()
         while pending:
@@ -3533,21 +3414,21 @@ class ModernScrollBar(wx.Control):
             return 0.0, 1.0, 1.0, 0.0, 1
 
     def _thumb_geometry(self):
-        """Calculates the scrollbar thumb size and position from the visible and total content heights.
-        A minimum thumb size keeps the handle usable even when the content is very tall.
+        """Calculates the size and position of the scrollbar handle from the visible and total
+        content sizes. A minimum length keeps the handle easy to grab.
         """
         size = self.GetClientSize()
-        track_top = float(_dip(self, 3))
-        track_height = max(1.0, float(size.height) - track_top * 2.0)
+        track_start = float(_dip(self, 3))
+        track_length = max(1.0, float(size.width if self._horizontal else size.height) - track_start * 2.0)
         offset, viewport, content, maximum, _pixels_per_unit = self._metrics()
         if maximum <= 0.0 or content <= viewport:
-            return track_top, track_height, track_top, track_height, maximum
+            return track_start, track_length, track_start, track_length, maximum
         min_thumb = float(_dip(self, 30))
-        thumb_height = max(min_thumb, track_height * (viewport / content))
-        thumb_height = min(track_height, thumb_height)
-        movable = max(1.0, track_height - thumb_height)
-        thumb_top = track_top + movable * (offset / maximum)
-        return track_top, track_height, thumb_top, thumb_height, maximum
+        thumb_length = max(min_thumb, track_length * (viewport / content))
+        thumb_length = min(track_length, thumb_length)
+        movable = max(1.0, track_length - thumb_length)
+        thumb_start = track_start + movable * (offset / maximum)
+        return track_start, track_length, thumb_start, thumb_length, maximum
 
     def _scroll_to_pixel(self, offset):
         """Repaints the scrollbar only when its content has actually moved."""
@@ -3602,46 +3483,37 @@ class ModernScrollBar(wx.Control):
         if size.width <= 1 or size.height <= 1:
             return
 
-        track_top, track_height, thumb_top, thumb_height, maximum = (
+        track_start, track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         gc = wx.GraphicsContext.Create(dc)
         if gc is None:
             return
 
-        track_width = float(_dip(self, 5))
-        track_x = (float(size.width) - track_width) / 2.0
+        # The same drawing fits both directions when the long edge follows the scroll direction.
+        if self._horizontal:
+            gc.ConcatTransform(gc.CreateMatrix(0, 1, 1, 0, 0, 0))
+        thickness = size.height if self._horizontal else size.width
         gc.SetPen(wx.TRANSPARENT_PEN)
-        gc.SetBrush(wx.Brush(AUTO_LIGHT_THEME["surface_alt"]))
-        gc.DrawRoundedRectangle(
-            track_x,
-            track_top,
-            track_width,
-            track_height,
-            track_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, track_start, track_length, 5, AUTO_LIGHT_THEME["panel_alt"])
         if maximum <= 0.0:
             return
 
-        thumb_width = float(
-            _dip(self, 7 if self._hovered or self._dragging else 6)
-        )
-        thumb_x = (float(size.width) - thumb_width) / 2.0
+        thumb_width = 7 if self._hovered or self._dragging else 6
         thumb_color = (
             AUTO_LIGHT_THEME["accent_hover"]
             if self._dragging
             else AUTO_LIGHT_THEME["accent"]
             if self._hovered
-            else AUTO_LIGHT_THEME["border"]
+            else AUTO_LIGHT_THEME["scroll_thumb"]
         )
-        gc.SetBrush(wx.Brush(thumb_color))
-        gc.DrawRoundedRectangle(
-            thumb_x,
-            thumb_top,
-            thumb_width,
-            thumb_height,
-            thumb_width / 2.0,
-        )
+        self._draw_segment(gc, thickness, thumb_start, thumb_length, thumb_width, thumb_color)
+
+    def _draw_segment(self, gc, thickness, start, length, width, color):
+        """Centers the track or the movable part of the scrollbar and rounds both ends."""
+        width = float(_dip(self, width))
+        gc.SetBrush(wx.Brush(color))
+        gc.DrawRoundedRectangle((thickness - width) / 2.0, start, width, length, width / 2.0)
 
     def _on_enter(self, event):
         self._hovered = True
@@ -3654,22 +3526,25 @@ class ModernScrollBar(wx.Control):
             self.Refresh(False)
         event.Skip()
 
+    def _event_position(self, event):
+        """Reads the pointer along the direction this scrollbar moves."""
+        return float(event.GetX() if self._horizontal else event.GetY())
+
     def _on_left_down(self, event):
-        _track_top, _track_height, thumb_top, thumb_height, maximum = (
+        _track_start, _track_length, thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
 
-        mouse_y = float(event.GetY())
-        self._drag_mouse_y = mouse_y
-        if thumb_top <= mouse_y <= thumb_top + thumb_height:
-            self._dragging = True
-            self._drag_offset = mouse_y - thumb_top
+        position = self._event_position(event)
+        self._drag_position = position
+        self._dragging = True
+        if thumb_start <= position <= thumb_start + thumb_length:
+            self._drag_offset = position - thumb_start
         else:
-            self._dragging = True
-            self._drag_offset = thumb_height / 2.0
-            self._drag_to(mouse_y)
+            self._drag_offset = thumb_length / 2.0
+            self._drag_to(position)
 
         try:
             self.CaptureMouse()
@@ -3683,23 +3558,23 @@ class ModernScrollBar(wx.Control):
             pass
         self.Refresh(False)
 
-    def _drag_to(self, mouse_y):
-        track_top, track_height, _thumb_top, thumb_height, maximum = (
+    def _drag_to(self, position):
+        track_start, track_length, _thumb_start, thumb_length, maximum = (
             self._thumb_geometry()
         )
         if maximum <= 0.0:
             return
-        movable = max(1.0, track_height - thumb_height)
-        desired_top = max(
-            track_top,
-            min(float(mouse_y) - self._drag_offset, track_top + movable),
+        movable = max(1.0, track_length - thumb_length)
+        desired_start = max(
+            track_start,
+            min(float(position) - self._drag_offset, track_start + movable),
         )
-        ratio = (desired_top - track_top) / movable
+        ratio = (desired_start - track_start) / movable
         self._scroll_to_pixel(ratio * maximum)
 
     def _on_motion(self, event):
         if self._dragging and event.Dragging() and event.LeftIsDown():
-            self._drag_mouse_y = float(event.GetY())
+            self._drag_position = self._event_position(event)
             return
         event.Skip()
 
@@ -3722,18 +3597,18 @@ class ModernScrollBar(wx.Control):
 
         try:
             point = self.ScreenToClient(wx.GetMousePosition())
-            self._drag_mouse_y = float(point.y)
+            self._drag_position = float(point.x if self._horizontal else point.y)
         except Exception:
             pass
-        if self._drag_mouse_y is not None:
-            self._drag_to(self._drag_mouse_y)
+        if self._drag_position is not None:
+            self._drag_to(self._drag_position)
 
     def _finish_drag(self):
         """Ends scrollbar dragging, releases mouse capture and repaints the visible content.
         This keeps the full redraw separate from the frequent drag updates.
         """
         self._dragging = False
-        self._drag_mouse_y = None
+        self._drag_position = None
         try:
             self._drag_timer.Stop()
         except Exception:
@@ -3757,8 +3632,8 @@ class ModernScrollBar(wx.Control):
     def _on_left_up(self, event):
         was_dragging = self._dragging
         if was_dragging:
-            self._drag_mouse_y = float(event.GetY())
-            self._drag_to(self._drag_mouse_y)
+            self._drag_position = self._event_position(event)
+            self._drag_to(self._drag_position)
         self._finish_drag()
         if was_dragging:
             self._notify_scrolled()
@@ -3806,11 +3681,134 @@ class ModernScrollBar(wx.Control):
             self.sync()
 
 
+def _scroll_area(panel, wide, tall):
+    """Fits both scrollbars around the visible part of a panel."""
+    width, height = panel.GetClientSize()
+    # Space taken by one bar can make the other one necessary too.
+    bar = _dip(panel, UI_SCROLLBAR_WIDTH)
+    vertical = tall > height - (bar if wide > width else 0)
+    width = max(1, width - (bar if vertical else 0))
+    horizontal = wide > width
+    height = max(1, height - (bar if horizontal else 0))
+    panel.horizontal.SetSize(0, height, width, bar)
+    panel.vertical.SetSize(width, 0, bar, height)
+    panel.horizontal.Show(horizontal)
+    panel.vertical.Show(vertical)
+    panel.vertical.Refresh(False)
+    panel.horizontal.Refresh(False)
+    return width, height
+
+
+class _ReportBar(ModernScrollBar):
+    """Scrolls through the report without changing the text selected for copying."""
+
+    def _on_target_mousewheel(self, event):
+        # Shift and the wheel move along long lines without disturbing selected text.
+        sideways = event.GetWheelAxis() == wx.MOUSE_WHEEL_HORIZONTAL
+        if sideways or event.ShiftDown():
+            view = self._target()
+            if view and view.horizontal.IsShown():
+                bar = view.horizontal
+                steps = event.GetWheelRotation() / (event.GetWheelDelta() or 120)
+                distance = steps * _dip(bar, 44) * (1 if sideways else -1)
+                bar._scroll_to_pixel(bar._metrics()[0] + distance)
+                return
+        super()._on_target_mousewheel(event)
+
+    def _metrics(self):
+        view = self._target()
+        if not view or not view.text:
+            return 0, 1, 1, 0, 1
+        text = view.text
+        if self._horizontal:
+            offset, total, visible = text.GetXOffset(), text.GetScrollWidth(), text.ClientSize.width
+        else:
+            line = text.TextHeight(0)
+            offset = text.GetFirstVisibleLine() * line
+            total, visible = text.GetLineCount() * line, text.LinesOnScreen() * line
+        return offset, visible, total, max(0, total - visible), 1
+
+    def _scroll_to_pixel(self, offset):
+        current, _, _, maximum, _ = self._metrics()
+        offset = max(0, min(maximum, round(offset)))
+        if current == offset:
+            return False
+        text = self._target().text
+        if self._horizontal:
+            text.SetXOffset(offset)
+        else:
+            text.SetFirstVisibleLine(round(offset / text.TextHeight(0)))
+        self.Refresh(False)
+        return True
+
+
+class _ReportView(wx.Panel):
+    """Keeps report lines readable at full length and lets the reader copy any part."""
+
+    def __init__(self, parent, font):
+        super().__init__(parent, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
+        _mark_custom_ui_owned(self)
+        self.SetBackgroundColour(AUTO_LIGHT_THEME["console_bg"])
+        self.text = text = stc.StyledTextCtrl(self, style=wx.BORDER_NONE)
+        text.StyleSetFont(stc.STC_STYLE_DEFAULT, font)
+        text.StyleSetBackground(stc.STC_STYLE_DEFAULT, AUTO_LIGHT_THEME["console_bg"])
+        text.StyleSetForeground(stc.STC_STYLE_DEFAULT, AUTO_LIGHT_THEME["console_text"])
+        text.StyleClearAll()
+        text.SetSelBackground(True, AUTO_LIGHT_THEME["accent"])
+        text.SetSelForeground(True, AUTO_LIGHT_THEME["text"])
+        text.SetCaretForeground(AUTO_LIGHT_THEME["text"])
+        text.SetMarginWidth(1, 0)
+        text.SetWrapMode(stc.STC_WRAP_NONE)
+        text.SetUseHorizontalScrollBar(False)
+        text.SetUseVerticalScrollBar(False)
+        text.SetScrollWidth(1)
+        text.SetUndoCollection(False)
+        text.SetReadOnly(True)
+        self.horizontal = _ReportBar(self, self, horizontal=True)
+        self.vertical = _ReportBar(self, self)
+        text.Bind(stc.EVT_STC_UPDATEUI, self._moved)
+
+    def _moved(self, event):
+        # Arrow keys and selection by dragging can also move the report.
+        if event.GetUpdated() & (stc.STC_UPDATE_V_SCROLL | stc.STC_UPDATE_H_SCROLL):
+            self.horizontal.Refresh(False)
+            self.vertical.Refresh(False)
+        event.Skip()
+
+    def _modern_sync_layout(self):
+        if not self or not self.text or self.IsBeingDeleted():
+            return
+        text = self.text
+        width, height = _scroll_area(self, text.GetScrollWidth(), text.GetLineCount() * text.TextHeight(0))
+        text.SetSize(0, 0, width, height)
+        text.SetXOffset(min(text.GetXOffset(), max(0, text.GetScrollWidth() - width)))
+        text.SetFirstVisibleLine(min(text.GetFirstVisibleLine(), max(0, text.GetLineCount() - text.LinesOnScreen())))
+
+    def write(self, message):
+        """Follows new lines as they arrive. An empty message starts a fresh report."""
+        if not self or not self.text:
+            return
+        text = self.text
+        text.SetReadOnly(False)
+        try:
+            if message:
+                text.AppendText(message)
+                width = max(text.TextWidth(stc.STC_STYLE_DEFAULT, line) for line in message.splitlines())
+                text.SetScrollWidth(max(text.GetScrollWidth(), width + _dip(self, 10)))
+            else:
+                text.ClearAll()
+                text.SetScrollWidth(1)
+        finally:
+            text.SetReadOnly(True)
+        self._modern_sync_layout()
+        text.SetFirstVisibleLine(max(0, text.GetLineCount() - text.LinesOnScreen()))
+
+
 # -------------------------
 # DROPDOWNS AND DIALOGS
 # -------------------------
 class ModernChoiceOption(ModernButton):
-    """One dark popup row used by ModernChoice and other picker dialogs."""
+    """A choice that shows when it is selected in a menu or dialog."""
 
     def __init__(self, parent, label, selected=False, row_height=34):
         super().__init__(
@@ -4060,6 +4058,32 @@ class ModernIconChoiceOption(ModernChoiceOption):
         return True
 
 
+def _window_style_functions(user32):
+    """Selects the Windows functions that read and change a window's appearance."""
+    get_style = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_style = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    try:
+        # The window handle and style values need to fit the size used by Windows.
+        get_style.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        get_style.restype = ctypes.c_ssize_t
+        set_style.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+        set_style.restype = ctypes.c_ssize_t
+    except Exception:
+        pass
+    return get_style, set_style
+
+
+def _refresh_window_frame(user32, hwnd):
+    """Applies the new frame style without moving, resizing or focusing the window."""
+    SWP_NOSIZE = 0x0001
+    SWP_NOMOVE = 0x0002
+    SWP_NOZORDER = 0x0004
+    SWP_NOACTIVATE = 0x0010
+    SWP_FRAMECHANGED = 0x0020
+    flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, flags)
+
+
 class ModernChoicePopup(wx.Frame):
     """Displays a dark dropdown that can remain open without blocking the rest of the interface.
 
@@ -4102,7 +4126,7 @@ class ModernChoicePopup(wx.Frame):
 
         shell = RoundedPanel(
             self,
-            background=AUTO_LIGHT_THEME["surface"],
+            background=AUTO_LIGHT_THEME["panel"],
             border=AUTO_LIGHT_THEME["border"],
             radius=self._popup_radius,
             clear_background=self._transparent_corner_colour,
@@ -4116,7 +4140,7 @@ class ModernChoicePopup(wx.Frame):
         # platform-specific scrollbar or virtual layout.
         self._scroll = ModernScrollViewport(
             shell,
-            background=AUTO_LIGHT_THEME["surface"],
+            background=AUTO_LIGHT_THEME["panel"],
         )
         self._list_content = self._scroll.GetContentWindow()
         self._content = wx.BoxSizer(wx.VERTICAL)
@@ -4150,10 +4174,10 @@ class ModernChoicePopup(wx.Frame):
         self._scroll.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
 
     def _configure_windows_corner_transparency(self):
-        """Makes the popup corners transparent on Windows.
+        """Makes the dropdown's reserved corner color transparent on Windows.
 
-        The reserved corner color becomes transparent without changing the
-        dropdown controls or leaving white edges around the rounded corners.
+        This keeps the normal interactive child controls while hiding the square corners,
+        without blending rounded edges against a temporary white background.
         """
         if os.name != "nt":
             return False
@@ -4164,66 +4188,17 @@ class ModernChoicePopup(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_EXSTYLE = -20
             WS_EX_LAYERED = 0x00080000
             LWA_COLORKEY = 0x00000001
 
             hwnd = ctypes.c_void_p(handle)
-            extended_style = int(
-                get_window_long(hwnd, GWL_EXSTYLE)
-            )
+            extended_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             if not extended_style & WS_EX_LAYERED:
-                set_window_long(
-                    hwnd,
-                    GWL_EXSTYLE,
-                    ctypes.c_ssize_t(
-                        extended_style | WS_EX_LAYERED
-                    ),
-                )
-
-                SWP_NOSIZE = 0x0001
-                SWP_NOMOVE = 0x0002
-                SWP_NOZORDER = 0x0004
-                SWP_NOACTIVATE = 0x0010
-                SWP_FRAMECHANGED = 0x0020
-                user32.SetWindowPos(
-                    hwnd,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOSIZE
-                    | SWP_NOMOVE
-                    | SWP_NOZORDER
-                    | SWP_NOACTIVATE
-                    | SWP_FRAMECHANGED,
-                )
+                set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(extended_style | WS_EX_LAYERED))
+                _refresh_window_frame(user32, hwnd)
 
             colour = self._transparent_corner_colour
             colour_key = (
@@ -4263,8 +4238,8 @@ class ModernChoicePopup(wx.Frame):
             if self._windows_corner_transparency:
                 return True
 
-        # Linux, macOS and Windows without color-key support use the same pixel-based window
-        # shape as the portable tooltip.
+        # When transparent corners are unavailable, the window itself follows the rounded
+        # outline used by tooltips.
         return _apply_rounded_window_shape(
             self,
             self._popup_radius,
@@ -4306,52 +4281,29 @@ class ModernChoicePopup(wx.Frame):
                 hgap=_dip(self._list_content, LIGHT_SELECTOR_GRID_GAP),
             )
             self._content.Add(grid, 0, wx.EXPAND)
-            for index, label in enumerate(choices):
+
+        # Both views keep the same choice order. A click or double-click selects the same light in either view.
+        for index, label in enumerate(choices):
+            if self._icon_mode:
                 button = ModernIconChoiceOption(
-                    self._list_content,
-                    label,
-                    owner.GetIconBitmap(label, LIGHT_SELECTOR_ICON_SIZE),
-                    selected=(index == selection),
-                )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
+                    self._list_content, label, owner.GetIconBitmap(label, LIGHT_SELECTOR_ICON_SIZE),
+                    selected=index == selection,
                 )
                 grid.Add(button, 1, wx.EXPAND)
-                self._buttons.append(button)
-        else:
-            for index, label in enumerate(choices):
+            else:
                 button = ModernChoiceOption(
-                    self._list_content,
-                    label,
-                    selected=(index == selection),
-                    row_height=32,
+                    self._list_content, label, selected=index == selection, row_height=32,
                 )
-                button.Bind(
-                    wx.EVT_BUTTON,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                button.Bind(
-                    wx.EVT_LEFT_DCLICK,
-                    lambda _event, item_index=index: self._choose(item_index),
-                )
-                self._content.Add(
-                    button,
-                    0,
-                    wx.EXPAND | wx.BOTTOM,
-                    _dip(self._list_content, 2),
-                )
-                self._buttons.append(button)
+                self._content.Add(button, 0, wx.EXPAND | wx.BOTTOM, _dip(self._list_content, 2))
 
-        self._scroll._modern_sync_layout()
-        try:
-            self._scrollbar._bind_wheel_tree(self._scroll)
-        except Exception:
-            pass
+            def choose(_event, item_index=index):
+                self._choose(item_index)
+
+            button.Bind(wx.EVT_BUTTON, choose)
+            button.Bind(wx.EVT_LEFT_DCLICK, choose)
+            self._buttons.append(button)
+
+        # The scrollbar also lays out the new choices and connects them to the mouse wheel.
         self._scrollbar.sync()
         self.Layout()
 
@@ -4361,13 +4313,7 @@ class ModernChoicePopup(wx.Frame):
         self.rebuild(owner, choices, owner.GetSelection())
 
         owner_rect = owner.GetScreenRect()
-        display_index = wx.Display.GetFromWindow(owner)
-        if display_index == wx.NOT_FOUND:
-            display_index = 0
-        try:
-            work_area = wx.Display(display_index).GetClientArea()
-        except Exception:
-            work_area = wx.Rect(0, 0, *wx.GetDisplaySize())
+        work_area = _work_area(owner, screen_fallback=True)
 
         if self._icon_mode:
             width = max(
@@ -4415,7 +4361,6 @@ class ModernChoicePopup(wx.Frame):
         self.SetPosition((x, y))
         self._refresh_rounded_window_boundary()
         self.Layout()
-        self._scroll._modern_sync_layout()
         self._scrollbar.sync()
         self._dismiss_notified = False
         self._closing = False
@@ -4477,7 +4422,8 @@ class ModernChoicePopup(wx.Frame):
         except Exception:
             pass
         if not active and self.IsShown():
-            # The popup closes after wxPython finishes handling the loss of focus.
+            # Hiding is delayed until wx finishes handling the focus change. This avoids
+            # closing a window during the event that caused it to lose focus.
             try:
                 wx.CallAfter(self.Dismiss)
             except Exception:
@@ -4503,7 +4449,7 @@ class ModernChoicePopup(wx.Frame):
         event.Skip()
 
     def destroy_safely(self):
-        """Destroys the reusable popup without sending events to an owner that is being deleted."""
+        """Closes the dropdown without sending a message to a control that is being removed."""
         try:
             self.Dismiss(notify_owner=False)
         except Exception:
@@ -4660,9 +4606,7 @@ class ModernChoice(wx.Panel):
         bitmap = wx.NullBitmap
         show = False
         if self._show_icons and choice:
-            # Renders directly from the original item texture. Thin sprites
-            # such as torches contain one-pixel colored outlines that can be
-            # damaged if an already scaled icon is resized a second time.
+            # The preview uses the original artwork so resizing it twice cannot blur fine details.
             bitmap = self.GetCompactIconBitmap(choice, 34)
             try:
                 show = bool(bitmap.IsOk())
@@ -4713,7 +4657,7 @@ class ModernChoice(wx.Panel):
         return ""
 
     def DoGetBestClientSize(self):
-        """Provides wxPython with the selector's preferred size."""
+        """Returns the preferred size of the selector."""
         dc = wx.ClientDC(self)
         dc.SetFont(self.GetFont())
         width = max(
@@ -4723,7 +4667,7 @@ class ModernChoice(wx.Panel):
         return wx.Size(width + _dip(self, 48), _dip(self, 42))
 
     def Enable(self, enable=True):
-        """Synchronizes enabled state across the selector and painted children."""
+        """Enables or disables the selector and its controls together."""
         result = super().Enable(enable)
         self.SetCursor(
             wx.Cursor(wx.CURSOR_HAND if enable else wx.CURSOR_ARROW)
@@ -4786,6 +4730,7 @@ class ModernChoice(wx.Panel):
         self.Refresh(False)
 
     def _on_paint(self, _event):
+        # Each control describes what affects its appearance so an unchanged drawing can be reused.
         _paint_cached_control(self, self._draw_control, self._paint_key)
 
     def _paint_key(self):
@@ -4812,9 +4757,7 @@ class ModernChoice(wx.Panel):
             _dip(self, self._radius),
         )
 
-        # Paints the selected artwork directly in the choice field. Keeping the
-        # icon inside the field's own paint pass preserves clearance from the
-        # rounded focus border around thin sprites such as Soul Torch.
+        # Drawing the icon inside the choice field leaves room for its rounded focus border.
         bitmap = self._selected_icon_bitmap
         try:
             bitmap_ok = bool(
@@ -4997,7 +4940,7 @@ class ModernChoice(wx.Panel):
 
 
 class DarkMessageDialog(wx.Dialog):
-    """Self-themed replacement for wx.MessageDialog."""
+    """Shows alerts and confirmations in Auto Light's colors."""
 
     def __init__(self, parent, message, caption, style=wx.OK | wx.CENTRE):
         dialog_style = wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER
@@ -5089,6 +5032,7 @@ class DarkMessageDialog(wx.Dialog):
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
 
     def _on_char_hook(self, event):
+        """Escape dismisses a notice or declines a request for confirmation."""
         if event.GetKeyCode() == wx.WXK_ESCAPE:
             if self._message_style & wx.YES_NO:
                 self.EndModal(wx.ID_NO)
@@ -5107,7 +5051,7 @@ def _show_dark_message(
     parent=None,
     *unused_position,
 ):
-    """wx.MessageBox-compatible wrapper using the Auto Light palette."""
+    """Shows a message with the plugin's colors and returns the button the user chose."""
     dialog = DarkMessageDialog(parent, message, caption, style)
     try:
         return dialog.ShowModal()
@@ -5115,8 +5059,282 @@ def _show_dark_message(
         dialog.Destroy()
 
 
-class DarkActionPickerDialog(wx.Dialog):
-    """Dark action picker used by Manage Plugin Files."""
+def _file_actions():
+    """Groups related file actions and gives each one a name that stays the same if it moves."""
+    return (
+        (
+            ("save", "Save current settings now",
+             "Saves the settings shown in the plugin right away."),
+        ),
+        (
+            ("settings", "Open settings folder",
+             "Opens the folder containing Auto Light.config."),
+            ("plugin", "Open plugin folder",
+             "Opens the folder containing the Auto Light plugin you are using."),
+        ),
+        (
+            ("import", "Import settings...",
+             "Replaces your saved settings with a backup you choose and applies the settings the "
+             "plugin recognizes."),
+            ("export", "Export settings...",
+             "Saves a backup of your current settings in a file you choose. The plugin keeps "
+             "using its usual settings file."),
+        ),
+        (
+            ("repair", "Repair settings file",
+             "Tries to correct formatting errors that prevent the settings file from opening. "
+             "Keeps the settings it can recover."),
+            ("reset", "Reset settings to defaults",
+             "Restores the default settings and saves them."),
+        ),
+        (
+            ("delete", "Delete settings file",
+             "Deletes Auto Light.config and restores the default settings. Your worlds and the "
+             "plugin stay in place."),
+        ),
+    )
+
+
+class _ControlHelp:
+    """Shares tooltip timing, appearance and dismissal across the plugin and its dialogs."""
+
+    CONTROL_TOOLTIP_DELAY_MS = 550
+
+    def _init_control_help(self):
+        self._control_help_window = None
+        self._control_help_call = None
+        self._control_help_anchor_ref = None
+        self._control_help_text = ""
+
+    def _tooltip_targets(self, window):
+        """Returns one control and its current child windows without duplicates."""
+        result = []
+        stack = [window]
+        seen = set()
+        while stack:
+            current = stack.pop()
+            if current is None or id(current) in seen:
+                continue
+            seen.add(id(current))
+            result.append(current)
+            try:
+                stack.extend(list(current.GetChildren()))
+            except Exception:
+                pass
+        return result
+
+    def _set_control_tooltip(self, window, text):
+        """Shows help when the pointer rests on a control or one of its parts."""
+        if window is None or not str(text).strip():
+            return
+        tooltip_text = str(text)
+        root_ref = weakref.ref(window)
+
+        # Every part of this control shares the same help, even when the pointer moves between its parts.
+        def on_enter(event):
+            self._on_control_help_enter(event, root_ref, tooltip_text)
+
+        def on_leave(event):
+            self._on_control_help_leave(event, root_ref)
+
+        def on_interaction(event):
+            self._hide_control_help()
+            try:
+                event.Skip()
+            except Exception:
+                pass
+
+        for target in self._tooltip_targets(window):
+            try:
+                unset_tooltip = getattr(target, "UnsetToolTip", None)
+                if callable(unset_tooltip):
+                    unset_tooltip()
+                else:
+                    target.SetToolTip(None)
+            except Exception:
+                pass
+            try:
+                target.Bind(wx.EVT_ENTER_WINDOW, on_enter)
+                target.Bind(wx.EVT_LEAVE_WINDOW, on_leave)
+                target.Bind(wx.EVT_LEFT_DOWN, on_interaction)
+                target.Bind(wx.EVT_RIGHT_DOWN, on_interaction)
+                target.Bind(wx.EVT_MIDDLE_DOWN, on_interaction)
+                target.Bind(wx.EVT_SET_FOCUS, on_interaction)
+            except Exception:
+                pass
+
+    def _help_blocked(self):
+        """Checks whether the plugin is running an operation, closing or temporarily hiding help."""
+        return (
+            getattr(self, "_tooltips_suspended", False)
+            or getattr(self, "_operation_running", False)
+            or getattr(self, "_destroying", False)
+        )
+
+    def _control_help_anchor(self):
+        """Returns the control whose help is pending or visible, if the control still exists."""
+        try:
+            return self._control_help_anchor_ref() if self._control_help_anchor_ref is not None else None
+        except Exception:
+            return None
+
+    def _cancel_control_help(self):
+        """Cancels a tooltip that has been scheduled but has not appeared yet."""
+        pending = self._control_help_call
+        self._control_help_call = None
+        if pending is not None:
+            try:
+                pending.Stop()
+            except Exception:
+                pass
+
+    def _hide_control_help(self, clear_anchor=True):
+        """Hides the current tooltip and cancels any delayed tooltip updates."""
+        self._cancel_control_help()
+        window = self._control_help_window
+        if window is not None:
+            try:
+                window.dismiss()
+            except Exception:
+                pass
+        if clear_anchor:
+            self._control_help_anchor_ref = None
+            self._control_help_text = ""
+
+    def _on_control_help_enter(self, event, anchor_ref, text):
+        """Schedules one reliable tooltip for a control and its child windows."""
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        try:
+            anchor = anchor_ref()
+        except Exception:
+            anchor = None
+        if anchor is None:
+            return
+
+        current_anchor = self._control_help_anchor()
+
+        same_tip = (
+            current_anchor is anchor
+            and self._control_help_text == str(text)
+        )
+        if same_tip:
+            try:
+                if self._control_help_call is not None or (
+                    self._control_help_window is not None
+                    and self._control_help_window.IsShown()
+                ):
+                    return
+            except Exception:
+                pass
+
+        self._hide_control_help()
+        self._control_help_anchor_ref = anchor_ref
+        self._control_help_text = str(text)
+        try:
+            self._control_help_call = wx.CallLater(
+                self.CONTROL_TOOLTIP_DELAY_MS,
+                self._show_control_help,
+            )
+        except Exception:
+            self._control_help_call = None
+
+    def _on_control_help_leave(self, event, anchor_ref):
+        """Hides the tooltip only after the pointer leaves the control and all its children."""
+        try:
+            event.Skip()
+        except Exception:
+            pass
+
+        # Moving the pointer between parts of a custom control can trigger both leave and
+        # enter events. The tooltip checks the pointer after wx updates it so moving within
+        # the control does not cancel the help bubble.
+        try:
+            wx.CallAfter(
+                self._hide_control_help_if_pointer_left,
+                anchor_ref,
+            )
+        except Exception:
+            self._hide_control_help_if_pointer_left(anchor_ref)
+
+    def _hide_control_help_if_pointer_left(self, anchor_ref):
+        """Hides the tooltip when the pointer is no longer over the control that opened it."""
+        current_anchor = self._control_help_anchor()
+        try:
+            leaving_anchor = anchor_ref()
+        except Exception:
+            leaving_anchor = None
+
+        if current_anchor is not leaving_anchor:
+            return
+
+        try:
+            if (
+                leaving_anchor is not None
+                and leaving_anchor.IsShownOnScreen()
+                and leaving_anchor.GetScreenRect().Contains(
+                    wx.GetMousePosition()
+                )
+            ):
+                return
+        except Exception:
+            pass
+
+        self._hide_control_help()
+
+    def _show_control_help(self):
+        """Shows the delayed tooltip only if the pointer is still over the control or one of its parts."""
+        self._control_help_call = None
+        if self._help_blocked():
+            self._hide_control_help()
+            return
+
+        anchor = self._control_help_anchor()
+        if anchor is None or not self._control_help_text:
+            return
+
+        try:
+            if not anchor.IsShownOnScreen():
+                return
+            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
+                return
+            if wx.GetMouseState().LeftIsDown():
+                # If a click overlaps the delayed tooltip update, the tooltip briefly tries
+                # again while the pointer remains over the same control.
+                self._control_help_call = wx.CallLater(
+                    120,
+                    self._show_control_help,
+                )
+                return
+        except Exception:
+            return
+
+        if self._control_help_window is None:
+            try:
+                owner = getattr(self, "_plugin_window", None)
+                if owner is None:
+                    owner = self.GetTopLevelParent()
+                self._control_help_window = CursorControlHint(owner)
+            except Exception:
+                self._control_help_window = None
+                return
+
+        try:
+            self._control_help_window.set_text(self._control_help_text)
+            self._control_help_window.show_at_pointer(anchor)
+        except Exception:
+            pass
+
+
+class DarkActionPickerDialog(wx.Dialog, _ControlHelp):
+    """Lists the available actions in Manage Plugin Files."""
 
     def __init__(
         self,
@@ -5127,214 +5345,205 @@ class DarkActionPickerDialog(wx.Dialog):
     ):
         super().__init__(
             parent,
-            title="Manage Auto Light settings",
+            title="Manage Plugin Files - Auto Light",
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         _mark_custom_ui_owned(
             self,
             f"{CUSTOM_UI_NAME_PREFIX}:AutoLightSettingsDialog",
         )
-        self._actions = list(actions)
-        self._selection = wx.NOT_FOUND
+        self._selection = None
         self._on_size_changed = on_size_changed
         self.SetBackgroundColour(AUTO_LIGHT_THEME["window"])
         _style_title_bar(self, AUTO_LIGHT_THEME["window"], AUTO_LIGHT_THEME["text"])
-        minimum_size = (
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[0]),
-            _dip(self, MANAGE_DIALOG_MIN_SIZE[1]),
-        )
-        self.SetMinSize(minimum_size)
-
-        requested_size = initial_size
-        if (
-            not isinstance(requested_size, (list, tuple))
-            or len(requested_size) != 2
-            or any(
-                isinstance(value, bool) or not isinstance(value, int)
-                for value in requested_size
-            )
-        ):
-            requested_size = MANAGE_DIALOG_DEFAULT_SIZE
-
-        width = max(minimum_size[0], int(requested_size[0]))
-        height = max(minimum_size[1], int(requested_size[1]))
-        try:
-            display_index = wx.Display.GetFromWindow(parent)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-            width = min(width, max(minimum_size[0], work_area.width))
-            height = min(height, max(minimum_size[1], work_area.height))
-        except Exception:
-            pass
-        self.SetSize((width, height))
-
         root = wx.Panel(self, style=wx.BORDER_NONE | wx.CLIP_CHILDREN)
         _mark_custom_ui_owned(root)
         root.SetBackgroundColour(AUTO_LIGHT_THEME["window"])
         outer = wx.BoxSizer(wx.VERTICAL)
 
         title = _make_text(root, "MANAGE PLUGIN FILES", point_size=14, bold=True)
-        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 18))
-
-        self._description = _make_text(
-            root,
-            "Choose what to do with Auto Light.config.",
-            muted=True,
-        )
-        self._description.SetMinSize((-1, _dip(root, 72)))
-        self._description.Wrap(_dip(root, 490))
-        outer.Add(
-            self._description,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
+        outer.Add(title, 0, wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 12))
+        guide = _make_text(root, "Hover over an action for details.", muted=True)
+        outer.AddSpacer(_dip(root, 4))
+        outer.Add(guide, 0, wx.LEFT | wx.RIGHT, _dip(root, 12))
 
         list_card = RoundedPanel(
             root,
-            background=AUTO_LIGHT_THEME["surface"],
+            background=AUTO_LIGHT_THEME["panel"],
             border=AUTO_LIGHT_THEME["border_soft"],
             radius=10,
         )
-        card_sizer = wx.BoxSizer(wx.VERTICAL)
-
-        # Uses the shared clipped viewport so every action row remains visible
-        # and scrollable at the dialog's default size.
-        self._scroll = ModernScrollViewport(
-            list_card,
-            background=AUTO_LIGHT_THEME["surface"],
-        )
-        self._list_content = self._scroll.GetContentWindow()
-        self._list_sizer = wx.BoxSizer(wx.VERTICAL)
+        self._scroll = ModernScrollViewport(list_card, background=AUTO_LIGHT_THEME["panel"])
+        content = self._scroll.GetContentWindow()
+        layout = wx.BoxSizer(wx.VERTICAL)
         self._rows = []
-        for index, (label, _description) in enumerate(self._actions):
-            row = ModernChoiceOption(
-                self._list_content,
-                label,
-                selected=False,
-            )
-            row.Bind(
-                wx.EVT_BUTTON,
-                lambda _event, item_index=index: self._select(item_index),
-            )
-            row.Bind(
-                wx.EVT_LEFT_DCLICK,
-                lambda _event, item_index=index: self._open(item_index),
-            )
-            self._list_sizer.Add(
-                row,
-                0,
-                wx.EXPAND | wx.BOTTOM,
-                _dip(self._list_content, 4),
-            )
-            self._rows.append(row)
-        self._scroll.SetContentSizer(self._list_sizer)
+        self._choices = {}
+        self._init_control_help()
+        gap = _dip(content, 6)
+        for group in actions:
+            buttons = []
+            for key, label, help_text in group:
+                button = ModernChoiceOption(content, label)
+                button.SetName(label)
+                width, height = button.GetTextExtent(label)
+                button.SetMinSize((width + _dip(button, 26), max(_dip(button, 34), height + _dip(button, 10))))
+                button.Bind(wx.EVT_BUTTON, self._select)
+                button.Bind(wx.EVT_LEFT_DCLICK, self._accept)
+                self._set_control_tooltip(button, help_text)
+                button.Bind(wx.EVT_SET_FOCUS, self._focus)
+                button.Bind(wx.EVT_KILL_FOCUS, self._dismiss)
+                self._choices[button] = key
+                buttons.append(button)
 
-        list_row = wx.BoxSizer(wx.HORIZONTAL)
-        list_row.Add(self._scroll, 1, wx.EXPAND)
-        self._scrollbar = ModernScrollBar(list_card, self._scroll)
-        list_row.Add(
-            self._scrollbar,
-            0,
-            wx.EXPAND | wx.LEFT,
-            _dip(list_card, 4),
-        )
-        card_sizer.Add(list_row, 1, wx.EXPAND | wx.ALL, _dip(list_card, 6))
-        list_card.SetSizer(card_sizer)
-        outer.Add(
-            list_card,
-            1,
-            wx.EXPAND | wx.LEFT | wx.RIGHT,
-            _dip(root, 18),
-        )
+            row = wx.BoxSizer(wx.HORIZONTAL)
+            for index, button in enumerate(buttons):
+                if index:
+                    row.AddSpacer(gap)
+                row.Add(button, 1, wx.EXPAND)
+            if self._rows:
+                layout.AddSpacer(gap)
+            layout.Add(row, 0, wx.EXPAND)
+            self._rows.append(buttons)
 
-        button_row = wx.BoxSizer(wx.HORIZONTAL)
-        button_row.AddStretchSpacer(1)
-        self._open_button = ModernButton(root, "Open", primary=True, compact=True)
+        self._scroll.SetContentSizer(layout)
+        self._scrollbar = ModernScrollBar(list_card, self._scroll, self._dismiss)
+        body = wx.BoxSizer(wx.HORIZONTAL)
+        body.Add(self._scroll, 1, wx.EXPAND | wx.ALL, gap)
+        body.Add(self._scrollbar, 0, wx.EXPAND | wx.TOP | wx.BOTTOM | wx.RIGHT, gap)
+        list_card.SetSizer(body)
+        outer.Add(list_card, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, _dip(root, 10))
+
+        footer = wx.BoxSizer(wx.HORIZONTAL)
+        footer.AddStretchSpacer(1)
+        self._open_button = ModernButton(root, "Continue", primary=True, compact=True)
         self._open_button.Enable(False)
-        self._open_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        self._open_button.Bind(wx.EVT_BUTTON, lambda _event: self._open(self._selection))
+        self._open_button.Bind(wx.EVT_BUTTON, self._accept)
         close_button = ModernButton(root, "Close", compact=True)
-        close_button.SetMinSize((_dip(root, 96), _dip(root, 36)))
-        close_button.Bind(wx.EVT_BUTTON, lambda _event: self.EndModal(wx.ID_CANCEL))
-        button_row.Add(self._open_button, 0, wx.LEFT, _dip(root, 8))
-        button_row.Add(close_button, 0, wx.LEFT, _dip(root, 8))
-        outer.Add(
-            button_row,
-            0,
-            wx.EXPAND | wx.ALL,
-            _dip(root, 18),
-        )
-
+        close_button.Bind(wx.EVT_BUTTON, lambda event: self.EndModal(wx.ID_CANCEL))
+        self._set_control_tooltip(self._open_button, "Runs the selected action.")
+        self._set_control_tooltip(close_button, "Closes this window without running an action.")
+        for button in (self._open_button, close_button):
+            width, height = button.GetTextExtent(button.GetLabel())
+            button.SetMinSize((
+                max(_dip(root, 96), width + _dip(root, 26)),
+                max(_dip(root, 34), height + _dip(root, 10)),
+            ))
+            footer.Add(button, 0, wx.LEFT, _dip(root, 8))
+        outer.Add(footer, 0, wx.EXPAND | wx.ALL, _dip(root, 10))
         root.SetSizer(outer)
         dialog_sizer = wx.BoxSizer(wx.VERTICAL)
         dialog_sizer.Add(root, 1, wx.EXPAND)
         self.SetSizer(dialog_sizer)
+
+        # Measuring the rows keeps both columns wide enough for their labels, even when
+        # the scrollbar appears. The header and bottom buttons stay outside the scrolling list.
+        tallest = max(button.GetMinSize().height for button in self._choices)
+        list_card.SetMinSize((
+            layout.CalcMin().width + 3 * gap + _dip(root, UI_SCROLLBAR_WIDTH),
+            3 * tallest + 4 * gap,
+        ))
+        minimum = self.ClientToWindowSize(outer.CalcMin())
+        self.SetMinSize(minimum)
+        if not (
+            isinstance(initial_size, (list, tuple))
+            and len(initial_size) == 2
+            and all(type(value) is int and value > 0 for value in initial_size)
+        ):
+            initial_size = MANAGE_DIALOG_DEFAULT_SIZE
+        width, height = initial_size
+        index = wx.Display.GetFromWindow(parent)
+        if index != wx.NOT_FOUND:
+            area = wx.Display(index).GetClientArea()
+            width, height = min(width, area.width), min(height, area.height)
+        self.SetSize((max(minimum.width, width), max(minimum.height, height)))
         self.CenterOnParent()
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
         self.Bind(wx.EVT_SIZE, self._on_size)
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self.Bind(wx.EVT_SHOW, self._on_show)
+        self.Bind(wx.EVT_MOVE, self._dismiss)
+        list_card.Bind(wx.EVT_SIZE, self._fit_list)
 
-    def _sync_scroll_area(self):
-        """Updates the action list's height and scrollbar thumb."""
-        try:
-            self._scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self._scrollbar.sync()
-        except Exception:
-            pass
+    def _on_show(self, event):
+        if event.IsShown():
+            self.Layout()
+            self._fit_list()
+            self._rows[0][0].SetFocus()
+        else:
+            self._dismiss()
+        event.Skip()
+
+    def _fit_list(self, event=None):
+        """Shows the scrollbar only when the full set of rows needs more height."""
+        if event is not None:
+            event.Skip()
+        card = self._scroll.GetParent()
+        height = card.GetClientSize().height - 2 * _dip(card, 6)
+        layout = self._scroll.GetContentWindow().GetSizer()
+        self._scrollbar.Show(layout.CalcMin().height > height)
+        card.Layout()
+        self._scrollbar.sync()
+        focused = wx.Window.FindFocus()
+        if focused in self._choices:
+            self._scroll.ScrollChildIntoView(focused)
 
     def _on_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(self._sync_scroll_area)
-        except Exception:
-            self._sync_scroll_area()
+        self._dismiss()
+        if self._on_size_changed is not None:
+            self._on_size_changed(self)
+        event.Skip()
 
-        callback = self._on_size_changed
-        if callback is not None:
-            try:
-                callback(self)
-            except Exception:
-                pass
+    def _dismiss(self, event=None):
+        self._hide_control_help()
+        if event is not None:
+            event.Skip()
+
+    def _focus(self, event):
+        self._scroll.ScrollChildIntoView(event.GetEventObject())
+        self._scrollbar.Refresh(False)
+        event.Skip()
 
     def GetSelection(self):
-        """Returns the selected action index or wx.NOT_FOUND."""
+        """Returns the action name so rearranging the buttons cannot change what they do."""
         return self._selection
 
-    def _select(self, index):
-        if not (0 <= index < len(self._actions)):
-            return
-        self._selection = index
-        for row_index, row in enumerate(self._rows):
-            row.SetSelected(row_index == index)
-        self._description.SetLabel(self._actions[index][1])
-        self._description.Wrap(max(_dip(self, 320), self.GetClientSize().width - _dip(self, 70)))
+    def _select(self, event):
+        button = event.GetEventObject()
+        self._selection = self._choices[button]
+        for other in self._choices:
+            other.SetSelected(other is button)
         self._open_button.Enable(True)
-        self.Layout()
 
-    def _open(self, index):
-        if 0 <= index < len(self._actions):
-            self._selection = index
+    def _accept(self, event):
+        button = event.GetEventObject()
+        if button in self._choices:
+            self._selection = self._choices[button]
+        if self._selection is not None:
             self.EndModal(wx.ID_OK)
 
     def _on_char_hook(self, event):
+        """Enter runs the focused action, even if a different action was selected earlier."""
         key = event.GetKeyCode()
+        self._dismiss()
         if key == wx.WXK_ESCAPE:
             self.EndModal(wx.ID_CANCEL)
             return
-        if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER) and self._selection != wx.NOT_FOUND:
-            self.EndModal(wx.ID_OK)
-            return
+        button = wx.Window.FindFocus()
+        if button in self._choices:
+            if key in (wx.WXK_RETURN, wx.WXK_NUMPAD_ENTER):
+                self._selection = self._choices[button]
+                self.EndModal(wx.ID_OK)
+                return
+            if key in (wx.WXK_LEFT, wx.WXK_RIGHT, wx.WXK_UP, wx.WXK_DOWN):
+                row = next(i for i, line in enumerate(self._rows) if button in line)
+                column = self._rows[row].index(button)
+                if key in (wx.WXK_LEFT, wx.WXK_RIGHT):
+                    column += 1 if key == wx.WXK_RIGHT else -1
+                else:
+                    row += 1 if key == wx.WXK_DOWN else -1
+                if 0 <= row < len(self._rows):
+                    line = self._rows[row]
+                    line[max(0, min(column, len(line) - 1))].SetFocus()
+                return
         event.Skip()
 
 
@@ -5398,25 +5607,25 @@ class ModernTextField(RoundedPanel):
         self.Bind(wx.EVT_LEFT_UP, lambda _event: self._text.SetFocus())
 
     def Bind(self, event, handler, source=None, id=wx.ID_ANY, id2=wx.ID_ANY):
-        """Passes text and focus events to the native text editor inside the custom field."""
+        """Connects typing and focus events to the text box inside the custom field."""
         if hasattr(self, "_text") and event in self._FORWARDED_EVENTS:
             return self._text.Bind(event, handler, source=source, id=id, id2=id2)
         return super().Bind(event, handler, source=source, id=id, id2=id2)
 
     def SetValue(self, value):
-        """Sets text and emits the native wx text-change behavior."""
+        """Sets the text and notifies the controls that respond to edits."""
         self._text.SetValue(str(value))
 
     def ChangeValue(self, value):
-        """Sets text without emitting a wx text event."""
+        """Sets the text without sending a change notification."""
         self._text.ChangeValue(str(value))
 
     def GetValue(self):
-        """Returns the native editor's current string value."""
+        """Returns the text currently in the field."""
         return self._text.GetValue()
 
     def Enable(self, enable=True):
-        """Synchronizes enabled state across the wrapper and native editor."""
+        """Enables or disables the field and its text box together."""
         result = super().Enable(enable)
         self._text.Enable(enable)
         return result
@@ -5436,11 +5645,7 @@ class ModernTextField(RoundedPanel):
 # ---------------------------
 
 def _apply_rounded_window_shape(window, radius=10):
-    """Clips a popup or tooltip to the shared rounded shape.
-
-    Linux and macOS dropdowns use this shape. Tooltips also use it when the Windows
-    transparent renderer is unavailable.
-    """
+    """Shapes the window to follow its rounded border so the area behind each corner stays visible."""
     try:
         size = window.GetClientSize()
         width = int(size.GetWidth())
@@ -5465,19 +5670,12 @@ def _apply_rounded_window_shape(window, radius=10):
             region = wx.Region(0, 0, width, height)
         else:
             region = None
-            for y in range(height):
-                inset = _rounded_scanline_inset(
-                    width,
-                    height,
-                    radius_px,
-                    y,
-                )
-                row_width = max(1, width - inset * 2)
-                row = wx.Region(inset, y, row_width, 1)
+            for left, top, span, depth in _rounded_bands(width, height, radius_px):
+                band = wx.Region(left, top, max(1, span), depth)
                 if region is None:
-                    region = row
+                    region = band
                 else:
-                    region.Union(row)
+                    region.Union(band)
 
         result = window.SetShape(region)
         return result is not False
@@ -5485,137 +5683,43 @@ def _apply_rounded_window_shape(window, radius=10):
         return False
 
 
-class _PortableAnchoredConsoleHint(wx.Frame):
-    """Portable shaped help bubble used when layered windows are unavailable."""
+def _hint_position(anchor, size, *, at_pointer):
+    """Keeps help beside the pointer or the console, moving it away from screen edges when needed."""
+    width, height = size
+    if at_pointer:
+        origin = wx.GetMousePosition()
+        gap = _dip(anchor, 16)
+        below = _dip(anchor, 20)
+        x = origin.x + gap
+        y = origin.y + below
+    else:
+        origin = anchor.ClientToScreen((0, 0))
+        box = anchor.GetClientSize()
+        gap = _dip(anchor, 10)
+        x = origin.x + box.width + gap
+        y = origin.y + max(0, (box.height - height) // 2)
 
-    def __init__(self, owner, text):
+    area = _work_area(anchor, origin)
+    if x + width > area.GetRight():
+        x = origin.x - width - gap
+    if at_pointer and y + height > area.GetBottom():
+        y = origin.y - height - below
+    return (max(area.x, min(x, area.GetRight() - width)),
+            max(area.y, min(y, area.GetBottom() - height)))
+
+
+class _PortableTooltipFrame(wx.Frame):
+    """Draws the rounded help window used for controls and the report console."""
+
+    def __init__(self, owner, name, text=None):
         style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
         style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
         style |= getattr(wx, "FRAME_SHAPED", 0)
         super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableConsoleHint",
-        )
+        _mark_custom_ui_owned(self, f"{CUSTOM_UI_NAME_PREFIX}:{name}")
         self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
         try:
-            self.SetBackgroundColour(self._shape_edge_colour)
-            self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
-        except Exception:
-            pass
-
-        panel = RoundedPanel(
-            self,
-            background=AUTO_LIGHT_THEME["surface"],
-            border=TOOLTIP_BORDER_COLOUR,
-            radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
-        )
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        panel.SetSizer(sizer)
-        label = _make_text(panel, text, point_size=8, muted=False)
-        label.Wrap(_dip(panel, 260))
-        sizer.Add(label, 0, wx.ALL | wx.EXPAND, _dip(panel, 10))
-
-        frame_sizer = wx.BoxSizer(wx.VERTICAL)
-        frame_sizer.Add(panel, 1, wx.EXPAND)
-        self.SetSizerAndFit(frame_sizer)
-        self.Bind(wx.EVT_SIZE, self._on_shape_size)
-        _apply_rounded_window_shape(self, self._shape_radius)
-
-    def _on_shape_size(self, event):
-        try:
-            event.Skip()
-        except Exception:
-            pass
-        try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
-        except Exception:
-            _apply_rounded_window_shape(self, self._shape_radius)
-
-    def show_for(self, anchor):
-        """Shows beside the anchor without stealing keyboard focus."""
-        try:
-            _apply_rounded_window_shape(self, self._shape_radius)
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            hint_size = self.GetSize()
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = (
-                anchor_origin.y
-                + max(0, (anchor_size.height - hint_size.height) // 2)
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = anchor_origin.x - hint_size.width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
-            if callable(show_without_activating):
-                show_without_activating()
-            else:
-                self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def dismiss(self):
-        try:
-            self.Hide()
-        except Exception:
-            pass
-
-
-class _PortableCursorControlHint(wx.Frame):
-    """Portable shaped tooltip displayed near the mouse pointer."""
-
-    def __init__(self, owner):
-        style = wx.FRAME_NO_TASKBAR | wx.BORDER_NONE
-        style |= getattr(wx, "FRAME_FLOAT_ON_PARENT", 0)
-        style |= getattr(wx, "FRAME_SHAPED", 0)
-        super().__init__(owner, title="", style=style)
-        _mark_custom_ui_owned(
-            self,
-            f"{CUSTOM_UI_NAME_PREFIX}:PortableControlHint",
-        )
-        self._shape_radius = 10
-        self._shape_edge_colour = TOOLTIP_BORDER_COLOUR
-        try:
-            self.SetBackgroundColour(self._shape_edge_colour)
+            self.SetBackgroundColour(TOOLTIP_BORDER_COLOUR)
             self.SetBackgroundStyle(wx.BG_STYLE_PAINT)
         except Exception:
             pass
@@ -5625,27 +5729,25 @@ class _PortableCursorControlHint(wx.Frame):
             background=AUTO_LIGHT_THEME["surface"],
             border=TOOLTIP_BORDER_COLOUR,
             radius=self._shape_radius,
-            clear_background=self._shape_edge_colour,
+            clear_background=TOOLTIP_BORDER_COLOUR,
         )
-        self._label = _make_text(
-            self._panel,
-            "",
-            point_size=8,
-            muted=False,
-        )
+        # The console has one message. Other controls share a window whose text changes as the pointer moves.
+        self._label = _make_text(self._panel, "" if text is None else text, point_size=8)
+        if text is not None:
+            self._label.Wrap(_dip(self._panel, CONSOLE_HINT_WIDTH))
         panel_sizer = wx.BoxSizer(wx.VERTICAL)
-        panel_sizer.Add(
-            self._label,
-            0,
-            wx.ALL | wx.EXPAND,
-            _dip(self._panel, 10),
-        )
+        panel_sizer.Add(self._label, 0, wx.ALL | wx.EXPAND, _dip(self._panel, 10))
         self._panel.SetSizer(panel_sizer)
 
         frame_sizer = wx.BoxSizer(wx.VERTICAL)
         frame_sizer.Add(self._panel, 1, wx.EXPAND)
-        self.SetSizer(frame_sizer)
+        if text is None:
+            self.SetSizer(frame_sizer)
+        else:
+            self.SetSizerAndFit(frame_sizer)
         self.Bind(wx.EVT_SIZE, self._on_shape_size)
+        if text is not None:
+            _apply_rounded_window_shape(self, self._shape_radius)
 
     def _on_shape_size(self, event):
         try:
@@ -5653,75 +5755,24 @@ class _PortableCursorControlHint(wx.Frame):
         except Exception:
             pass
         try:
-            wx.CallAfter(
-                _apply_rounded_window_shape,
-                self,
-                self._shape_radius,
-            )
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             _apply_rounded_window_shape(self, self._shape_radius)
 
-    def set_text(self, text):
-        """Updates the bubble text and fits it to a bounded readable width."""
-        try:
-            self._label.SetLabel(str(text))
-            self._label.Wrap(_dip(self._panel, 300))
-            self._panel.Layout()
-            self.GetSizer().Fit(self)
-            _apply_rounded_window_shape(self, self._shape_radius)
-        except Exception:
-            pass
-
-    def show_at_pointer(self, anchor):
-        """Shows beside the mouse pointer without taking keyboard focus."""
+    def _show_hint(self, anchor, *, at_pointer):
+        """Keeps the current field focused when the window system supports it."""
         try:
             _apply_rounded_window_shape(self, self._shape_radius)
-            pointer = wx.GetMousePosition()
-            hint_size = self.GetSize()
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + hint_size.width > work_area.GetRight():
-                x = pointer.x - hint_size.width - offset_x
-            if y + hint_size.height > work_area.GetBottom():
-                y = pointer.y - hint_size.height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - hint_size.width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - hint_size.height),
-            )
-            self.Move((x, y))
-
-            show_without_activating = getattr(
-                self,
-                "ShowWithoutActivating",
-                None,
-            )
+            self.Move(_hint_position(anchor, self.GetSize(), at_pointer=at_pointer))
+            show_without_activating = getattr(self, "ShowWithoutActivating", None)
             if callable(show_without_activating):
                 show_without_activating()
             else:
                 self.Show(True)
-            self.Raise()
-            try:
-                wx.CallAfter(
-                    _apply_rounded_window_shape,
-                    self,
-                    self._shape_radius,
-                )
-            except Exception:
-                pass
+            # A dialog keeps keyboard focus while its help is visible.
+            if not at_pointer or not isinstance(self.GetParent(), wx.Dialog):
+                self.Raise()
+            wx.CallAfter(_apply_rounded_window_shape, self, self._shape_radius)
         except Exception:
             pass
 
@@ -5730,6 +5781,37 @@ class _PortableCursorControlHint(wx.Frame):
             self.Hide()
         except Exception:
             pass
+
+
+class _PortableAnchoredConsoleHint(_PortableTooltipFrame):
+    """Keeps the report explanation beside the console."""
+
+    def __init__(self, owner, text):
+        super().__init__(owner, "PortableConsoleHint", text)
+
+    def show_for(self, anchor):
+        self._show_hint(anchor, at_pointer=False)
+
+
+class _PortableCursorControlHint(_PortableTooltipFrame):
+    """Shows the current control's help beside the pointer."""
+
+    def __init__(self, owner):
+        super().__init__(owner, "PortableControlHint")
+
+    def set_text(self, text):
+        """Wraps the current message and fits the window to its new size."""
+        try:
+            self._label.SetLabel(str(text))
+            self._label.Wrap(_dip(self._panel, CONTROL_HINT_WIDTH))
+            self._panel.Layout()
+            self.GetSizer().Fit(self)
+            _apply_rounded_window_shape(self, self._shape_radius)
+        except Exception:
+            pass
+
+    def show_at_pointer(self, anchor):
+        self._show_hint(anchor, at_pointer=True)
 
 
 if os.name == "nt":
@@ -5844,7 +5926,7 @@ def _pil_text_width(draw, text, font):
 
 
 def _wrap_pil_tooltip_text(draw, text, font, max_width):
-    """Wraps tooltip text to fit a maximum pixel width."""
+    """Wraps the help text so each line fits the available width."""
     lines = []
     paragraphs = str(text).replace("\r\n", "\n").split("\n")
 
@@ -5868,8 +5950,10 @@ def _wrap_pil_tooltip_text(draw, text, font, max_width):
 
 
 def _premultiplied_bgra_bytes(image):
-    """Converts RGBA image pixels to the BGRA order used by Windows GDI, multiplying color values
-    by their opacity as required by layered windows.
+    """Prepares the tooltip pixels for Windows.
+
+    Windows expects the colors in blue, green, red order followed by opacity. Each color is
+    multiplied by the opacity so partly transparent edges blend into the background.
     """
     rgba = image.convert("RGBA").tobytes()
     output = bytearray(len(rgba))
@@ -5928,30 +6012,7 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
                 return False
 
             user32 = ctypes.windll.user32
-            get_window_long = getattr(
-                user32,
-                "GetWindowLongPtrW",
-                user32.GetWindowLongW,
-            )
-            set_window_long = getattr(
-                user32,
-                "SetWindowLongPtrW",
-                user32.SetWindowLongW,
-            )
-            try:
-                get_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                ]
-                get_window_long.restype = ctypes.c_ssize_t
-                set_window_long.argtypes = [
-                    ctypes.c_void_p,
-                    ctypes.c_int,
-                    ctypes.c_ssize_t,
-                ]
-                set_window_long.restype = ctypes.c_ssize_t
-            except Exception:
-                pass
+            get_window_long, set_window_long = _window_style_functions(user32)
 
             GWL_STYLE = -16
             GWL_EXSTYLE = -20
@@ -5968,61 +6029,16 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             WS_EX_LAYERED = 0x00080000
             WS_EX_NOACTIVATE = 0x08000000
 
-            style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_STYLE,
-                )
-            )
-            style &= ~(
-                WS_BORDER
-                | WS_DLGFRAME
-                | WS_THICKFRAME
-                | WS_CAPTION
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_STYLE,
-                ctypes.c_ssize_t(style),
-            )
+            hwnd = ctypes.c_void_p(handle)
+            style = int(get_window_long(hwnd, GWL_STYLE))
+            style &= ~(WS_BORDER | WS_DLGFRAME | WS_THICKFRAME | WS_CAPTION)
+            set_window_long(hwnd, GWL_STYLE, ctypes.c_ssize_t(style))
 
-            ex_style = int(
-                get_window_long(
-                    ctypes.c_void_p(handle),
-                    GWL_EXSTYLE,
-                )
-            )
+            ex_style = int(get_window_long(hwnd, GWL_EXSTYLE))
             ex_style &= ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE)
-            ex_style |= (
-                WS_EX_LAYERED
-                | WS_EX_TOOLWINDOW
-                | WS_EX_NOACTIVATE
-                | WS_EX_TRANSPARENT
-            )
-            set_window_long(
-                ctypes.c_void_p(handle),
-                GWL_EXSTYLE,
-                ctypes.c_ssize_t(ex_style),
-            )
-
-            SWP_NOSIZE = 0x0001
-            SWP_NOMOVE = 0x0002
-            SWP_NOZORDER = 0x0004
-            SWP_NOACTIVATE = 0x0010
-            SWP_FRAMECHANGED = 0x0020
-            user32.SetWindowPos(
-                ctypes.c_void_p(handle),
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOSIZE
-                | SWP_NOMOVE
-                | SWP_NOZORDER
-                | SWP_NOACTIVATE
-                | SWP_FRAMECHANGED,
-            )
+            ex_style |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT
+            set_window_long(hwnd, GWL_EXSTYLE, ctypes.c_ssize_t(ex_style))
+            _refresh_window_frame(user32, hwnd)
             return True
         except Exception:
             return False
@@ -6381,71 +6397,40 @@ class _WindowsLayeredTooltipFrame(wx.Frame):
             except Exception:
                 pass
 
+    def _show_layered_hint(self, anchor, *, at_pointer):
+        """Hides the backup window once Windows can display the rounded help bubble directly."""
+        try:
+            position = _hint_position(anchor, self._rendered_size, at_pointer=at_pointer)
+            if self._update_layered_window(*position):
+                if self._fallback is not None:
+                    self._fallback.dismiss()
+                return True
+        except Exception:
+            pass
+        return False
 
-class _WindowsLayeredAnchoredConsoleHint(
-    _WindowsLayeredTooltipFrame
-):
-    """Layered console help bubble positioned beside its anchor."""
+
+class _WindowsLayeredAnchoredConsoleHint(_WindowsLayeredTooltipFrame):
+    """Shows the report explanation beside the console."""
 
     def __init__(self, owner, text):
-        super().__init__(owner, max_text_width=260)
+        super().__init__(owner, max_text_width=CONSOLE_HINT_WIDTH)
         self._text = str(text)
         self._render_text(self._text)
 
     def show_for(self, anchor):
-        """Shows the Windows console help bubble beside the console it describes."""
-        try:
-            anchor_origin = anchor.ClientToScreen((0, 0))
-            anchor_size = anchor.GetClientSize()
-            width, height = self._rendered_size
-            x = anchor_origin.x + anchor_size.width + _dip(anchor, 10)
-            y = anchor_origin.y + max(
-                0,
-                (anchor_size.height - height) // 2,
-            )
-
-            display_index = wx.Display.GetFromPoint(
-                wx.Point(anchor_origin.x, anchor_origin.y)
-            )
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = anchor_origin.x - width - _dip(anchor, 10)
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=False):
+            return
         if self._fallback is None:
-            self._fallback = _PortableAnchoredConsoleHint(
-                self._owner,
-                self._text,
-            )
+            self._fallback = _PortableAnchoredConsoleHint(self._owner, self._text)
         self._fallback.show_for(anchor)
 
 
-class _WindowsLayeredCursorControlHint(
-    _WindowsLayeredTooltipFrame
-):
-    """Layered control tooltip positioned beside the mouse pointer."""
+class _WindowsLayeredCursorControlHint(_WindowsLayeredTooltipFrame):
+    """Shows help beside the pointer, using the same message in either window."""
 
     def __init__(self, owner):
-        super().__init__(owner, max_text_width=300)
+        super().__init__(owner, max_text_width=CONTROL_HINT_WIDTH)
 
     def set_text(self, text):
         self._text = str(text)
@@ -6454,46 +6439,10 @@ class _WindowsLayeredCursorControlHint(
             self._fallback.set_text(self._text)
 
     def show_at_pointer(self, anchor):
-        """Shows the Windows control tooltip beside the mouse pointer."""
-        try:
-            pointer = wx.GetMousePosition()
-            width, height = self._rendered_size
-            offset_x = _dip(anchor, 16)
-            offset_y = _dip(anchor, 20)
-            x = pointer.x + offset_x
-            y = pointer.y + offset_y
-
-            display_index = wx.Display.GetFromPoint(pointer)
-            if display_index == wx.NOT_FOUND:
-                display_index = wx.Display.GetFromWindow(anchor)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
-
-            if x + width > work_area.GetRight():
-                x = pointer.x - width - offset_x
-            if y + height > work_area.GetBottom():
-                y = pointer.y - height - offset_y
-            x = max(
-                work_area.x,
-                min(x, work_area.GetRight() - width),
-            )
-            y = max(
-                work_area.y,
-                min(y, work_area.GetBottom() - height),
-            )
-
-            if self._update_layered_window(x, y):
-                if self._fallback is not None:
-                    self._fallback.dismiss()
-                return
-        except Exception:
-            pass
-
+        if self._show_layered_hint(anchor, at_pointer=True):
+            return
         if self._fallback is None:
-            self._fallback = _PortableCursorControlHint(
-                self._owner
-            )
+            self._fallback = _PortableCursorControlHint(self._owner)
             self._fallback.set_text(self._text)
         self._fallback.show_at_pointer(anchor)
 
@@ -6540,7 +6489,7 @@ class AutoLightWindow(wx.Frame):
         self.Bind(wx.EVT_SHOW, self._on_show)
 
     def _on_close(self, event):
-        """Persists window state and closes the floating interface safely."""
+        """Hides the window for reuse when possible and lets Amulet close it during shutdown."""
         host = self._host_ref()
         owner_closing = False
         try:
@@ -6568,7 +6517,7 @@ class AutoLightWindow(wx.Frame):
         event.Skip()
 
 
-class AutoLighting(wx.Panel, DefaultOperationUI):
+class AutoLighting(wx.Panel, _ControlHelp, DefaultOperationUI):
     """Auto Light operation host and controller.
 
     Major behaviors:
@@ -6594,8 +6543,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     CONSOLE_MIN_TEXT_HEIGHT = 150
     CONSOLE_MIN_CARD_HEIGHT = 194
     FLOATING_CONSOLE_VISIBLE_MIN_HEIGHT = 720
-    CONSOLE_TOOLTIP_DELAY_MS = 700
-    CONTROL_TOOLTIP_DELAY_MS = 700
+    CONSOLE_TOOLTIP_DELAY_MS = 650
 
     # Dark Mode UI recognizes the console's shared name and preserves its black background and
     # green text.
@@ -6621,10 +6569,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._console_help_window = None
         self._console_help_call = None
         self._console_help_hovered = False
-        self._control_help_window = None
-        self._control_help_call = None
-        self._control_help_anchor_ref = None
-        self._control_help_text = ""
+        self._init_control_help()
 
         # Settings are saved in one local JSON file. A short delay combines rapid slider and
         # text changes into fewer writes. Malformed settings are kept until the user repairs,
@@ -6650,7 +6595,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         wx.CallAfter(self._show_plugin_window)
 
     def _build_launcher_ui(self):
-        """Builds the compact compatibility panel shown in Amulet's Operations tab."""
+        """Builds the small panel in Amulet's Operations tab that opens the plugin window."""
         outer = wx.BoxSizer(wx.VERTICAL)
         self.SetSizer(outer)
         margin = _dip(self, 6)
@@ -6690,7 +6635,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self.open_window_button.Bind(wx.EVT_BUTTON, self._show_plugin_window)
         self._set_control_tooltip(
             self.open_window_button,
-            "Show, restore, and focus the existing Auto Light window.",
+            "Opens the Auto Light window or brings it to the front.",
         )
         outer.Add(
             self.open_window_button,
@@ -6717,7 +6662,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self.Layout()
 
     def _create_card(self, parent, title, subtitle=None):
-        """Creates a rounded settings card and returns its content layout manager."""
+        """Creates a rounded settings panel and returns it with the layout that arranges its controls."""
         card = RoundedPanel(parent)
         sizer = wx.BoxSizer(wx.VERTICAL)
         card.SetSizer(sizer)
@@ -6735,10 +6680,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return card, sizer
 
     def _sync_main_content_width(self):
-        """Centers the settings column within its maximum width.
+        """Centers the settings column and limits its width.
 
-        The window can be resized freely. Below the maximum, the column fills the available
-        width; above it, equal space on both sides keeps the column centered.
+        The column fills a narrow window. In a wider window, equal margins keep the controls
+        centered.
         """
         root = getattr(self, "_main_content_root", None)
         panel = getattr(self, "_main_content_panel", None)
@@ -6779,9 +6724,48 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _on_main_content_root_size(self, event):
-        """Updates the centered content width when the frame client area changes."""
+        """Adjusts the width of the settings column when the window changes size."""
         self._sync_main_content_width()
         event.Skip()
+
+    def _add_checkbox(self, card, sizer, label, checked, hint, *, handler=None, padding=UI_CONTROL_GAP):
+        """Keeps each checkbox, its help and the space around it together."""
+        control = ModernCheckBox(card, label, checked)
+        self._set_control_tooltip(control, hint)
+        if handler is not None:
+            control.Bind(wx.EVT_CHECKBOX, handler)
+        _tighten_gap_before_checkbox(sizer)
+        sizer.Add(control, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, padding)
+        sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
+        return control
+
+    def _add_heading(self, card, sizer, title, hint=None):
+        """Places a heading above a group of related settings."""
+        heading = _make_text(card, title, point_size=9, bold=True)
+        if hint:
+            self._set_control_tooltip(heading, hint)
+        sizer.Add(heading, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP)
+        return heading
+
+    def _add_light_group(self, card, parent, title, hint=None):
+        """Keeps the heading and options on the rounded card so they can appear and disappear together."""
+        group = wx.BoxSizer(wx.VERTICAL)
+        item = parent.Add(group, 0, wx.EXPAND)
+        heading = self._add_heading(card, group, title, hint)
+        return group, item, heading
+
+    def _add_distance_row(self, card, sizer, value, slider_help, box_help):
+        """Pairs a distance slider with a number field that starts at the same value."""
+        slider = ModernSlider(card, value=value, minValue=0, maxValue=15)
+        self._set_control_tooltip(slider, slider_help)
+        box = ModernTextField(card, value=str(value), width=58)
+        self._set_control_tooltip(box, box_help)
+        self._bind(slider, box, slider.GetMin(), slider.GetMax())
+        row = wx.BoxSizer(wx.HORIZONTAL)
+        row.Add(slider, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
+        row.Add(box, 0, wx.ALIGN_CENTER_VERTICAL)
+        item = sizer.Add(row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_SECTION_GAP)
+        return slider, box, row, item
 
     def _build_floating_ui(self):
         """Builds the floating Auto Light interface without blocking Amulet's main window."""
@@ -6916,246 +6900,80 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
             UI_CARD_PADDING,
         )
-        self.show_light_icons_cb = ModernCheckBox(
-            light_card,
-            "Show light source icons",
-            True,
-        )
-        self._set_control_tooltip(
-            self.show_light_icons_cb,
+        self.show_light_icons_cb = self._add_checkbox(
+            light_card, light_sizer, "Show light source icons", True,
             "Shows model-aware item / block artwork from Amulet's local "
             "resource-pack cache. If artwork is unavailable, Auto Light safely "
             "uses the normal text-only list.",
+            handler=self._on_light_icon_mode_change, padding=UI_CARD_PADDING,
         )
-        self.show_light_icons_cb.Bind(
-            wx.EVT_CHECKBOX,
-            self._on_light_icon_mode_change,
-        )
-        _tighten_gap_before_checkbox(light_sizer)
-        light_sizer.Add(
-            self.show_light_icons_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CARD_PADDING,
-        )
-        # A separate gap appears only when a light-specific option group follows. Light types
-        # without those options keep the normal smaller gap at the bottom of the card.
-        light_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(light_sizer)
-        self._source_options_transition_spacing = light_sizer.AddSpacer(
-            UI_CHECKBOX_GROUP_TRANSITION_GAP
-        )
+        # The extra gap is visible only when at least one group follows the icon setting.
+        self._source_options_transition_spacing = light_sizer.AddSpacer(UI_CHECKBOX_GROUP_TRANSITION_GAP)
 
-        # Light-specific controls are arranged in separate layout groups but remain children
-        # of the rounded card. This prevents square child panels from covering the card's
-        # border and corners.
-        self.torch_group_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.torch_group_item = light_sizer.Add(
-            self.torch_group_sizer,
-            0,
-            wx.EXPAND,
+        self.torch_group_sizer, self.torch_group_item, self.torch_group_label = self._add_light_group(
+            light_card, light_sizer, "Torch placement", "Controls how torches are placed.",
         )
-
-        self.torch_group_label = _make_text(
-            light_card,
-            "Torch placement",
-            point_size=9,
-            bold=True,
-        )
-        self._set_control_tooltip(
-            self.torch_group_label,
-            "Controls how torches are placed.",
-        )
-        self.torch_group_sizer.Add(
-            self.torch_group_label,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.allow_floor_torches = ModernCheckBox(
-            light_card,
-            "Allow floor torches",
-            True,
-        )
-        self._set_control_tooltip(
-            self.allow_floor_torches,
+        self.allow_floor_torches = self._add_checkbox(
+            light_card, self.torch_group_sizer, "Allow floor torches", True,
             "Allows torches to be placed on solid floors.",
         )
-        _tighten_gap_before_checkbox(self.torch_group_sizer)
-        self.torch_group_sizer.Add(
-            self.allow_floor_torches,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
+        self.allow_walls = self._add_checkbox(
+            light_card, self.torch_group_sizer, "Allow wall torches", True, "Allows torches on walls.",
         )
-        self.torch_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.allow_walls = ModernCheckBox(
-            light_card,
-            "Allow wall torches",
-            True,
-        )
-        self._set_control_tooltip(
-            self.allow_walls,
-            "Allows torches on walls.",
-        )
-        _tighten_gap_before_checkbox(self.torch_group_sizer)
-        self.torch_group_sizer.Add(
-            self.allow_walls,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.torch_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(self.torch_group_sizer)
 
-        self.lantern_group_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.lantern_group_item = light_sizer.Add(
-            self.lantern_group_sizer,
-            0,
-            wx.EXPAND,
+        self.lantern_group_sizer, self.lantern_group_item, self.lantern_group_label = self._add_light_group(
+            light_card, light_sizer, "Lantern placement", "Controls how lanterns are placed.",
         )
-
-        self.lantern_group_label = _make_text(
-            light_card,
-            "Lantern placement",
-            point_size=9,
-            bold=True,
-        )
-        self._set_control_tooltip(
-            self.lantern_group_label,
-            "Controls how lanterns are placed.",
-        )
-        self.lantern_group_sizer.Add(
-            self.lantern_group_label,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.allow_floor_lanterns = ModernCheckBox(
-            light_card,
-            "Allow floor lanterns",
-            True,
-        )
-        self._set_control_tooltip(
-            self.allow_floor_lanterns,
+        self.allow_floor_lanterns = self._add_checkbox(
+            light_card, self.lantern_group_sizer, "Allow floor lanterns", True,
             "Allows lanterns to be placed on solid floors.",
         )
-        _tighten_gap_before_checkbox(self.lantern_group_sizer)
-        self.lantern_group_sizer.Add(
-            self.allow_floor_lanterns,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
+        self.allow_lanterns = self._add_checkbox(
+            light_card, self.lantern_group_sizer, "Allow ceiling lanterns", True, "Allows lanterns to hang.",
         )
-        self.lantern_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.allow_lanterns = ModernCheckBox(
-            light_card,
-            "Allow ceiling lanterns",
-            True,
-        )
-        self._set_control_tooltip(
-            self.allow_lanterns,
-            "Allows lanterns to hang.",
-        )
-        _tighten_gap_before_checkbox(self.lantern_group_sizer)
-        self.lantern_group_sizer.Add(
-            self.allow_lanterns,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.lantern_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(self.lantern_group_sizer)
 
-        self.copper_group_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.copper_group_item = light_sizer.Add(
-            self.copper_group_sizer,
-            0,
-            wx.EXPAND,
-        )
-
-        self.copper_group_label = _make_text(
-            light_card,
-            "Copper options",
-            point_size=9,
-            bold=True,
-        )
-        self._set_control_tooltip(
-            self.copper_group_label,
+        self.copper_group_sizer, self.copper_group_item, self.copper_group_label = self._add_light_group(
+            light_card, light_sizer, "Copper options",
             "Controls waxed copper variants and copper bulb brightness.",
         )
-        self.copper_group_sizer.Add(
-            self.copper_group_label,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.copper_waxed_cb = ModernCheckBox(
-            light_card,
-            "Waxed copper variants",
-            False,
-        )
-        self._set_control_tooltip(
-            self.copper_waxed_cb,
+        self.copper_waxed_cb = self._add_checkbox(
+            light_card, self.copper_group_sizer, "Waxed copper variants", False,
             "Uses waxed copper lantern or copper bulb variants when available.",
         )
-        _tighten_gap_before_checkbox(self.copper_group_sizer)
-        self.copper_group_sizer.Add(
-            self.copper_waxed_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.copper_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.copper_bulb_lit_cb = ModernCheckBox(
-            light_card,
-            "Lit copper bulbs",
-            True,
-        )
-        self._set_control_tooltip(
-            self.copper_bulb_lit_cb,
+        self.copper_bulb_lit_cb = self._add_checkbox(
+            light_card, self.copper_group_sizer, "Lit copper bulbs", True,
             "Places copper bulbs in their lit state.",
         )
-        _tighten_gap_before_checkbox(self.copper_group_sizer)
-        self.copper_group_sizer.Add(
-            self.copper_bulb_lit_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        self.copper_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(self.copper_group_sizer)
-        self.end_rod_group_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.end_rod_group_item = light_sizer.Add(self.end_rod_group_sizer, 0, wx.EXPAND)
-        self.end_rod_group_sizer.Add(
-            _make_text(light_card, "End Rod placement", point_size=9, bold=True),
-            0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP,
+
+        self.end_rod_group_sizer, self.end_rod_group_item, _ = self._add_light_group(
+            light_card, light_sizer, "End Rod placement",
         )
-        for name, label, help_text in (
-            ("allow_floor_end_rods", "Allow floor End Rods", "Places End Rods pointing up from suitable floors."),
-            ("allow_wall_end_rods", "Allow wall End Rods", "Places End Rods pointing away from suitable walls."),
-            ("allow_ceiling_end_rods", "Allow ceiling End Rods", "Places End Rods pointing down from suitable ceilings."),
-        ):
-            control = ModernCheckBox(light_card, label, True)
-            setattr(self, name, control)
-            self._set_control_tooltip(control, help_text)
-            _tighten_gap_before_checkbox(self.end_rod_group_sizer)
-            self.end_rod_group_sizer.Add(control, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, UI_CONTROL_GAP)
-            self.end_rod_group_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
+        self.allow_floor_end_rods = self._add_checkbox(
+            light_card, self.end_rod_group_sizer, "Allow floor End Rods", True,
+            "Places End Rods pointing up from suitable floors.",
+        )
+        self.allow_wall_end_rods = self._add_checkbox(
+            light_card, self.end_rod_group_sizer, "Allow wall End Rods", True,
+            "Places End Rods pointing away from suitable walls.",
+        )
+        self.allow_ceiling_end_rods = self._add_checkbox(
+            light_card, self.end_rod_group_sizer, "Allow ceiling End Rods", True,
+            "Places End Rods pointing down from suitable ceilings.",
+        )
         _add_checkbox_group_bottom_spacing(self.end_rod_group_sizer)
 
-        self.light_block_group_sizer = wx.BoxSizer(wx.VERTICAL)
-        self.light_block_group_item = light_sizer.Add(self.light_block_group_sizer, 0, wx.EXPAND)
-        self.light_block_level_label = _make_text(light_card, "Light Block brightness: 15", point_size=9, bold=True)
-        self.light_block_group_sizer.Add(
-            self.light_block_level_label,
-            0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP,
+        self.light_block_group_sizer, self.light_block_group_item, self.light_block_level_label = self._add_light_group(
+            light_card, light_sizer, "Light Block brightness: 15",
         )
         self.light_block_level = ModernSlider(light_card, value=15, minValue=1, maxValue=15)
         self.light_block_level.Bind(wx.EVT_SLIDER, self._on_light_block_level_change)
         self._set_control_tooltip(self.light_block_level, "Sets invisible light brightness from 1 to 15. Light Blocks are placed only in air.")
         self.light_block_group_sizer.Add(self.light_block_level, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP)
-        content.Add(light_card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+        _place_settings_card(content, light_card)
 
         # Detection card
         detection_card, detection_sizer = self._create_card(
@@ -7163,79 +6981,34 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "Light Detection",
             "Use a fixed legacy radius or estimated Minecraft-style light decay.",
         )
-        self.smart_coverage_cb = ModernCheckBox(
-            detection_card,
-            "Use calculated light coverage",
-            False,
-        )
-        self._set_control_tooltip(
-            self.smart_coverage_cb,
+        self.smart_coverage_cb = self._add_checkbox(
+            detection_card, detection_sizer, "Use calculated light coverage", False,
             "Uses estimated open-space block-light decay instead of the fixed "
             "Light Radius. The strongest nearby source wins; light levels are "
             "not added together. Newly placed lights join the calculation during "
             "this operation, while Light Spacing remains the minimum placement gap.",
+            handler=self._on_light_change,
         )
-        self.smart_coverage_cb.Bind(wx.EVT_CHECKBOX, self._on_detection_mode_change)
-        _tighten_gap_before_checkbox(detection_sizer)
-        detection_sizer.Add(
-            self.smart_coverage_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        detection_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(detection_sizer)
 
-        self.radius_label = _make_text(detection_card, "Legacy light radius", point_size=9, bold=True)
-        self._set_control_tooltip(
-            self.radius_label,
+        self.radius_label = self._add_heading(
+            detection_card, detection_sizer, "Legacy light radius",
             "Legacy mode uses this exact radius around pre-existing light-source "
             "blocks, regardless of how strong or weak they are.",
         )
-        detection_sizer.Add(self.radius_label, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP)
-
-        self.radius_slider = ModernSlider(detection_card, value=4, minValue=0, maxValue=15)
-        self._set_control_tooltip(
-            self.radius_slider,
+        self.radius_slider, self.radius_box, self.radius_row, self.radius_row_item = self._add_distance_row(
+            detection_card, detection_sizer, 4,
             "Legacy detection distance for light sources that already exist before "
             "the operation starts. Source brightness is ignored in this mode.",
-        )
-        self.radius_box = ModernTextField(detection_card, value="4", width=58)
-        self._set_control_tooltip(
-            self.radius_box,
             "Manual legacy light-radius input.",
         )
-        self._bind(self.radius_slider, self.radius_box, 0, 15)
-        self.radius_row = wx.BoxSizer(wx.HORIZONTAL)
-        self.radius_row.Add(self.radius_slider, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
-        self.radius_row.Add(self.radius_box, 0, wx.ALIGN_CENTER_VERTICAL)
-        self.radius_row_item = detection_sizer.Add(
-            self.radius_row,
-            0,
-            wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND,
-            UI_SECTION_GAP,
-        )
-
-        self.treat_inactive_lights_as_lit_cb = ModernCheckBox(
-            detection_card,
-            "Treat inactive light sources as lit",
-            True,
-        )
-        self._set_control_tooltip(
-            self.treat_inactive_lights_as_lit_cb,
+        self.treat_inactive_lights_as_lit_cb = self._add_checkbox(
+            detection_card, detection_sizer, "Treat inactive light sources as lit", True,
             "Counts supported light-emitting blocks as active even when their "
             "current block state is unlit or inactive.",
         )
-        _tighten_gap_before_checkbox(detection_sizer)
-        detection_sizer.Add(
-            self.treat_inactive_lights_as_lit_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        detection_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(detection_sizer)
-        content.Add(detection_card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+        _place_settings_card(content, detection_card)
 
         # Placement card
         placement_card, placement_sizer = self._create_card(
@@ -7243,88 +7016,49 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "Placement",
             "Control spacing, target restrictions, and optional plant replacement.",
         )
-        self.spacing_label = _make_text(placement_card, "Light spacing", point_size=9, bold=True)
-        self._set_control_tooltip(
-            self.spacing_label,
+        self.spacing_label = self._add_heading(
+            placement_card, placement_sizer, "Light spacing",
             "Row / grid mode uses this as skipped blocks between lights. Example: "
             "5 skips five blocks, then places on the sixth block.",
         )
-        placement_sizer.Add(self.spacing_label, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CONTROL_GAP)
-        self.spacing_slider = ModernSlider(placement_card, value=7, minValue=0, maxValue=15)
-        self._set_control_tooltip(
-            self.spacing_slider,
+        self.spacing_slider, self.spacing_box, _, _ = self._add_distance_row(
+            placement_card, placement_sizer, 7,
             "Row / grid mode: number of blocks skipped between lights. Spread "
             "mode uses this as the minimum placement distance.",
-        )
-        self.spacing_box = ModernTextField(placement_card, value="7", width=58)
-        self._set_control_tooltip(
-            self.spacing_box,
             "Manual spacing input.",
         )
-        self._bind(self.spacing_slider, self.spacing_box, 0, 15)
-        spacing_row = wx.BoxSizer(wx.HORIZONTAL)
-        spacing_row.Add(self.spacing_slider, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
-        spacing_row.Add(self.spacing_box, 0, wx.ALIGN_CENTER_VERTICAL)
-        placement_sizer.Add(spacing_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_SECTION_GAP)
-
-        self.row_spacing_cb = ModernCheckBox(placement_card, "Use row / grid spacing", False)
-        self._set_control_tooltip(
-            self.row_spacing_cb,
+        self.row_spacing_cb = self._add_checkbox(
+            placement_card, placement_sizer, "Use row / grid spacing", False,
             "Places lights in neat rows and columns instead of distributing them by minimum spacing.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.row_spacing_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.replace_plants_cb = ModernCheckBox(placement_card, "Replace plants / grass with lights", False)
-        self._set_control_tooltip(
-            self.replace_plants_cb,
+        self.replace_plants_cb = self._add_checkbox(
+            placement_card, placement_sizer, "Replace plants / grass with lights", False,
             "Allows plants, grass, flowers, and similar small blocks to be removed "
             "when a light is placed there.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.replace_plants_cb,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
-        self.air_only = ModernCheckBox(placement_card, "Only place on air", True)
-        self._set_control_tooltip(
-            self.air_only,
+        self.air_only = self._add_checkbox(
+            placement_card, placement_sizer, "Only place on air", True,
             "When enabled, lights are placed only in air, except approved plants "
             "when plant replacement is enabled.",
         )
-        _tighten_gap_before_checkbox(placement_sizer)
-        placement_sizer.Add(
-            self.air_only,
-            0,
-            wx.LEFT | wx.RIGHT | wx.EXPAND,
-            UI_CONTROL_GAP,
-        )
-        placement_sizer.AddSpacer(UI_CHECKBOX_CONTROL_GAP)
         _add_checkbox_group_bottom_spacing(placement_sizer)
-        content.Add(placement_card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+        _place_settings_card(content, placement_card)
 
         # Plugin files card
         files_card, files_sizer = self._create_card(
             self.settings_content_panel,
             "Plugin Files",
-            "Save, import, export, repair, reset, or delete Auto Light.config.",
+            "Manage saved settings and backups without changing your worlds.",
         )
         self.manage_settings_button = ModernButton(files_card, "Manage Plugin Files...", primary=False)
         self._set_control_tooltip(
             self.manage_settings_button,
-            "Save, reset, repair, import, export, delete, or open the folder for Auto Light.config.",
+            "Opens tools to save, back up, import, repair, reset or delete settings. "
+            "You can also open the settings or plugin folder.",
         )
         self.manage_settings_button.Bind(wx.EVT_BUTTON, self._manage_settings)
         files_sizer.Add(self.manage_settings_button, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_PADDING)
-        content.Add(files_card, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, UI_CARD_MARGIN)
+        _place_settings_card(content, files_card)
         content.AddSpacer(_dip(self.scroll, 4))
         settings_row.Add(self.scroll, 1, wx.EXPAND)
         self.settings_scrollbar = ModernScrollBar(
@@ -7354,14 +7088,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         footer_sizer = wx.BoxSizer(wx.VERTICAL)
         footer.SetSizer(footer_sizer)
 
-        status_card = RoundedPanel(footer, background=AUTO_LIGHT_THEME["surface_alt"])
+        status_card = RoundedPanel(footer, background=AUTO_LIGHT_THEME["panel_alt"])
         status_sizer = wx.BoxSizer(wx.HORIZONTAL)
         status_card.SetSizer(status_sizer)
         status_caption = _make_text(status_card, "STATUS", point_size=8, bold=True, muted=True)
         self.status = _make_text(status_card, "Idle", point_size=9)
         self._set_control_tooltip(
             self.status,
-            "Shows the current operation state and the last run's total time.",
+            "Shows the current status and the most recent result.",
         )
         status_sizer.Add(status_caption, 0, wx.ALL | wx.ALIGN_CENTER_VERTICAL, 12)
         status_sizer.Add(self.status, 1, wx.TOP | wx.RIGHT | wx.BOTTOM | wx.ALIGN_CENTER_VERTICAL, 12)
@@ -7382,10 +7116,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self.save_report_button.SetAvailable(False)
         self._set_control_tooltip(
             self.save_report_button,
-            "Saves the latest Auto Light console report as a text file.",
+            "Saves the latest report as a text file.",
         )
         action_row.Add(self.save_report_button, 1, wx.RIGHT | wx.EXPAND, 8)
         self.console_toggle_button = ModernButton(footer, "Hide Console", compact=True)
+        self._set_control_tooltip(self.console_toggle_button, "Shows or hides the report without clearing it.")
         self.console_toggle_button.Bind(wx.EVT_BUTTON, self._toggle_console)
         action_row.Add(self.console_toggle_button, 1, wx.EXPAND)
         footer_sizer.Add(action_row, 0, wx.ALL | wx.EXPAND, UI_FOOTER_MARGIN)
@@ -7400,41 +7135,53 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         console_sizer = wx.BoxSizer(wx.VERTICAL)
         self.console_card.SetSizer(console_sizer)
         console_title = _make_text(self.console_card, "REPORT CONSOLE", point_size=8, bold=True, muted=True)
-        console_sizer.Add(console_title, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND, 12)
-        self.text = wx.TextCtrl(
-            self.console_card,
-            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE,
-            size=(-1, self.CONSOLE_MIN_TEXT_HEIGHT),
+        console_sizer.Add(
+            console_title,
+            0,
+            wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND,
+            _dip(self.console_card, 12),
         )
-        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
-        self.text.SetForegroundColour(AUTO_LIGHT_THEME["console_text"])
-        self.text.SetBackgroundColour(AUTO_LIGHT_THEME["console_bg"])
-        try:
-            wx.CallAfter(_try_apply_dark_native_theme, self.text)
-        except Exception:
-            pass
-        try:
-            font = wx.Font(
-                9,
-                wx.FONTFAMILY_TELETYPE,
-                wx.FONTSTYLE_NORMAL,
-                wx.FONTWEIGHT_NORMAL,
+        font = wx.Font(9, wx.FONTFAMILY_TELETYPE, wx.FONTSTYLE_NORMAL, wx.FONTWEIGHT_NORMAL)
+        if stc is not None:
+            console = _ReportView(self.console_card, font)
+            self.text = console.text
+            self._write_console = console.write
+        else:
+            # The basic text box keeps the console usable if the styled text control is unavailable.
+            console = self.text = wx.TextCtrl(
+                self.console_card, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL | wx.BORDER_NONE
             )
             self.text.SetFont(font)
-        except Exception:
-            pass
-        self.text.SetMinSize((340, self.CONSOLE_MIN_TEXT_HEIGHT))
-        self.console_card.SetMinSize((-1, self.CONSOLE_MIN_CARD_HEIGHT))
+            self.text.SetForegroundColour(AUTO_LIGHT_THEME["console_text"])
+            self.text.SetBackgroundColour(AUTO_LIGHT_THEME["console_bg"])
+            wx.CallAfter(_try_apply_dark_native_theme, self.text)
+
+            def write_line(line):
+                if line:
+                    console.AppendText(line)
+                else:
+                    console.SetValue("")
+
+            self._write_console = write_line
+        _mark_custom_ui_owned(self.text, self.CONSOLE_SEMANTIC_NAME)
+        console.SetMinSize(
+            (_dip(self.console_card, 340), _dip(self.console_card, self.CONSOLE_MIN_TEXT_HEIGHT))
+        )
+        self.console_card.SetMinSize((-1, _dip(root, self.CONSOLE_MIN_CARD_HEIGHT)))
         self._console_help_text = (
-            "Shows the settings, selection, light detection, placement results, "
-            "warnings, timing, and performance information for the latest run."
+            "Shows the latest lighting report. Select text in the console to copy it."
         )
         for target in (console_title, self.console_card, self.text):
             target.Bind(wx.EVT_ENTER_WINDOW, self._on_console_help_enter)
             target.Bind(wx.EVT_LEAVE_WINDOW, self._on_console_help_leave)
         self.text.Bind(wx.EVT_LEFT_DOWN, self._on_console_text_interaction)
         self.text.Bind(wx.EVT_SET_FOCUS, self._on_console_text_interaction)
-        console_sizer.Add(self.text, 1, wx.ALL | wx.EXPAND, 12)
+        console_sizer.Add(
+            console,
+            1,
+            wx.ALL | wx.EXPAND,
+            _dip(self.console_card, 12),
+        )
         main_content_sizer.Add(
             self.console_card,
             self.CONSOLE_GROW_PROPORTION,
@@ -7459,7 +7206,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _show_plugin_window(self, _event=None):
-        """Shows, restores, and focuses the single Auto Light floating window."""
+        """Opens the plugin window or brings it to the front if it is already open."""
         window = self._plugin_window
         if window is None:
             return
@@ -7489,12 +7236,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _position_plugin_window_at_amulet_edge(self):
-        """Centers the floating window across Amulet's left frame border.
-
-        When Amulet is restored and there is room on the monitor, the Auto Light
-        window sits half outside and half inside the editor's left edge. If
-        Amulet is maximized or too close to the screen edge, normal work-area
-        clamping keeps the complete plugin window reachable.
+        """Centers the window on Amulet's left edge when there is enough room.
+        Near a screen edge, the window moves inward to stay in view.
         """
         window = self._plugin_window
         if window is None:
@@ -7575,7 +7318,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._refresh_scrolled_custom_controls()
 
     def _refresh_scrolled_custom_controls(self):
-        """Redraws the settings controls after the scroll area moves or opens."""
+        """Redraws the visible settings controls after scrolling or a layout change."""
         if self._destroying:
             return
         scroll = getattr(self, "scroll", None)
@@ -7630,7 +7373,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 pass
 
     def _bind_floating_window_geometry_events(self):
-        """Starts saving user-resized window dimensions after config loading."""
+        """Connects window size changes to the layout and settings updates."""
         window = self._plugin_window
         if window is None:
             return
@@ -7641,7 +7384,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._window_geometry_events_ready = False
 
     def _on_plugin_window_size(self, event):
-        """Redraws resized controls and schedules a size save after resizing stops."""
+        """Updates the layout and schedules a save when the window is resized normally."""
         try:
             event.Skip()
         except Exception:
@@ -7672,7 +7415,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._schedule_settings_config_save()
 
     def _current_window_size_config(self):
-        """Returns the current normal floating-frame size as data that can be saved as JSON."""
+        """Returns the last normal window size so saving while minimized or maximized keeps it."""
         window = self._plugin_window
         if window is None:
             return list(self._last_normal_window_size)
@@ -7689,7 +7432,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return list(self._last_normal_window_size)
 
     def _apply_saved_window_size(self, data):
-        """Restores a validated saved floating-frame size without restoring position."""
+        """Restores the saved window size within the limits of the layout and screen."""
         window = self._plugin_window
         if window is None or not isinstance(data, dict):
             return
@@ -7708,10 +7451,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         width = max(minimum_width, int(saved_size[0]))
         height = max(minimum_height, int(saved_size[1]))
         try:
-            display_index = wx.Display.GetFromWindow(self.open_window_button)
-            if display_index == wx.NOT_FOUND:
-                display_index = 0
-            work_area = wx.Display(display_index).GetClientArea()
+            work_area = _work_area(self.open_window_button)
             width = min(width, max(minimum_width, work_area.width))
             height = min(height, max(minimum_height, work_area.height))
         except Exception:
@@ -7724,7 +7464,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _current_manage_dialog_size_config(self):
-        """Returns the last normal Manage Plugin Files size as data that can be saved as JSON."""
+        """Returns a copy of the last normal size of Manage Plugin Files for the settings file."""
         try:
             width = max(
                 MANAGE_DIALOG_MIN_SIZE[0],
@@ -7739,8 +7479,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._last_manage_dialog_size = list(MANAGE_DIALOG_DEFAULT_SIZE)
         return list(self._last_manage_dialog_size)
 
-    def _remember_manage_dialog_size(self, dialog):
-        """Remembers a resized Manage Plugin Files dialog and queues a save."""
+    def _remember_manage_dialog_size(self, dialog, save_size=True):
+        """Remembers the last normal size of Manage Plugin Files for the next time it opens."""
         if dialog is None or self._settings_config_applying:
             return
         try:
@@ -7756,7 +7496,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             ]
         except Exception:
             return
-        self._schedule_settings_config_save()
+        if save_size:
+            self._schedule_settings_config_save()
 
     def _apply_saved_manage_dialog_size(self, data):
         """Restores a validated Manage Plugin Files size for its next opening."""
@@ -7781,7 +7522,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         ]
 
     def _update_launcher_status(self, is_open):
-        """Reflects the floating window state in the Amulet launcher panel."""
+        """Updates the launcher to show whether the plugin window is open."""
         try:
             if is_open:
                 self.launcher_status.SetLabel("Status: Open")
@@ -7794,7 +7535,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _begin_operation_ui(self):
-        """Sets the busy appearance and blocks another operation from starting."""
+        """Marks the window as busy and returns a number that identifies this operation."""
         self._console_help_hovered = False
         self._hide_control_help()
         self._hide_console_help()
@@ -7822,7 +7563,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return generation
 
     def _restore_operation_buttons(self, generation):
-        """Restores button state after Amulet has finished its operation cleanup."""
+        """Restores buttons only if this operation is still current and has finished."""
         if self._destroying or generation != self._operation_ui_generation:
             return
         if self._operation_running:
@@ -7844,7 +7585,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _finish_operation_ui(self, status_label, generation):
-        """Applies the completed status and reliably restores the action buttons."""
+        """Shows the result and restores the controls for the matching operation."""
         if self._destroying or generation != self._operation_ui_generation:
             return
 
@@ -7861,7 +7602,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._schedule_operation_button_restore(generation, 0)
 
     def _schedule_operation_button_restore(self, generation, attempt):
-        """Restores the action-button state during the brief period after Amulet finishes processing."""
+        """Schedules a few short checks so the buttons are ready again after Amulet finishes an
+        operation.
+        """
         delays = (80, 180, 320, 520, 800)
         if (
             self._destroying
@@ -7881,7 +7624,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._operation_button_restore_call = None
 
     def _settle_operation_buttons(self, generation, attempt):
-        """Performs one of the limited button-state checks after processing finishes."""
+        """Restores the buttons when the plugin is open and no operation is running."""
         self._operation_button_restore_call = None
         if (
             self._destroying
@@ -7893,7 +7636,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._schedule_operation_button_restore(generation, attempt + 1)
 
     def _current_floating_minimum_size(self):
-        """Returns the active minimum frame size for the current console state."""
+        """Returns the minimum window size for the current console visibility."""
         minimum_height = (
             self.FLOATING_CONSOLE_VISIBLE_MIN_HEIGHT
             if self._console_visible
@@ -7902,7 +7645,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return FLOATING_MIN_SIZE[0], minimum_height
 
     def _update_floating_minimum_size(self, resize_if_needed=False):
-        """Keeps the visible console from being clipped below its usable height."""
+        """Adjusts the minimum window size to leave room for the console when it is visible."""
         window = self._plugin_window
         if window is None:
             return
@@ -7926,247 +7669,8 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         except Exception:
             pass
 
-    def _tooltip_targets(self, window):
-        """Returns one control and its current child windows without duplicates."""
-        result = []
-        stack = [window]
-        seen = set()
-        while stack:
-            current = stack.pop()
-            if current is None or id(current) in seen:
-                continue
-            seen.add(id(current))
-            result.append(current)
-            try:
-                stack.extend(list(current.GetChildren()))
-            except Exception:
-                pass
-        return result
-
-    def _set_control_tooltip(self, window, text):
-        """Attaches a dark pointer tooltip to a control and its children."""
-        if window is None or not str(text).strip():
-            return
-        tooltip_text = str(text)
-        root_ref = weakref.ref(window)
-        for target in self._tooltip_targets(window):
-            try:
-                unset_tooltip = getattr(target, "UnsetToolTip", None)
-                if callable(unset_tooltip):
-                    unset_tooltip()
-                else:
-                    target.SetToolTip(None)
-            except Exception:
-                pass
-
-            def on_enter(event, anchor_ref=root_ref, value=tooltip_text):
-                self._on_control_help_enter(event, anchor_ref, value)
-
-            def on_leave(event, anchor_ref=root_ref):
-                self._on_control_help_leave(event, anchor_ref)
-
-            def on_interaction(event):
-                self._hide_control_help()
-                try:
-                    event.Skip()
-                except Exception:
-                    pass
-
-            try:
-                target.Bind(wx.EVT_ENTER_WINDOW, on_enter)
-                target.Bind(wx.EVT_LEAVE_WINDOW, on_leave)
-                target.Bind(wx.EVT_LEFT_DOWN, on_interaction)
-                target.Bind(wx.EVT_RIGHT_DOWN, on_interaction)
-                target.Bind(wx.EVT_MIDDLE_DOWN, on_interaction)
-                target.Bind(wx.EVT_SET_FOCUS, on_interaction)
-            except Exception:
-                pass
-
-    def _cancel_control_help(self):
-        """Cancels a pending normal-control tooltip display."""
-        pending = self._control_help_call
-        self._control_help_call = None
-        if pending is not None:
-            try:
-                pending.Stop()
-            except Exception:
-                pass
-
-    def _hide_control_help(self, clear_anchor=True):
-        """Hides the current tooltip and cancels any delayed tooltip updates."""
-        self._cancel_control_help()
-        window = self._control_help_window
-        if window is not None:
-            try:
-                window.dismiss()
-            except Exception:
-                pass
-        if clear_anchor:
-            self._control_help_anchor_ref = None
-            self._control_help_text = ""
-
-    def _on_control_help_enter(self, event, anchor_ref, text):
-        """Schedules one reliable tooltip for a control and its child windows."""
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = anchor_ref()
-        except Exception:
-            anchor = None
-        if anchor is None:
-            return
-
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-
-        same_tip = (
-            current_anchor is anchor
-            and self._control_help_text == str(text)
-        )
-        if same_tip:
-            try:
-                if self._control_help_call is not None or (
-                    self._control_help_window is not None
-                    and self._control_help_window.IsShown()
-                ):
-                    return
-            except Exception:
-                pass
-
-        self._hide_control_help()
-        self._control_help_anchor_ref = anchor_ref
-        self._control_help_text = str(text)
-        try:
-            self._control_help_call = wx.CallLater(
-                self.CONTROL_TOOLTIP_DELAY_MS,
-                self._show_control_help,
-            )
-        except Exception:
-            self._control_help_call = None
-
-    def _on_control_help_leave(self, event, anchor_ref):
-        """Hides the tooltip only after the pointer leaves the control and all its children."""
-        try:
-            event.Skip()
-        except Exception:
-            pass
-
-        # Moving the pointer between parts of a custom control can trigger both leave and
-        # enter events. The tooltip checks the pointer after wx updates it so moving within
-        # the control does not cancel the help bubble.
-        try:
-            wx.CallAfter(
-                self._hide_control_help_if_pointer_left,
-                anchor_ref,
-            )
-        except Exception:
-            self._hide_control_help_if_pointer_left(anchor_ref)
-
-    def _hide_control_help_if_pointer_left(self, anchor_ref):
-        """Hides the tooltip when the pointer is no longer over the control that opened it."""
-        try:
-            current_anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            current_anchor = None
-        try:
-            leaving_anchor = anchor_ref()
-        except Exception:
-            leaving_anchor = None
-
-        if current_anchor is not leaving_anchor:
-            return
-
-        try:
-            if (
-                leaving_anchor is not None
-                and leaving_anchor.IsShownOnScreen()
-                and leaving_anchor.GetScreenRect().Contains(
-                    wx.GetMousePosition()
-                )
-            ):
-                return
-        except Exception:
-            pass
-
-        self._hide_control_help()
-
-    def _show_control_help(self):
-        """Shows a delayed tooltip only if the pointer is still over the control or its children."""
-        self._control_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
-            self._hide_control_help()
-            return
-
-        try:
-            anchor = (
-                self._control_help_anchor_ref()
-                if self._control_help_anchor_ref is not None
-                else None
-            )
-        except Exception:
-            anchor = None
-        if anchor is None or not self._control_help_text:
-            return
-
-        try:
-            if not anchor.IsShownOnScreen():
-                return
-            if not anchor.GetScreenRect().Contains(wx.GetMousePosition()):
-                return
-            if wx.GetMouseState().LeftIsDown():
-                # If a click overlaps the delayed tooltip update, the tooltip briefly tries
-                # again while the pointer remains over the same control.
-                self._control_help_call = wx.CallLater(
-                    120,
-                    self._show_control_help,
-                )
-                return
-        except Exception:
-            return
-
-        if self._control_help_window is None:
-            try:
-                owner = getattr(self, "_plugin_window", None)
-                if owner is None:
-                    owner = self.GetTopLevelParent()
-                self._control_help_window = CursorControlHint(owner)
-            except Exception:
-                self._control_help_window = None
-                return
-
-        try:
-            self._control_help_window.set_text(self._control_help_text)
-            self._control_help_window.show_at_pointer(anchor)
-        except Exception:
-            pass
-
     def _cancel_console_help(self):
-        """Cancels a pending report-console tooltip display."""
+        """Cancels the pending help message for the console."""
         pending = self._console_help_call
         self._console_help_call = None
         if pending is not None:
@@ -8176,7 +7680,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 pass
 
     def _hide_console_help(self):
-        """Dismisses the report-console tooltip without changing console state."""
+        """Cancels pending help and hides the console tooltip without changing the text."""
         self._cancel_console_help()
         window = self._console_help_window
         if window is not None:
@@ -8191,11 +7695,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             event.Skip()
         except Exception:
             pass
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-        ):
+        if self._help_blocked():
             self._console_help_hovered = False
             self._hide_console_help()
             return
@@ -8210,7 +7710,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._console_help_call = None
 
     def _on_console_help_leave(self, event):
-        """Hides the console tooltip after the pointer leaves its card."""
+        """Keeps the tooltip active when the pointer moves between parts of the console."""
         try:
             event.Skip()
         except Exception:
@@ -8237,13 +7737,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     def _show_console_help(self):
         """Shows the console hint only while it remains safe and unobtrusive."""
         self._console_help_call = None
-        if (
-            getattr(self, "_tooltips_suspended", False)
-            or getattr(self, "_operation_running", False)
-            or getattr(self, "_destroying", False)
-            or not self._console_help_hovered
-            or not self._console_visible
-        ):
+        if self._help_blocked() or not self._console_help_hovered or not self._console_visible:
             self._hide_console_help()
             return
         try:
@@ -8288,7 +7782,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _toggle_console(self, _event=None):
-        """Collapses or restores the report console without destroying its content."""
+        """Shows or hides the console without clearing its contents."""
         self._console_visible = not self._console_visible
         self.console_card.Show(self._console_visible)
         self.console_toggle_button.SetLabel(
@@ -8300,21 +7794,21 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._schedule_settings_config_save()
 
     def _sync_settings_viewport(self):
-        """Lays out the complete settings viewport and updates its scrollbar."""
+        """Updates the settings layout once, even while the scrollbar is still being created."""
         scroll = getattr(self, "scroll", None)
         if scroll is None:
             return
         try:
-            scroll._modern_sync_layout()
-        except Exception:
-            pass
-        try:
-            self.settings_scrollbar.sync()
+            bar = getattr(self, "settings_scrollbar", None)
+            if bar is None:
+                scroll._modern_sync_layout()
+            else:
+                bar.sync()
         except Exception:
             pass
 
     def _refresh_floating_layout(self):
-        """Recalculates the floating window after dynamic visibility changes."""
+        """Rearranges the window after controls appear or disappear."""
         try:
             self._sync_settings_viewport()
         except Exception:
@@ -8380,13 +7874,13 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
     # Amulet calls these methods when the operation becomes active.
     def bind_events(self):
-        """Connects selection handlers when Amulet activates the operation."""
+        """Connects selection controls when Amulet activates this operation."""
         super().bind_events()
         self._selection.bind_events()
         self._selection.enable()
 
     def enable(self):
-        """Enables block selection while the operation panel remains open."""
+        """Enables block selection in Amulet while this operation is active."""
         self._selection = BlockSelectionBehaviour(self.canvas)
         self._selection.enable()
 
@@ -8394,7 +7888,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     # SETTINGS PERSISTENCE
     # =========================
     def _get_settings_config_path(self):
-        """Returns the stable local path used for Auto Light.config."""
+        """Returns the usual location of the plugin settings file.
+
+        The path uses the current user's local data folder. Looking up the path does not
+        create any folders.
+        """
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         if local_app_data:
             root = Path(local_app_data)
@@ -8412,7 +7910,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         )
 
     def _settings_control_registry(self):
-        """Maps stable config keys to every persistent user setting."""
+        """Matches each saved setting name to its control in the window."""
         control_names = (
             "light_choice",
             "show_light_icons_cb",
@@ -8443,7 +7941,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return registry
 
     def _read_settings_control_value(self, control):
-        """Converts a supported wx control's value to data that can be saved as JSON."""
+        """Converts a control value to the format used in the settings file."""
         if isinstance(control, (wx.CheckBox, ModernCheckBox)):
             return bool(control.GetValue())
         if isinstance(control, (wx.Choice, ModernChoice)):
@@ -8456,7 +7954,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         raise TypeError(f"Unsupported settings control: {type(control)!r}")
 
     def _apply_settings_control_value(self, control, value):
-        """Applies one validated saved value to a supported wx control."""
+        """Restores a saved value only when it is valid for the control."""
         try:
             if isinstance(control, (wx.CheckBox, ModernCheckBox)):
                 if not isinstance(value, bool):
@@ -8492,7 +7990,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return False
 
     def _collect_current_settings_config(self):
-        """Collects the current persistent settings in the config format."""
+        """Collects the current settings and window sizes in the format used by the settings file."""
         settings = {}
         for key, control in self._settings_control_registry().items():
             try:
@@ -8512,11 +8010,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         }
 
     def _capture_settings_defaults(self):
-        """Captures plugin-defined defaults before saved values are loaded."""
+        """Records the defaults before saved settings replace them."""
         self._settings_defaults = self._collect_current_settings_config()
 
     def _load_settings_config_data(self, path):
-        """Loads and validates a JSON config without modifying the file."""
+        """Reads and checks the settings file without changing it or applying the values."""
         try:
             path = Path(path)
             if not path.is_file():
@@ -8537,7 +8035,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return None
 
     def _apply_settings_config_data(self, data):
-        """Applies recognized values while retaining unknown data for compatibility."""
+        """Applies recognized settings and restores the saved layout without triggering a save."""
         self._settings_config_applying = True
         try:
             saved_settings = data.get("settings", {})
@@ -8570,7 +8068,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._settings_config_applying = False
 
     def _merge_settings_config_data(self, existing):
-        """Preserves unknown keys while updating recognized current values."""
+        """Updates the settings the plugin recognizes and keeps other entries in the file."""
         merged = dict(existing) if isinstance(existing, dict) else {}
         current = self._collect_current_settings_config()
 
@@ -8610,13 +8108,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 dir=str(destination.parent),
                 delete=False,
             ) as handle:
+                # Keeping the path now lets cleanup run even if writing or flushing fails.
+                temporary_path = Path(handle.name)
                 handle.write(content)
                 handle.flush()
                 try:
                     os.fsync(handle.fileno())
                 except Exception:
                     pass
-                temporary_path = Path(handle.name)
 
             os.replace(str(temporary_path), str(destination))
             temporary_path = None
@@ -8626,6 +8125,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                     temporary_path.unlink()
                 except Exception:
                     pass
+
+    @staticmethod
+    def _format_settings_config(data):
+        """Keeps saved settings and backups readable with the same spacing and key order."""
+        return json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
 
     def _write_settings_config(self, create_if_missing=True):
         """Writes current settings while preserving a malformed existing file."""
@@ -8642,18 +8146,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             existing = self._load_settings_config_data(path)
             if existing is None and self._settings_config_load_error:
                 self._settings_config_write_error = (
-                    "The existing settings file is malformed or unreadable. "
-                    "It was preserved and was not overwritten."
+                    "The settings file could not be read. Try Repair settings file first."
                 )
                 return False
 
         merged = self._merge_settings_config_data(existing)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         try:
             self._write_text_atomically(path, content)
@@ -8701,7 +8199,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._write_settings_config(create_if_missing=True)
 
     def _bind_settings_persistence_events(self):
-        """Binds persistence to controls without duplicating custom handlers."""
+        """Connects automatic saving to controls that do not already handle their own changes."""
         custom_controls = (
             self.light_choice,
             self.light_block_level,
@@ -8729,7 +8227,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 continue
 
     def _initialize_settings_persistence(self):
-        """Captures defaults, loads saved settings, and enables auto-saving."""
+        """Records the defaults, loads available settings and prepares automatic saving."""
         self._capture_settings_defaults()
         path = self._get_settings_config_path()
         self._settings_config_load_error = ""
@@ -8744,7 +8242,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._update_ui_visibility()
             if path.is_file() and self._settings_config_load_error:
                 self.status.SetLabel(
-                    "Settings file needs repair. Use Manage settings."
+                    "Open Manage Plugin Files to repair settings."
                 )
 
         try:
@@ -8756,7 +8254,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._bind_settings_persistence_events()
 
     def _stop_pending_settings_save(self):
-        """Stops a queued save before an explicit file-management action."""
+        """Stops a delayed save before the plugin changes a settings file."""
         pending = self._settings_config_save_call
         self._settings_config_save_call = None
         if pending is not None:
@@ -8766,18 +8264,13 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 pass
 
     def _reset_settings_to_defaults(self):
-        """Applies defaults and intentionally rewrites the active config."""
+        """Restores the default settings and replaces the active settings file."""
         defaults = self._settings_defaults
         if not isinstance(defaults, dict):
             return False
 
         self._stop_pending_settings_save()
-        normalized = json.dumps(
-            defaults,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        normalized = self._format_settings_config(defaults)
 
         try:
             self._write_text_atomically(
@@ -8794,7 +8287,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return True
 
     def _repair_json_missing_line_commas(self, content):
-        """Adds only clearly missing commas between adjacent object entries."""
+        """Restores a missing comma when a complete value is followed by another
+        quoted entry on the next non-empty line.
+        """
         lines = content.splitlines()
         repaired = list(lines)
 
@@ -8824,9 +8319,39 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
         return "\n".join(repaired)
 
+    @staticmethod
+    def _remove_trailing_settings_commas(content):
+        """Removes commas before closing brackets or braces, keeping quoted text intact."""
+        parts = []
+        start = 0
+        quote = None
+        escaped = False
+        for index, char in enumerate(content):
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif char == "\\":
+                    escaped = True
+                elif char == quote:
+                    quote = None
+            elif char in ('"', "'"):
+                # Repair also accepts settings written with single quotes.
+                quote = char
+            elif char == ",":
+                following = index + 1
+                while following < len(content) and content[following].isspace():
+                    following += 1
+                if following < len(content) and content[following] in "]}":
+                    parts.append(content[start:index])
+                    start = index + 1
+        if not parts:
+            return content
+        parts.append(content[start:])
+        return "".join(parts)
+
     def _attempt_parse_repaired_settings_config(self, content):
-        """Attempts limited repairs to settings data without executing code and reports
-        successful repairs.
+        """Tries to read the settings as written, then tries simple repairs. Returns the
+        settings and the repair label, or no settings if the file is still unreadable.
         """
         repairs = []
 
@@ -8846,28 +8371,24 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if data is not None:
             return data, repairs
 
-        without_trailing_commas = re.sub(
-            r",(\s*[}\]])",
-            r"\1",
-            normalized,
-        )
-        data = try_json(without_trailing_commas, "removed trailing commas")
+        without_trailing_commas = self._remove_trailing_settings_commas(normalized)
+        data = try_json(without_trailing_commas, "Removed trailing commas")
         if data is not None:
             return data, repairs
 
         with_line_commas = self._repair_json_missing_line_commas(
             without_trailing_commas
         )
-        data = try_json(with_line_commas, "restored missing entry commas")
+        data = try_json(with_line_commas, "Restored missing commas between entries")
         if data is not None:
             return data, repairs
 
-        # ast.literal_eval is data-only. It can recover single quotes and
-        # Python-style True / False / None without executing code.
+        # This can recover single quotes and Python values such as True, False and None
+        # without running commands from the file.
         try:
             literal_data = ast.literal_eval(with_line_commas)
             if isinstance(literal_data, dict):
-                repairs.append("normalized Python-style JSON values")
+                repairs.append("Converted Python-style values to JSON")
                 return literal_data, repairs
         except Exception:
             pass
@@ -8883,7 +8404,9 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         return True, ""
 
     def _merge_recovered_settings_config_data(self, recovered):
-        """Preserves recovered values and adds only missing current defaults."""
+        """Keeps recovered entries and fills gaps with defaults. The controls may still
+        show defaults if the damaged file could not be loaded.
+        """
         merged = dict(recovered) if isinstance(recovered, dict) else {}
         defaults = (
             self._settings_defaults
@@ -8924,7 +8447,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 "No active Auto Light settings file was found.",
                 "Auto Light",
                 wx.OK | wx.ICON_INFORMATION,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -8942,7 +8465,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"The settings file could not be read.\n\nReason: {exc}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -8952,11 +8475,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if repaired_data is None:
             _show_dark_message(
                 "The settings file could not be repaired safely.\n\n"
-                "No changes were made. Correct the JSON manually or import a "
-                "known-good settings file.",
+                "No changes were made. Check the file for typing errors or import a saved backup.",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -8967,16 +8489,16 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"Reason: {reason}\n\nNo changes were made.",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
         confirmation_lines = [
-            "Repair and normalize the active Auto Light settings file?",
+            "Repair the Auto Light settings file?",
             "",
-            "Recognized settings will be validated before being applied.",
-            "Unknown entries will be preserved.",
-            "Missing current settings will be added with their defaults.",
+            "The plugin checks the settings it recognizes before applying them.",
+            "Other entries stay in the file.",
+            "Missing settings return to their defaults.",
             "The original file changes only after the repaired file is complete.",
         ]
         if repairs:
@@ -8987,15 +8509,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             confirmation_lines.extend(
                 [
                     "",
-                    "The JSON is readable. It will be normalized and merged "
-                    "with the current setting structure.",
+                    "The file is readable. The plugin can check the values and fill in missing settings.",
                 ]
             )
 
         confirmation = DarkMessageDialog(
-            self,
+            self._plugin_window or self,
             "\n".join(confirmation_lines),
-            "Repair settings config?",
+            "Repair settings file?",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
         )
         try:
@@ -9005,12 +8526,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             confirmation.Destroy()
 
         merged = self._merge_recovered_settings_config_data(repaired_data)
-        normalized_content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        normalized_content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
@@ -9021,7 +8537,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"Reason: {exc}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -9033,25 +8549,32 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "The settings file was repaired and reloaded successfully.",
             "Auto Light",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
-    def _import_settings_config(self):
-        """Imports a valid config into the active settings file location."""
+    def _choose_config_path(self, *, export: bool):
+        """Import requires an existing file. Export asks before replacing a backup."""
+        action = "Export" if export else "Import"
+        style = wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT if export else wx.FD_OPEN | wx.FD_FILE_MUST_EXIST
         dialog = wx.FileDialog(
-            self,
-            "Import Auto Light settings",
-            wildcard=(
-                "Auto Light config (*.config)|*.config|All files (*.*)|*.*"
-            ),
-            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+            self._plugin_window or self,
+            f"{action} Auto Light settings",
+            defaultFile=self.SETTINGS_CONFIG_FILENAME if export else "",
+            wildcard="Auto Light config (*.config)|*.config|All files (*.*)|*.*",
+            style=style,
         )
         try:
             if dialog.ShowModal() != wx.ID_OK:
-                return
-            source_path = Path(dialog.GetPath())
+                return None
+            return Path(dialog.GetPath())
         finally:
             dialog.Destroy()
+
+    def _import_settings_config(self):
+        """Checks a settings backup before saving it and applying the options the plugin recognizes."""
+        source_path = self._choose_config_path(export=False)
+        if source_path is None:
+            return
 
         self._settings_config_load_error = ""
         data = self._load_settings_config_data(source_path)
@@ -9061,17 +8584,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"Reason: {self._settings_config_load_error or 'Invalid file'}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
         merged = self._merge_recovered_settings_config_data(data)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         self._stop_pending_settings_save()
         try:
@@ -9081,12 +8599,12 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             )
         except Exception as exc:
             _show_dark_message(
-                "The selected settings were valid, but the active settings "
-                "file could not be written.\n\n"
+                "The selected settings were valid, but the active settings file "
+                "could not be written. The visible settings were not changed.\n\n"
                 f"Reason: {exc}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -9097,11 +8615,11 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "Settings imported successfully.",
             "Auto Light",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
     def _export_settings_config(self):
-        """Exports a backup without changing the active config location."""
+        """Saves a backup of the current settings without changing which file the plugin uses."""
         active_path = self._get_settings_config_path()
         existing = None
         if active_path.is_file():
@@ -9109,38 +8627,21 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             existing = self._load_settings_config_data(active_path)
             if existing is None:
                 _show_dark_message(
-                    "The active settings file is malformed or unreadable.\n\n"
-                    "Repair it before exporting so unknown saved entries are not "
-                    "silently lost.",
+                    "The active settings file could not be read. Exporting now could leave "
+                    "saved settings out of your backup.\n\n"
+                    "Check that the file is accessible or try Repair settings file before exporting again.",
                     "Auto Light",
                     wx.OK | wx.ICON_WARNING,
-                    self,
+                    self._plugin_window or self,
                 )
                 return
 
-        dialog = wx.FileDialog(
-            self,
-            "Export Auto Light settings",
-            defaultFile=self.SETTINGS_CONFIG_FILENAME,
-            wildcard=(
-                "Auto Light config (*.config)|*.config|All files (*.*)|*.*"
-            ),
-            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
-        )
-        try:
-            if dialog.ShowModal() != wx.ID_OK:
-                return
-            destination = Path(dialog.GetPath())
-        finally:
-            dialog.Destroy()
+        destination = self._choose_config_path(export=True)
+        if destination is None:
+            return
 
         merged = self._merge_settings_config_data(existing)
-        content = json.dumps(
-            merged,
-            indent=2,
-            ensure_ascii=False,
-            sort_keys=True,
-        ) + "\n"
+        content = self._format_settings_config(merged)
 
         try:
             self._write_text_atomically(destination, content)
@@ -9149,7 +8650,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"Could not export the settings file.\n\nReason: {exc}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -9157,113 +8658,82 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             "Settings exported successfully.",
             "Auto Light",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
-    def _show_settings_action_dialog(self, actions):
-        """Shows the dark Manage Plugin Files action picker."""
-        parent = wx.GetTopLevelParent(self) or self
+    def _show_settings_action_dialog(self, save_size):
+        """Returns the chosen file action or None when the window closes without a choice."""
+        parent = self._plugin_window or wx.GetTopLevelParent(self) or self
         dialog = DarkActionPickerDialog(
             parent,
-            actions,
+            _file_actions(),
             initial_size=self._current_manage_dialog_size_config(),
-            on_size_changed=self._remember_manage_dialog_size,
+            on_size_changed=self._remember_manage_dialog_size if save_size else None,
         )
         try:
             result = dialog.ShowModal()
-            self._remember_manage_dialog_size(dialog)
+            self._remember_manage_dialog_size(dialog, save_size)
             if result != wx.ID_OK:
                 return None
-            selection = dialog.GetSelection()
-            return selection if selection != wx.NOT_FOUND else None
+            return dialog.GetSelection()
         finally:
             dialog.Destroy()
 
     def _manage_settings(self, _):
-        """Provides explicit local management for Auto Light.config."""
-        actions = [
-            (
-                "Save current settings now",
-                "Create or update Auto Light.config with the settings currently "
-                "shown in the plugin. Normal setting changes are also saved "
-                "automatically after a short delay.",
-            ),
-            (
-                "Open settings folder",
-                "Open the local Amulet edit-plugins settings folder containing "
-                "Auto Light.config and other plugin config files.",
-            ),
-            (
-                "Reset saved settings to defaults",
-                "Restore every Auto Light option to the current plugin defaults "
-                "and rewrite the active settings file.",
-            ),
-            (
-                "Attempt to repair existing settings config",
-                "Try a conservative manual repair when simple JSON damage prevents "
-                "Auto Light.config from loading. Unknown and recovered values are "
-                "preserved where possible.",
-            ),
-            (
-                "Import settings...",
-                "Copy a selected Auto Light settings backup into the stable active "
-                "config location and load its recognized values.",
-            ),
-            (
-                "Export settings...",
-                "Save a backup copy of the current Auto Light settings without "
-                "moving or changing the active config path.",
-            ),
-            (
-                "Delete settings config",
-                "Delete only Auto Light.config and restore the visible controls to "
-                "plugin defaults. Worlds, the plugin, and other config files are "
-                "not changed.",
-            ),
-        ]
-
-        action = self._show_settings_action_dialog(actions)
-        if action is None:
-            return
-
-        if action == 0:
-            self._stop_pending_settings_save()
-            if self._write_settings_config(create_if_missing=True):
-                _show_dark_message(
-                    "Current settings were saved successfully.",
-                    "Auto Light",
-                    wx.OK | wx.ICON_INFORMATION,
-                    self,
-                )
-            else:
-                _show_dark_message(
-                    "The settings file could not be saved.\n\n"
-                    f"Reason: {self._settings_config_write_error or 'Unknown error'}",
-                    "Auto Light",
-                    wx.OK | wx.ICON_WARNING,
-                    self,
-                )
-            return
-
-        if action == 1:
+        """Returns to Manage Plugin Files after each action until the user closes it."""
+        save_size = True
+        while True:
+            action = self._show_settings_action_dialog(save_size)
+            if action is None:
+                return
+            self._run_file_action(action)
+            # Showing the menu again must not recreate a settings file the user just deleted.
             try:
-                directory = self._get_settings_config_path().parent
-                directory.mkdir(parents=True, exist_ok=True)
-                wx.LaunchDefaultApplication(str(directory))
+                save_size = self._get_settings_config_path().is_file()
+            except OSError:
+                save_size = False
+
+    def _run_file_action(self, action):
+        """Runs one choice. Cancelling a prompt ends only that action."""
+        if action == "save":
+            self._stop_pending_settings_save()
+            saved = self._write_settings_config(create_if_missing=True)
+            message = "Current settings were saved successfully."
+            if not saved:
+                message = "The settings file could not be saved.\n\n" + (
+                    self._settings_config_write_error or "Please try again."
+                )
+            _show_dark_message(
+                message,
+                "Auto Light",
+                wx.OK | (wx.ICON_INFORMATION if saved else wx.ICON_WARNING),
+                self._plugin_window or self,
+            )
+            return
+
+        if action in ("settings", "plugin"):
+            try:
+                if action == "settings":
+                    directory = self._get_settings_config_path().parent
+                    directory.mkdir(parents=True, exist_ok=True)
+                else:
+                    directory = Path(__file__).resolve().parent
+                if not wx.LaunchDefaultApplication(str(directory)):
+                    raise OSError("No application opened the folder.")
             except Exception as exc:
                 _show_dark_message(
-                    f"Could not open the settings folder.\n\nReason: {exc}",
+                    f"Could not open the {action} folder.\n\nReason: {exc}",
                     "Auto Light",
                     wx.OK | wx.ICON_WARNING,
-                    self,
+                    self._plugin_window or self,
                 )
             return
 
-        if action == 2:
+        if action == "reset":
             confirmation = DarkMessageDialog(
-                self,
-                "Reset all Auto Light settings to their current defaults?\n\n"
-                "The active settings file will be rewritten.",
+                self._plugin_window or self,
+                "Reset all Auto Light settings to their defaults?\n\n"
+                "This replaces the settings in your saved file.",
                 "Reset saved settings?",
                 wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
             )
@@ -9279,7 +8749,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                     "Auto Light settings were reset successfully.",
                     "Auto Light",
                     wx.OK | wx.ICON_INFORMATION,
-                    self,
+                    self._plugin_window or self,
                 )
             else:
                 _show_dark_message(
@@ -9287,27 +8757,29 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                     f"Reason: {self._settings_config_write_error or 'Unknown error'}",
                     "Auto Light",
                     wx.OK | wx.ICON_WARNING,
-                    self,
+                    self._plugin_window or self,
                 )
             return
 
-        if action == 3:
+        if action == "repair":
             self._repair_existing_settings_config()
             return
 
-        if action == 4:
+        if action == "import":
             self._import_settings_config()
             return
 
-        if action == 5:
+        if action == "export":
             self._export_settings_config()
             return
 
+        if action != "delete":
+            return
+
         confirmation = DarkMessageDialog(
-            self,
+            self._plugin_window or self,
             "Delete Auto Light.config?\n\n"
-            "The visible settings will return to defaults. Worlds, the plugin, "
-            "and other config files will not be changed.",
+            "The plugin will use its default settings. Your worlds and the plugin stay in place.",
             "Delete Auto Light settings?",
             wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING,
         )
@@ -9328,7 +8800,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"The settings file could not be deleted.\n\nReason: {exc}",
                 "Auto Light",
                 wx.OK | wx.ICON_WARNING,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -9339,11 +8811,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._settings_config_write_error = ""
 
         _show_dark_message(
-            "Auto Light.config was deleted and visible settings were restored "
-            "to defaults.",
+            "Auto Light.config was deleted. The plugin is using its default settings.",
             "Auto Light",
             wx.OK | wx.ICON_INFORMATION,
-            self,
+            self._plugin_window or self,
         )
 
     # =========================
@@ -9352,24 +8823,27 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     def _clear_log(self):
         """Clears the visible report console."""
         try:
-            wx.CallAfter(self.text.SetValue, "")
+            wx.CallAfter(self._write_console, "")
         except Exception:
             try:
-                self.text.SetValue("")
+                self._write_console("")
             except Exception:
                 pass
 
     def _append_log_text(self, message):
-        """Appends one line to the visible report console."""
+        """Adds one line to the visible console."""
         try:
-            self.text.AppendText(str(message) + "\n")
+            self._write_console(str(message) + "\n")
         except Exception:
             pass
 
     def _log(self, message):
-        """Writes one line to stdout, the console, and the saved report."""
+        """Sends a line to standard output, the visible console and the report kept in memory."""
         message = str(message)
-        print(message)
+        try:
+            print("[Auto Light] " + message.replace("\n", "\n[Auto Light] "))
+        except (OSError, ValueError):
+            pass
 
         try:
             self._report_lines.append(message)
@@ -9391,27 +8865,29 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             pass
 
     def _finalize_report(self):
-        """Stores the completed report and enables explicit report saving."""
+        """Collects the console lines and makes Save Report available when there is text to save."""
         self._last_report_text = "\n".join(self._report_lines).strip()
-        if not self._last_report_text:
-            return
 
-        try:
-            wx.CallAfter(self.save_report_button.SetAvailable, True)
-        except Exception:
-            try:
-                self.save_report_button.SetAvailable(True)
-            except Exception:
-                pass
+        # A new run can clear the report before a delayed button update reaches the window.
+        def update_button():
+            if self.save_report_button:
+                self.save_report_button.SetAvailable(bool(self._last_report_text))
+
+        if wx.IsMainThread():
+            update_button()
+        else:
+            wx.CallAfter(update_button)
 
     def _save_last_report(self, _):
-        """Lets the user save the latest console report atomically."""
+        """Saves the latest report as a text file. The new file is written in full before it
+        replaces an existing report.
+        """
         if not self._last_report_text:
             _show_dark_message(
                 "No report is available yet. Run Auto Light first.",
                 "No Report",
                 wx.OK | wx.ICON_INFORMATION,
-                self,
+                self._plugin_window or self,
             )
             return
 
@@ -9421,7 +8897,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             + ".txt"
         )
         dialog = wx.FileDialog(
-            self,
+            self._plugin_window or self,
             message="Save Auto Light report",
             defaultFile=default_name,
             wildcard="Text files (*.txt)|*.txt|All files (*.*)|*.*",
@@ -9443,14 +8919,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 f"Report saved:\n{path}",
                 "Report Saved",
                 wx.OK | wx.ICON_INFORMATION,
-                self,
+                self._plugin_window or self,
             )
         except Exception as exc:
             _show_dark_message(
                 f"Could not save report:\n{exc}",
                 "Save Failed",
                 wx.OK | wx.ICON_ERROR,
-                self,
+                self._plugin_window or self,
             )
 
     @staticmethod
@@ -9464,7 +8940,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _format_rate(amount, seconds, unit="positions"):
-        """Formats the processing rate per second for the report, without dividing by zero."""
+        """Formats the amount processed per second without dividing by zero."""
         try:
             seconds = float(seconds)
             amount = int(amount)
@@ -9495,7 +8971,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         )
 
     def _log_section(self, title, rows):
-        """Writes a compact titled section to the current report."""
+        """Writes a report heading followed by the labeled values in that section."""
         self._log("")
         self._log(title)
         for label, value in rows:
@@ -9506,7 +8982,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     # =========================
     @staticmethod
     def _tag_to_python_value(value):
-        """Converts common Amulet property tags to ordinary Python values."""
+        """Converts a block property from an Amulet tag to a plain Python value."""
         for attribute_name in ("py_data", "value"):
             try:
                 return getattr(value, attribute_name)
@@ -9597,134 +9073,54 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             except (TypeError, ValueError):
                 return None
 
-    def _get_candle_count(self, block):
-        """Returns the physical candle count represented by a candle block."""
-        # Bedrock Edition's vanilla ``candles`` state stores the number of extra
-        # candles, so 0 through 3 represents one through four candles.
-        vanilla_count = self._state_int(
-            self._get_block_property(block, ("candles",))
-        )
-        if vanilla_count is not None:
-            if 0 <= vanilla_count <= 3:
-                return vanilla_count + 1
-            return 1
+    def _get_cluster_count(self, block, extra_name, direct_names):
+        """Returns the number of candles or sea pickles at one position."""
+        # Bedrock Edition stores the number beyond the first one. A numeric value
+        # outside the supported range falls back to one, even if an alias exists.
+        extra = self._state_int(self._get_block_property(block, (extra_name,)))
+        if extra is not None:
+            return extra + 1 if 0 <= extra <= 3 else 1
 
-        # Compatibility aliases may expose the physical count directly.
-        direct_count = self._state_int(
-            self._get_block_property(
-                block,
-                ("candle_count", "cluster_count", "count"),
-            )
-        )
-        if direct_count is None:
-            return 1
-        if 1 <= direct_count <= 4:
-            return direct_count
-        if direct_count == 0:
-            return 1
-        return 1
+        # Some translations give the total directly. For candles, cluster_count
+        # is a total. For sea pickles, that same name counts only the extras.
+        total = self._state_int(self._get_block_property(block, direct_names))
+        return total if total is not None and 1 <= total <= 4 else 1
 
-    def _get_sea_pickle_count(self, block):
-        """Returns the physical sea-pickle count represented by the block."""
-        # Bedrock Edition's vanilla ``cluster_count`` state stores extra pickles, so
-        # 0 through 3 represents one through four sea pickles.
-        vanilla_count = self._state_int(
-            self._get_block_property(block, ("cluster_count",))
-        )
-        if vanilla_count is not None:
-            if 0 <= vanilla_count <= 3:
-                return vanilla_count + 1
-            return 1
-
-        direct_count = self._state_int(
-            self._get_block_property(
-                block,
-                ("pickle_count", "sea_pickle_count", "count"),
-            )
-        )
-        if direct_count is None:
-            return 1
-        if 1 <= direct_count <= 4:
-            return direct_count
-        if direct_count == 0:
-            return 1
-        return 1
-
-    def _is_conditional_source_active(self, block):
-        """
-        Returns the supported current active state for a conditional source.
-
-        False is used when a source is known to be inactive or when its active
-        state cannot be determined from the saved block data. The default UI
-        option can instead treat these blocks as potentially lit.
-        """
+    def _active_light_strength(self, block, potential):
+        """Returns the estimated brightness of a conditional source in its saved state."""
         name = block.base_name
-
-        if name in LEGACY_ACTIVE_LIGHT_NAMES:
-            return True
         if name == "unlit_redstone_torch":
-            return False
-        if name == "redstone_torch":
-            return True
+            return 0
 
-        if name in COPPER_BULB_NAMES or name == "redstone_lamp":
-            return self._state_bool(
-                self._get_block_property(block, ("lit", "lit_bit", "is_lit"))
-            ) is True
-
-        if name in {"blast_furnace", "furnace", "smoker"}:
-            return self._state_bool(
-                self._get_block_property(
-                    block,
-                    ("lit", "lit_bit", "is_lit", "burning", "burning_bit"),
-                )
-            ) is True
-
-        if name in {"campfire", "soul_campfire"}:
-            extinguished = self._state_bool(
-                self._get_block_property(
-                    block,
-                    ("extinguished", "extinguished_bit", "is_extinguished"),
-                )
-            )
-            if extinguished is not None:
-                return not extinguished
-            return self._state_bool(
-                self._get_block_property(block, ("lit", "lit_bit", "is_lit"))
-            ) is True
-
-        if name in CANDLE_LIGHT_NAMES:
-            return self._state_bool(
-                self._get_block_property(block, ("lit", "lit_bit", "is_lit"))
-            ) is True
-
-        if name == "sea_pickle":
-            dead = self._state_bool(
-                self._get_block_property(block, ("dead_bit", "dead", "is_dead"))
-            )
-            if dead is not None:
-                return not dead
-            return self._state_bool(
-                self._get_block_property(
-                    block,
-                    ("waterlogged", "waterlogged_bit", "is_waterlogged"),
-                )
-            ) is True
-
+        # These two blocks can emit less than their potential even when active.
         if name == "trial_spawner":
             state = self._state_int(self._get_block_property(block, ("trial_spawner_state",)))
-            return state in (1, 2, 3, 4)
-
+            return {1: 4, 2: 8, 3: 8, 4: 8}.get(state, 0)
         if name == "respawn_anchor":
             charge = self._state_int(
-                self._get_block_property(
-                    block,
-                    ("respawn_anchor_charge", "charge", "charges"),
-                )
+                self._get_block_property(block, ("respawn_anchor_charge", "charge", "charges"))
             )
-            return charge is not None and charge > 0
+            return {1: 3, 2: 7, 3: 11, 4: 15}.get(charge, 0)
 
-        return name not in CONDITIONAL_LIGHT_SOURCES
+        # An explicit extinguished or dead state takes priority over other flags.
+        if name in {"campfire", "soul_campfire"}:
+            extinguished = self._state_bool(
+                self._get_block_property(block, ("extinguished", "extinguished_bit", "is_extinguished"))
+            )
+            if extinguished is not None:
+                return 0 if extinguished else potential
+        if name == "sea_pickle":
+            dead = self._state_bool(self._get_block_property(block, ("dead_bit", "dead", "is_dead")))
+            if dead is not None:
+                return 0 if dead else potential
+            flags = ("waterlogged", "waterlogged_bit", "is_waterlogged")
+        elif name in {"blast_furnace", "furnace", "smoker"}:
+            flags = ("lit", "lit_bit", "is_lit", "burning", "burning_bit")
+        else:
+            flags = ("lit", "lit_bit", "is_lit")
+
+        lit = self._state_bool(self._get_block_property(block, flags))
+        return potential if lit is True else 0
 
     def _estimate_light_strength(self, block, treat_inactive_as_lit=True):
         """
@@ -9753,13 +9149,6 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         if name == "vault":
             state = self._get_block_property(block, ("vault_state",))
             return strength if state in {"active", "unlocking", "ejecting"} else 6
-        # Trial spawners emit different amounts of light while waiting, fighting
-        # or giving rewards. Inactive spawners and those on cooldown emit none.
-        if name == "trial_spawner":
-            if treat_inactive_as_lit:
-                return strength
-            state = self._state_int(self._get_block_property(block, ("trial_spawner_state",)))
-            return {1: 4, 2: 8, 3: 8, 4: 8}.get(state, 0)
         # A snowlogged firefly bush does not emit light. Amulet stores the
         # snow layer as an additional block at the same position.
         if name == "firefly_bush" and any(
@@ -9768,29 +9157,25 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         ):
             return 0
         if name in CANDLE_LIGHT_NAMES:
-            strength = min(15, self._get_candle_count(block) * 3)
-        elif name == "sea_pickle":
-            strength = min(15, 3 + self._get_sea_pickle_count(block) * 3)
-        elif name == "respawn_anchor" and not treat_inactive_as_lit:
-            charge = self._state_int(
-                self._get_block_property(
-                    block,
-                    ("respawn_anchor_charge", "charge", "charges"),
-                )
+            count = self._get_cluster_count(
+                block, "candles", ("candle_count", "cluster_count", "count")
             )
-            strength = {1: 3, 2: 7, 3: 11, 4: 15}.get(charge, 0)
+            strength = 3 * count
+        elif name == "sea_pickle":
+            count = self._get_cluster_count(
+                block, "cluster_count", ("pickle_count", "sea_pickle_count", "count")
+            )
+            strength = 3 + 3 * count
 
-        if treat_inactive_as_lit:
-            return strength
-
-        if name in CONDITIONAL_LIGHT_SOURCES and not self._is_conditional_source_active(block):
-            return 0
-
+        if not treat_inactive_as_lit and name in CONDITIONAL_LIGHT_SOURCES:
+            return self._active_light_strength(block, strength)
         return strength
 
     @staticmethod
     def _normalize_box_tuple(box):
-        """Returns the coordinates of one selection box, excluding the end coordinates."""
+        """Returns the minimum and maximum coordinates for each axis as six integers.
+        The maximum marks the first coordinate outside the box.
+        """
         if isinstance(box, tuple) and len(box) == 6:
             return tuple(int(value) for value in box)
         return (
@@ -9804,7 +9189,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
 
     @staticmethod
     def _position_in_boxes(pos, boxes):
-        """Checks whether a position is inside any selection box, with the end coordinates excluded."""
+        """Checks whether a position is inside any selection box, excluding the upper limits."""
         x, y, z = pos
         return any(
             min_x <= x < max_x
@@ -10054,8 +9439,10 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             return 0
 
         stats["light_capable_sources_found"] += count
+        # The report needs the saved brightness even when placement uses the
+        # potential value. The count was already included in that value.
         actual = (
-            self._estimate_light_strength(block, False)
+            self._active_light_strength(block, potential)
             if name in CONDITIONAL_LIGHT_SOURCES
             else potential
         )
@@ -10443,7 +9830,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     # =========================
     @staticmethod
     def _is_missing_chunk_error(exc):
-        """Returns True when an Amulet read failed because a chunk is unavailable."""
+        """Recognizes a missing chunk by its error name without relying on an internal import path."""
         return exc.__class__.__name__ == "ChunkDoesNotExist"
 
     def _make_placement_reader(self, dim, plat, ver):
@@ -10769,7 +10156,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
     # =========================
     def _on_light_change(self, event):
         """
-        Refreshes visible options when the selected light type changes.
+        Refreshes the options when the selected light or detection mode changes.
         """
         self._update_ui_visibility()
         self._schedule_settings_config_save(event)
@@ -10799,66 +10186,26 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         self._refresh_floating_layout()
         self._schedule_settings_config_save(event)
 
-    def _on_detection_mode_change(self, event):
-        """Refreshes the radius controls when "Use calculated light coverage" is toggled."""
-        self._update_ui_visibility()
-        self._schedule_settings_config_save(event)
-
     def _update_ui_visibility(self):
-        """Shows only controls that apply to the selected light source."""
+        """Shows the settings that apply to the selected light and detection mode."""
         choice = self.light_choice.GetStringSelection()
+        show_radius = not self.smart_coverage_cb.GetValue()
+        for control in (self.radius_label, self.radius_slider, self.radius_box):
+            _set_window_sizer_item_visible(control, show_radius)
+        _set_sizer_item_visible(self.radius_row_item, show_radius)
 
-        is_torch = choice in TORCH_CHOICES
-        is_lantern = choice in LANTERN_CHOICES
-        is_copper_variants = choice in COPPER_VARIANT_CHOICES
-        is_copper_bulb = choice in COPPER_BULB_CHOICES
-        use_smart_coverage = self.smart_coverage_cb.GetValue()
-
-        _set_window_sizer_item_visible(
-            self.radius_label,
-            not use_smart_coverage,
+        # Copper lanterns show both lantern placement and copper options.
+        groups = (
+            (self.torch_group_item, choice in TORCH_CHOICES),
+            (self.lantern_group_item, choice in LANTERN_CHOICES),
+            (self.copper_group_item, choice in COPPER_VARIANT_CHOICES),
+            (self.end_rod_group_item, choice == "End Rod"),
+            (self.light_block_group_item, choice == "Light Block"),
         )
-        _set_window_sizer_item_visible(
-            self.radius_slider,
-            not use_smart_coverage,
-        )
-        _set_window_sizer_item_visible(
-            self.radius_box,
-            not use_smart_coverage,
-        )
-        _set_sizer_item_visible(
-            self.radius_row_item,
-            not use_smart_coverage,
-        )
-
-        has_source_options = bool(
-            is_torch
-            or is_lantern
-            or is_copper_variants
-            or choice in ("End Rod", "Light Block")
-        )
-        _set_sizer_item_visible(
-            self._source_options_transition_spacing,
-            has_source_options,
-        )
-        _set_sizer_group_visible(
-            self.torch_group_item,
-            is_torch,
-        )
-        _set_sizer_group_visible(
-            self.lantern_group_item,
-            is_lantern,
-        )
-        _set_sizer_group_visible(
-            self.copper_group_item,
-            is_copper_variants,
-        )
-        _set_sizer_group_visible(self.end_rod_group_item, choice == "End Rod")
-        _set_sizer_group_visible(self.light_block_group_item, choice == "Light Block")
-        _set_window_sizer_item_visible(
-            self.copper_bulb_lit_cb,
-            is_copper_bulb,
-        )
+        _set_sizer_item_visible(self._source_options_transition_spacing, any(visible for _, visible in groups))
+        for item, visible in groups:
+            _set_sizer_group_visible(item, visible)
+        _set_window_sizer_item_visible(self.copper_bulb_lit_cb, choice in COPPER_BULB_CHOICES)
 
         self._sync_light_block_controls()
         self._refresh_floating_layout()
@@ -11363,6 +10710,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         )
 
         choice = self.light_choice.GetStringSelection()
+        stage = "Could not validate the selected light"
         try:
             base_block = self._get_selected_block()
             placement_kind = self._get_selection_kind(choice)
@@ -11377,6 +10725,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._validate_selected_light(base_block, placement_kind, plat, ver)
             # Amulet may discard out-of-bounds blocks when saving. An invalid selection is
             # rejected before scanning rather than processing only part of it.
+            stage = "Could not check the build limits"
             dimension_limits = self._dimension_limits(dim)
             x0, y0, z0, x1, y1, z1 = dimension_limits
             for box in selection_box_tuples:
@@ -11385,6 +10734,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                     and y0 <= box[2] <= box[3] <= y1
                     and z0 <= box[4] <= box[5] <= z1
                 ):
+                    stage = f"Selection outside build limits. Valid Y levels: {y0} to {y1 - 1}"
                     raise ValueError(
                         "The selection extends outside this dimension's build limits. "
                         f"Valid Y levels: {y0} to {y1 - 1}. "
@@ -11394,7 +10744,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             self._log("Auto Light Report")
             self._log(f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
             self._log("")
-            self._log(f"Operation not started: {exc}")
+            self._log(f"Operation not started: {stage}. {_diagnostic_error(exc)}")
             self._finalize_report()
             _show_dark_message(
                 str(exc),
@@ -11507,6 +10857,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
             if choice in COPPER_BULB_CHOICES:
                 self._log(f"Place lit copper bulb: {'On' if place_lit_copper_bulbs else 'Off'}")
 
+            stage = "Preparing the selection"
             try:
                 selection_start = perf_counter()
                 raw_selected_volume = sum(
@@ -11565,14 +10916,13 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                         ("Chunk-local regions", len(chunk_regions)),
                         ("Selection chunks", len(selection_chunks)),
                         (
-                            "Selection bounds",
-                            f"X {bounds[0]} to {bounds[1] - 1}, "
-                            f"Y {bounds[2]} to {bounds[3] - 1}, "
-                            f"Z {bounds[4]} to {bounds[5] - 1}",
+                            "Selection span (X, Y, Z)",
+                            f"{bounds[1] - bounds[0]:,} x {bounds[3] - bounds[2]:,} x {bounds[5] - bounds[4]:,}",
                         ),
                     ],
                 )
 
+                stage = "Scanning existing lights"
                 light_scan_start = perf_counter()
                 detection_radius = (
                     SMART_LIGHT_MAX_DISTANCE
@@ -11698,6 +11048,7 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 placed_spacing_buckets = {}
                 spacing_bucket_size = max(1, spacing_value)
 
+                stage = "Placing lights"
                 placement_start = perf_counter()
                 for region in chunk_regions:
                     (
@@ -12127,12 +11478,14 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
                 self._log_section(
                     "Operation failure",
                     [
-                        ("Error type", exc.__class__.__name__),
-                        ("Error", str(exc) or "No error message was provided"),
+                        ("Stage", stage),
+                        ("Error", _diagnostic_error(exc)),
                         ("Lights placed before failure", f"{placed:,}"),
                     ],
                 )
-                raise
+                if isinstance(exc, BaseSilentException):
+                    raise
+                raise OperationError(f"Auto Light: {stage} failed. {_diagnostic_error(exc)}") from None
 
             finally:
                 total_time = perf_counter() - total_start
@@ -12239,17 +11592,20 @@ class AutoLighting(wx.Panel, DefaultOperationUI):
         except Exception as exc:
             # If Amulet cannot start the operation, no worker report exists. The console still
             # receives a useful explanation.
-            if not self._report_lines:
+            if self._report_lines:
+                if not isinstance(exc, (OperationError, BaseSilentException)):
+                    self._log(f"Operation runner failed: {_diagnostic_error(exc)}")
+                    self._finalize_report()
+            else:
                 self._log("Auto Light Report")
                 self._log(
                     f"Created: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
                 )
                 self._log("")
-                self._log(f"Operation failed to start: {exc}")
+                self._log(f"Operation failed to start: {_diagnostic_error(exc)}")
                 self._finalize_report()
             self._operation_running = False
             self._restore_operation_buttons(operation_ui_generation)
-            raise
 
 
 # Amulet discovers this module-level registration directly.

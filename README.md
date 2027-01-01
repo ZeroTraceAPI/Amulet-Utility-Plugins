@@ -24,6 +24,10 @@ Clears selected regions and stores supported blocks as inventory items for later
 
 Applies a dark theme to Amulet, including newly opened panels. The original colors can be restored, and supported plugin consoles keep their intended appearance. It changes interface colors only and does not modify the world.
 
+### [Advanced Block Replacer](Plugins/Advanced%20Block%20Replacer)
+
+Replaces several kinds of blocks in one go. For example, you can change acacia stairs and slabs to oak and keep their original placement with **Keep matching placement properties**. You can also protect chests that contain items or empty them without removing the chests.
+
 ## Optional Companion Tool
 
 ### [World Chunk Pre-Generator](Companion%20Tools/World%20Chunk%20Pre-Generator)
@@ -84,7 +88,7 @@ If you do not want to create a GitHub account, or a message should not be public
 
 `ZeroTraceAPI@proton.me`
 
-Include the plugin or tool version, Amulet version, Minecraft Bedrock Edition version, operating system, and a clear description when relevant. Email support is not guaranteed, but reasonable project-related messages are welcome.
+Include the plugin or tool version, Amulet version, Minecraft edition and version, operating system, and a clear description when relevant. Email support is not guaranteed, but reasonable project-related messages are welcome.
 
 ## License
 

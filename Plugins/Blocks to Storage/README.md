@@ -10,6 +10,7 @@ Blocks to Storage collects blocks from a selected Minecraft Bedrock Edition regi
 * Support for many modern, older and imported block variants, including blocks with different placed and inventory names.
 * Fast scanning and clearing, saved settings and detailed export reports.
 * A resizable floating window with optional Minecraft texture selectors for containers and colors. Text is shown if the cached textures are unavailable.
+* Remembers your main window size, file manager size and whether the console was visible. It also remembers whether you prefer icons or text.
 
 ## Installation
 
@@ -29,7 +30,7 @@ The operation stops before clearing if storage does not fit, the selection exten
 ## Basic Use
 
 1. Open a Minecraft Bedrock Edition world in Amulet and select the area you want to clear.
-2. Open **Blocks to Storage** in the Operations tab. Its floating window opens automatically. Use the launcher to bring it forward or reopen it.
+2. Open **Blocks to Storage** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
 3. Choose a storage container, layout and any additional options.
 4. Review the **Safety** settings, then select **Scan & Store**.
 5. Review the report and inspect the storage in Amulet before saving. Check important exports in Minecraft, especially item frames and nested shulker boxes, and keep your backup until you are satisfied with the result.
@@ -91,24 +92,57 @@ Some blocks have no safe inventory equivalent, and Amulet may normalize states b
 
 ## Settings and Reports
 
-Settings are saved automatically to:
+The plugin saves your settings automatically in this file.
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Blocks to Storage.config
 ```
 
-Use **Manage Plugin Files...** to open the plugin or settings folder and manage the settings file (reset, repair, import, export or delete).
+### Manage Plugin Files
 
-The plugin remembers the main-window and Manage Plugin Files window sizes, report-console visibility and visual selector preference. Settings and local data files are saved through temporary files before replacement where supported, and unknown settings are kept where possible.
+Open **Manage Plugin Files...** and hover over an action to see what it does. Select an action and choose **Continue**, or double-click the action. After each action, you can choose another one. Select **Close** or press **Esc** to leave the file manager.
 
-The built-in console reports source and item counts, conversion and display-name sources, skip reasons, protected and unavailable positions, storage, nested shulker and item-frame totals, and scan, clear, placement and total times, including fast-method fallback results. Use **Save Report** to save a text report.
+* **Save current settings now** saves the settings shown in the plugin.
+* **Open settings folder** shows where the plugin saves your settings. **Open plugin folder** shows where the plugin is installed.
+* **Export settings...** saves a backup to a file you choose. You can export the settings shown in the plugin even if you have no settings file yet.
+* **Import settings...** replaces your saved settings with the backup you choose and applies the settings the plugin recognizes.
+* **Repair settings file** tries to recover settings from a damaged file.
+* **Reset settings to defaults** replaces your saved settings with the defaults.
+* **Delete selected files...** lets you choose which files to remove. Deleting the settings file returns the plugin to its defaults.
+
+If the plugin cannot read your existing settings file, it stops the export to protect your backup. Check that you can open the file or try **Repair settings file**, then export again.
+
+The plugin keeps settings it does not recognize whenever possible. Where supported, it writes settings and local data to a temporary file before replacing the original.
+
+### Report Console
+
+The built-in console reports source and item counts, conversion and display-name sources, skip reasons, protected and unavailable positions, storage, nested shulker and item-frame totals, and scan, clear, placement and total times, including fast-method fallback results.
+
+**Save Report** saves the latest report as a UTF-8 text file. **Hide Console** hides the report without clearing it. **Show Console** brings it back. You can select and copy text. When the themed scrollbars are available, hold **Shift** and use the mouse wheel to read across long lines.
+
+**Selection span** tells you how wide, tall and deep your selection is.
+
+**Is an item frame empty or showing the wrong item?**
+
+Turn on **Include item frame label audit in report** before you run the plugin. The report pairs each frame with its chest or other container.
+
+* **Storage** and **Frame** show positions inside your selection. The corner with the lowest X, Y and Z is `(0, 0, 0)`. A frame at `(0, 0, 1)` is one block from that corner in the positive Z direction.
+* **Planned slots** tells you how many slots the plugin expected to fill. For example, `30 of 54` means 27 slots in one half of a double chest and 3 in the other. **Storage** points to the left half. Open the chest in the game to check what it holds.
+
+**What does Other ID 1 mean?**
+
+The plugin uses a label like **Other ID 1** for a name it doesn't recognize. The same label means the same name throughout that report. The number may change the next time you run the plugin.
+
+If the plugin skips a conversion rule, look for the reason and, when available, the line number. The report leaves out the rule itself and text from your language file.
+
+**Before sharing a report or screenshot**, hide private details. For example, a file path in the Amulet console may show your username. Share only the lines that help explain the problem. Never send passwords or secrets.
 
 In **Diagnostics**, leave optional audits, candidate recording and **Advanced Diagnostics** disabled for ordinary exports. **Attempt unresolved item writes** should also remain disabled for normal use because unresolved items may produce empty or ghost slots. The conversion comparison audit distinguishes early conversion observations from the final plan, including planned items, unresolved items and skipped positions. These counts do not verify saved inventory contents.
 
 <details>
 <summary>Optional display-name and conversion files</summary>
 
-Use **Manage Plugin Files...** to manage the optional local data files.
+In **Manage Plugin Files...**, **Create selected files...** creates missing files without replacing existing ones. **Update names from file** adds missing block and item names from `en_US.lang` to `Found Entries.BTSP` and keeps existing names.
 
 | File | Purpose |
 | --- | --- |
@@ -127,6 +161,6 @@ Screenshots and preview media are available in [`Media/Blocks-to-Storage`](../..
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Include the Blocks to Storage version, Amulet version, Minecraft Bedrock Edition version, settings used, saved report and affected block or item where relevant.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Tell us which versions of Blocks to Storage, Amulet and Minecraft Bedrock Edition you use. Include the settings and report lines that help explain the problem. If an item was wrong or missing, tell us which block you started with and what you got.
 
-For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).
+If you'd rather send an email, see [Contact](../../README.md#availability-contact-and-contributing).

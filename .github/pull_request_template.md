@@ -32,6 +32,7 @@ Check all that apply:
 - [ ] Auto Farmland
 - [ ] Blocks to Storage
 - [ ] Dark Mode UI
+- [ ] Advanced Block Replacer
 - [ ] Documentation
 - [ ] Repository templates / configuration
 - [ ] Other

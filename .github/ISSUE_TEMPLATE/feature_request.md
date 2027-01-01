@@ -22,6 +22,7 @@ Examples:
 * Auto Farmland
 * Blocks to Storage
 * Dark Mode UI
+* Advanced Block Replacer
 * New plugin idea
 * General repository / documentation
 * Other / Not sure

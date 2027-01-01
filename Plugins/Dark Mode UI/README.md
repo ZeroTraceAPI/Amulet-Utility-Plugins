@@ -8,7 +8,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 * Adjusts Amulet's main title bar and outer border to a darker theme when their original colors can be saved and restored.
 * Can keep dark mode active while you switch operations.
 * Can apply dark colors to newly opened panels and windows, including supported block and biome search fields.
-* Protects the custom floating interfaces and child dialogs of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI.
+* Protects the custom floating interfaces and child dialogs of Advanced Block Replacer, Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI.
 * Can apply the theme to the current Amulet window or to other supported windows as well.
 * Can keep the two selection points easy to tell apart by coloring their coordinate fields and labels.
 * Leaves the 3D world view and similar drawing areas alone by default.
@@ -17,7 +17,7 @@ Dark Mode UI is an Amulet Map Editor operation plugin that applies a dark theme 
 * Can darken the tabs for Main Menu and open worlds, the side tabs and the border around the active page.
 * Preserves the intended black background and green text of supported plugin consoles.
 * Uses a resizable matte-black floating window with a compact launcher in Amulet's Operations panel.
-* Remembers the main-window size, Manage Plugin Files window size, and log-console visibility.
+* Remembers your main window size, file manager size and whether the console was visible.
 * Includes status reports, UI scanning, logs, and settings-file tools to help troubleshoot problems.
 
 ## Installation
@@ -43,7 +43,7 @@ Depending on the saved settings, the theme can remain active after leaving the D
 * **This Amulet window** applies dark colors to the main Amulet window and its related dialogs.
 * **All top-level wx windows** also applies dark colors to separate wxPython windows, such as World Select.
 
-The second option can make more Amulet windows match the dark theme. Switching back to **This Amulet window** restores the original colors of windows and controls that are no longer covered. Both options leave the custom interfaces of Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI unchanged.
+The second option can make more Amulet windows match the dark theme. Switching back to **This Amulet window** restores the original colors of windows and controls that are no longer covered. Both options leave the custom interfaces of Advanced Block Replacer, Auto Farmland, Auto Light, Blocks to Storage, and Dark Mode UI unchanged.
 
 ### Apply dark mode when editor loads
 
@@ -105,9 +105,7 @@ These limits control how much of the interface is checked while applying the the
 * **Restore Saved Colors** restores the original colors and turns off **Apply dark mode when editor loads**. To start in dark mode again, select that option and save your settings.
 * **Save Settings** saves the current settings.
 * **Theme Status** shows whether dark mode is active, which windows it applies to, and whether automatic theming is enabled.
-* **Scan UI** records information about the controls in the selected windows to help troubleshoot theme problems.
-* **Save Log** saves the current log.
-* **Manage Plugin Files** lets you open the plugin and settings folders or reset, repair, import, export or delete saved settings.
+* **Scan UI** lists parts of the selected windows, such as buttons and menus, in order. It shows their colors and sizes but leaves out window titles, labels and file paths.
 * **Clear Log** clears the visible diagnostic log.
 
 UI scanning and status tools only collect information. They do not modify your world.
@@ -120,7 +118,25 @@ Dark Mode UI saves your settings in this file.
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Dark Mode UI.config
 ```
 
-Deleting the config file resets saved behavior the next time the plugin loads.
+### Manage Plugin Files
+
+Open **Manage Plugin Files...** and hover over an action to see what it does. Select an action and choose **Continue**, or double-click the action. After each action, you can choose another one. Select **Close** or press **Esc** to leave the file manager.
+
+* **Save current settings now** saves the settings shown in the plugin.
+* **Open settings folder** shows where the plugin saves your settings. **Open plugin folder** shows where the plugin is installed.
+* **Export settings...** saves a backup to a file you choose. You can export the settings shown in the plugin even if you have no settings file yet.
+* **Import settings...** replaces your saved settings with the backup you choose and applies the settings the plugin recognizes.
+* **Repair settings file** tries to recover settings from a damaged file.
+* **Reset settings to defaults** replaces your saved settings with the defaults.
+* **Delete settings file** removes the saved file and returns the plugin to its defaults.
+
+If the plugin cannot read your existing settings file, it stops the export to protect your backup. Check that you can open the file or try **Repair settings file**, then export again.
+
+### Log Console
+
+**Save Log** saves the current log as a UTF-8 text file. **Hide Console** hides the log without clearing it. **Show Console** brings it back. You can select and copy text. When the themed scrollbars are available, hold **Shift** and use the mouse wheel to read across long lines.
+
+**Before sharing a log or screenshot**, hide private details. For example, a file path in the Amulet console may show your username. Share only the lines that help explain the problem. Never send passwords or secrets.
 
 ## Supported Plugin Consoles
 
@@ -143,6 +159,8 @@ Screenshots and preview media are available in [`Media/Dark-Mode-UI`](../../Medi
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Dark Mode UI version, Amulet version, Windows version, which Target scope option you used, the affected control or window, and a saved Scan UI log when relevant.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Tell us which versions of Dark Mode UI, Amulet and Windows you use. Include the **Target scope** you chose and any helpful lines from **Scan UI**.
 
-For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).
+If something looks wrong, say where you saw it and what you did just before it happened. For example, "The button at the bottom turned white when I moved the mouse over it."
+
+If you'd rather send an email, see [Contact](../../README.md#availability-contact-and-contributing).

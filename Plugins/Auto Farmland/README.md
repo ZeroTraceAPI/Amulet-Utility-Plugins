@@ -16,7 +16,7 @@ Auto Farmland is an Amulet Map Editor operation plugin for turning exposed terra
 * Checks the completed farm plan before changing blocks. The changes can be undone as one Amulet operation.
 * Uses a resizable custom floating window with a compact launcher in Amulet's Operations panel.
 * Includes optional crop and slab selectors using Minecraft textures saved by Amulet. If the textures are unavailable, the selectors show text instead.
-* Remembers the main-window size, Manage Plugin Files window size, report-console visibility, and whether the visual selectors are enabled.
+* Remembers your main window size, file manager size and whether the console was visible. It also remembers whether you prefer icons or text.
 * Saves settings automatically and includes a built-in operation report.
 
 ## Installation
@@ -27,7 +27,7 @@ Install only one edition. The uncommented edition is recommended for normal use.
 
 ## Basic Use
 
-1. Create a backup of the world before making any changes in case you change your mind.
+1. Back up your world before making any changes.
 2. Open a Minecraft Bedrock Edition world in Amulet.
 3. Open **Auto Farmland** from the Operations tab. Its floating window opens automatically. Use the small launcher in the Operations tab to bring the window forward or reopen it.
 4. Select the terrain and enough vertical space for the intended farmland and crops.
@@ -141,15 +141,29 @@ If the selection is too short, blocked, disconnected, or unsuitable for the chos
 
 ## Settings and Reports
 
-Settings are saved automatically to:
+The plugin saves your settings automatically in this file.
 
 ```text
 %LOCALAPPDATA%\AmuletTeam\AmuletMapEditor\Config\plugins\edit_plugins\Auto Farmland.config
 ```
 
-**Manage Plugin Files...** can reset, repair, import, export, or delete the settings file and can open the relevant plugin or settings folders.
+### Manage Plugin Files
 
-The built-in report includes:
+Open **Manage Plugin Files...** and hover over an action to see what it does. Select an action and choose **Continue**, or double-click the action. After each action, you can choose another one. Select **Close** or press **Esc** to leave the file manager.
+
+* **Save current settings now** saves the settings shown in the plugin.
+* **Open settings folder** shows where the plugin saves your settings. **Open plugin folder** shows where the plugin is installed.
+* **Export settings...** saves a backup to a file you choose. You can export the settings shown in the plugin even if you have no settings file yet.
+* **Import settings...** replaces your saved settings with the backup you choose and applies the settings the plugin recognizes.
+* **Repair settings file** tries to recover settings from a damaged file.
+* **Reset settings to defaults** replaces your saved settings with the defaults.
+* **Delete settings file** removes the saved file and returns the plugin to its defaults.
+
+If the plugin cannot read your existing settings file, it stops the export to protect your backup. Check that you can open the file or try **Repair settings file**, then export again.
+
+### Report Console
+
+The report includes these details.
 
 * Active settings and selection details
 * Eligible and skipped surface columns
@@ -159,7 +173,11 @@ The built-in report includes:
 * Planning and write timing
 * Warnings and validation results
 
-Use **Save Report** to save the latest report as a text file (UTF-8).
+**Save Report** saves the latest report as a UTF-8 text file. **Hide Console** hides the report without clearing it. **Show Console** brings it back. You can select and copy text. When the themed scrollbars are available, hold **Shift** and use the mouse wheel to read across long lines.
+
+The report tells you if the plugin used a pattern seed. It leaves out the seed number. If something goes wrong, look for the error message to see where the plugin stopped and why.
+
+**Before sharing a report or screenshot**, hide private details. For example, a file path in the Amulet console may show your username. Share only the lines that help explain the problem. Never send passwords or secrets.
 
 ## Things to Consider
 
@@ -174,6 +192,6 @@ Screenshots and preview media are available in [`Media/Auto-Farmland`](../../Med
 
 ## Support and Contact
 
-Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues) and include the Auto Farmland version, Amulet version, Minecraft Bedrock Edition version, settings used, and the saved report when relevant.
+Report problems through [GitHub Issues](https://github.com/ZeroTraceAPI/Amulet-Utility-Plugins/issues). Tell us which versions of Auto Farmland, Amulet and Minecraft Bedrock Edition you use. Include the settings and report lines that help explain the problem.
 
-For email contact and other project information, see the [repository's contact section](../../README.md#availability-contact-and-contributing).
+If you'd rather send an email, see [Contact](../../README.md#availability-contact-and-contributing).
